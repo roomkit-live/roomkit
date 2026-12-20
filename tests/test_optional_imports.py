@@ -122,7 +122,7 @@ def test_the_providers_on_httpx2_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "25"
+    assert proc.stdout.strip() == "24"
 
 
 def test_sdk_contracts_do_not_load_vendor_configs() -> None:

@@ -129,8 +129,8 @@ pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
-# Messaging (Messenger and webhooks need no extra)
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid
+# Messaging (generic HTTP webhooks need no extra)
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[teams]             # Microsoft Teams
 pip install roomkit[telegram]          # Telegram
 pip install roomkit[whatsapp-personal] # WhatsApp Personal

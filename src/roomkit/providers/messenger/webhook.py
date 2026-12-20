@@ -1,50 +1,42 @@
-"""Facebook Messenger webhook parsing helpers."""
+"""Compatibility entry point for Facebook Messenger webhooks."""
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.event import TextContent
+from roomkit.providers._native_delivery import delivery_module
 
 
 def parse_messenger_webhook(
     payload: dict[str, Any],
     channel_id: str,
 ) -> list[InboundMessage]:
-    """Convert a Facebook Messenger webhook payload into InboundMessages.
+    """Read a verified batch in order, skipping receipts and other non-text events.
 
-    Facebook sends batches of events under ``payload["entry"]``.  Each entry
-    contains a ``messaging`` list with individual messages.  Only messages that
-    carry a ``message.text`` field are returned; delivery/read receipts and
-    postbacks are silently skipped.
-
-    Verify ``X-Hub-Signature-256`` with
-    :meth:`FacebookMessengerProvider.verify_signature` before calling this.
+    Verify the raw body with FacebookMessengerProvider.verify_signature first.
     """
-    messages: list[InboundMessage] = []
-    for entry in payload.get("entry", []):
-        for event in entry.get("messaging", []):
-            msg = event.get("message")
-            if msg is None or "text" not in msg:
-                continue
-            sender_id = event.get("sender", {}).get("id", "")
-            messages.append(
-                InboundMessage(
-                    channel_id=channel_id,
-                    sender_id=sender_id,
-                    content=TextContent(body=msg["text"]),
-                    external_id=msg.get("mid"),
-                    provider_message_id=msg.get("mid"),
-                    idempotency_key=msg.get("mid"),
-                    metadata={
-                        "recipient_id": event.get("recipient", {}).get("id", ""),
-                        "timestamp": event.get("timestamp", 0),
-                    },
-                    # RFC §5.2 — the messaging entry as Meta sent it, one per
-                    # message, so a batched webhook keeps each event's own
-                    # payload rather than the envelope they shared.
-                    raw_payload=dict(event),
-                )
-            )
-    return messages
+    module = delivery_module("messenger", "facebook", "Facebook Messenger")
+    messages = module.parse_messenger_webhook(payload, channel_id)
+    # The published 0.2.0 reader rounds integers beyond the native JSON range.
+    # Pair each validated text event with its original by order, even without a mid.
+    originals = (
+        event
+        for entry in payload.get("entry", [])
+        for event in entry.get("messaging", [])
+        if isinstance(event.get("message"), dict) and "text" in event["message"]
+    )
+    return [
+        message.model_copy(
+            update={
+                "raw_payload": deepcopy(original),
+                "metadata": {
+                    **message.metadata,
+                    "timestamp": deepcopy(original.get("timestamp", 0)),
+                    "recipient_id": deepcopy(original.get("recipient", {}).get("id", "")),
+                },
+            }
+        )
+        for message, original in zip(messages, originals, strict=True)
+    ]

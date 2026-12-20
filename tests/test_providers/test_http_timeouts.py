@@ -32,7 +32,6 @@ from roomkit.providers.http.provider import WebhookHTTPProvider
 from roomkit.providers.litellm.ai import LiteLLMAIProvider
 from roomkit.providers.litellm.config import LiteLLMConfig
 from roomkit.providers.messenger.config import MessengerConfig
-from roomkit.providers.messenger.facebook import FacebookMessengerProvider
 from roomkit.providers.ollama.ai import OllamaAIProvider
 from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
@@ -100,11 +99,6 @@ async def _openai_sdk_timeout(provider: Any) -> Any:
 async def _telegram() -> Any:
     cfg = TelegramConfig(bot_token="t", **_TIMEOUTS)
     return await read_and_close(TelegramBotAPI(cfg)._client)
-
-
-async def _messenger() -> Any:
-    cfg = MessengerConfig(page_access_token="t", **_TIMEOUTS)
-    return await read_and_close(FacebookMessengerProvider(cfg)._client)
 
 
 async def _webhook_http() -> Any:
@@ -217,7 +211,6 @@ async def _xai_image() -> Any:
 
 CASES: dict[str, Builder] = {
     "telegram": _telegram,
-    "messenger": _messenger,
     "webhook-http": _webhook_http,
     "openrouter-image": _openrouter_image,
     "openai": _openai,

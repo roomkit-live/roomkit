@@ -1,4 +1,4 @@
-"""Exercise SMS and RCS transports against a local vendor on a fresh port per test."""
+"""Exercise SMS, RCS and Messenger transports against a local vendor on a fresh port per test."""
 
 from __future__ import annotations
 

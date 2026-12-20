@@ -1,6 +1,6 @@
 """A messaging provider's request that gets no answer is a result, never an exception.
 
-The httpx2 Messenger, Telegram and webhook providers turn a request
+The httpx2 Telegram and webhook providers turn a request
 that timed out, or a connection that failed, into the ``ProviderResult`` a
 channel reads, and the reads beside a send into ``False`` or ``None``. Each
 catches the errors of the package its client runs on, httpx2: an ``except``
@@ -35,7 +35,6 @@ _FAILURES: dict[str, Callable[[httpx2.Request], Exception]] = {
 }
 
 _RECIPIENTS = {
-    "messenger": "psid-1",
     "telegram": "12345",
     "webhook-http": "user-1",
 }
@@ -106,15 +105,10 @@ async def test_a_request_without_an_answer_is_a_result(call: str, failure: str) 
     assert _answer(result) == answers[failure]
 
 
-# Messenger reads Graph's refusals on its own and declares nothing yet: Graph
-# may answer a rate limit with a 400.
-_DECLARING = [case for case in MESSAGING_PROVIDERS if case != "messenger"]
-
-
 @pytest.mark.parametrize(
     ("status", "retryable"), [(400, False), (403, False), (429, True), (503, True)]
 )
-@pytest.mark.parametrize("case", _DECLARING)
+@pytest.mark.parametrize("case", list(MESSAGING_PROVIDERS))
 async def test_a_refusal_declares_whether_a_retry_may_mend_it(
     case: str, status: int, retryable: bool
 ) -> None:

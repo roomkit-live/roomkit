@@ -54,6 +54,7 @@ from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig, GeminiLiveP
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
 from roomkit.providers.llamacpp import binary as llama_binary
 from roomkit.providers.llamacpp import server as llama_server
+from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.meta import MetaImageConfig, MetaImageProvider
 from roomkit.providers.mistral import MistralAIProvider, MistralConfig
 from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
@@ -135,6 +136,17 @@ async def _openai_generates(vendor: str) -> None:
         await provider.generate(AIContext(messages=[AIMessage(role="user", content="hi")]))
     finally:
         await provider.close()
+
+
+async def _messenger_sends(vendor: str) -> None:
+    pytest.importorskip("roomkit_providers")
+    config = MessengerConfig(page_access_token="t", api_base_url=vendor)
+    provider = FacebookMessengerProvider(config)
+    try:
+        result = await provider.send(make_event(body="hi"), to="psid")
+    finally:
+        await provider.close()
+    assert result.success, result.error
 
 
 async def _twilio_sends(vendor: str) -> None:
@@ -220,6 +232,7 @@ async def _grok_synthesizes(vendor: str) -> None:
 # A provider driven through its public API, the request line the vendor must
 # see, and the body the vendor (and the proxy) answers.
 _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
+    "messenger": (_messenger_sends, "POST /v21.0/me/messages", b'{"message_id":"mid"}'),
     "openai": (_openai_generates, "POST /v1/chat/completions", _COMPLETION),
     "twilio-rcs": (_twilio_rcs_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
     "telnyx-rcs": (_telnyx_rcs_sends, "POST /v2/messages", _COMPLETION),
@@ -444,7 +457,7 @@ _REFUSALS = [
         )
         if case not in _SAME_BUILD
     ),
-    ("messenger", "refused-scheme"),
+    ("telegram", "refused-scheme"),
 ]
 
 

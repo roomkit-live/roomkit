@@ -13,7 +13,7 @@ from roomkit.channels.websocket import WebSocketChannel
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
 from roomkit.providers.http.webhook import parse_http_webhook
-from roomkit.providers.messenger.webhook import parse_messenger_webhook
+from roomkit.providers.messenger import parse_messenger_webhook
 from roomkit.providers.teams.webhook import parse_teams_webhook
 from roomkit.providers.telegram.webhook import parse_telegram_webhook
 from roomkit.providers.twilio import parse_twilio_rcs_webhook
@@ -83,6 +83,7 @@ class TestParsersPreserveThePayload:
         assert messages[0].raw_payload["attachments"] == [{"contentType": "image/png"}]
         assert messages[0].provider_message_id == "act-1"
 
+    @requires_sms
     def test_messenger_keeps_each_entry_not_the_envelope(self) -> None:
         """A batched webhook must leave each message its own payload."""
         payload = {
@@ -92,9 +93,11 @@ class TestParsersPreserveThePayload:
                         {
                             "sender": {"id": "s1"},
                             "recipient": {"id": "page"},
-                            "timestamp": 1,
+                            "timestamp": 123456789012345678901,
+                            "extra": {"sequence": 123456789012345678901},
                             "message": {"mid": "m1", "text": "first"},
                         },
+                        {"read": {"watermark": 1}},
                         {
                             "sender": {"id": "s2"},
                             "recipient": {"id": "page"},
@@ -111,6 +114,9 @@ class TestParsersPreserveThePayload:
         assert messages[0].raw_payload["message"]["mid"] == "m1"
         assert messages[1].raw_payload["message"]["mid"] == "m2"
         assert messages[0].provider_message_id == "m1"
+        assert messages[0].metadata["timestamp"] == 123456789012345678901
+        payload["entry"][0]["messaging"][0]["extra"]["sequence"] = 0
+        assert messages[0].raw_payload["extra"]["sequence"] == 123456789012345678901
 
 
 class TestPayloadReachesTheTimeline:

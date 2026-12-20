@@ -133,8 +133,8 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-# Messenger and webhook providers: no extra (httpx2, in the core)
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid
+# Generic HTTP webhooks still use the built-in httpx2 client.
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
@@ -152,7 +152,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -7480,19 +7480,27 @@ Requires `pip install roomkit[whatsapp-personal]`. Uses the neonize library for 
 
 ## Facebook Messenger
 
+Install `roomkit-providers>=0.2.0` for the Graph client and webhook parser.
+Existing applications can keep importing `FacebookMessengerProvider` and
+`parse_messenger_webhook` from `roomkit.providers.messenger`. The SDK alone
+provides the channel, configuration, provider interface and mock.
+
 ```python
 from roomkit import MessengerChannel
-from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
+from roomkit_providers.messenger.facebook import FacebookMessenger, MessengerConfig
 
-messenger = MessengerChannel("messenger", provider=FacebookMessengerProvider(MessengerConfig(
-    page_access_token="...",
-    app_secret="...",
-)))
+provider = FacebookMessenger(MessengerConfig(page_access_token="...", app_secret="..."))
+messenger = MessengerChannel("messenger", provider=provider)
 ```
 
 - Capabilities: text + rich + media + template, `max_length=2000`, buttons (3), quick replies. A Send API message carries a text or an attachment, never both: a `MediaContent` goes out as an attachment of the type its MIME type names (`image`, `video`, `audio`, else `file`), linked by its http(s) URL or, for a `data:` URI, its bytes uploaded as `filedata`, and its caption is the text message after it; a `CompositeContent` is sent part by part, in order. The result names the first message that Meta gives an id. A media Meta cannot be sent — a reference (RFC §6.4), a `data:` URI that does not decode, a media type holding a control character — is `invalid_media`, before any message is sent. The webhook's verify token is the application's: `MessengerConfig` takes none.
 
-Webhook parser: `parse_messenger_webhook(request_data, channel_id="messenger")` — returns `list[InboundMessage]`.
+Check `provider.verify_signature(raw_body, signature)` against the original
+bytes and the `X-Hub-Signature-256` header before decoding JSON. Reject an
+invalid signature. Import `parse_messenger_webhook` from
+`roomkit_providers.messenger.facebook` and call it with the decoded object
+and channel ID. Each text event yields one `InboundMessage` in batch order.
+Delivery receipts are skipped. Recreate the provider after rotating credentials.
 
 ## iMessage
 
