@@ -7363,7 +7363,9 @@ After verifying a webhook, parse it with the provider or use a common metadata r
 from roomkit_providers.sms.twilio import parse_twilio_webhook
 from roomkit_providers.sms.telnyx import parse_telnyx_webhook
 from roomkit_providers.sms.sinch import parse_sinch_webhook
-from roomkit_providers.sms.voicemeup import VoiceMeUpSMS  # use provider.parse_inbound()
+# Use this adapter for split MMS with roomkit-providers 0.2.0 to keep
+# phone numbers out of the logs. Call parse_inbound on the same instance.
+from roomkit.providers.voicemeup import VoiceMeUpSMSProvider
 
 # The generic reader takes a decoded payload and the provider name.
 from roomkit_providers.sms import extract_sms_meta
