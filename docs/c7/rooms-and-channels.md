@@ -60,7 +60,7 @@ The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | Channel | Factory / Class | Category | Use Case |
 |---------|----------------|----------|----------|
 | SMS | `SMSChannel(id, provider=...)` | TRANSPORT | Text messages via Twilio, Telnyx, Sinch, VoiceMeUp (roomkit-providers) |
-| RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Rich messaging via Twilio, Telnyx |
+| RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Twilio and Telnyx via `roomkit-providers` |
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Elastic Email and SendGrid (roomkit-providers) |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
 | WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |

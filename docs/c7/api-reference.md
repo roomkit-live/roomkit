@@ -451,6 +451,14 @@ from roomkit_providers.sms.voicemeup import VoiceMeUpConfig, VoiceMeUpSMS
 from roomkit.providers.sms import MockSMSProvider
 ```
 
+### RCS Providers
+
+```python
+from roomkit_providers.rcs.twilio import TwilioRCSConfig, TwilioRCS, parse_twilio_rcs_webhook
+from roomkit_providers.rcs.telnyx import TelnyxRCSConfig, TelnyxRCS, parse_telnyx_rcs_webhook
+from roomkit.providers.rcs import MockRCSProvider
+```
+
 ### Voice Providers and Backends
 
 ```python

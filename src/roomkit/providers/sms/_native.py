@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
-from roomkit.providers._native_delivery import delivery_event, delivery_module
+from roomkit.providers._native_delivery import delivery_event, messaging_provider
 from roomkit.providers.sms.base import SMSProvider
 
 
@@ -18,11 +18,7 @@ class NativeSMSProvider(SMSProvider):
     def _build(
         self, vendor: str, config_type: type[BaseModel], config: BaseModel, **options: Any
     ) -> None:
-        module = delivery_module("sms", vendor.lower(), vendor)
-        # The binding accepts exact config types. Subclasses may hold private app settings.
-        fields = {name: getattr(config, name) for name in config_type.model_fields}
-        settings = getattr(module, vendor + "Config")(**fields)
-        self._delegate = getattr(module, vendor + "SMS")(settings, **options)
+        self._delegate = messaging_provider("sms", vendor, config_type, config, **options)
 
     @property
     def from_number(self) -> str:

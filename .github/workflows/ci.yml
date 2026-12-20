@@ -217,7 +217,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
 
-      - name: Test SMS and email compatibility with the published providers
+      - name: Test messaging and email compatibility with the published providers
         if: matrix.python-version == '3.12'
         env:
           PYTHONPATH: src
@@ -227,6 +227,7 @@ jobs:
           tests/test_providers/test_{elasticemail,sendgrid,email_compat}.py
           tests/test_providers/test_{sms_compat,sms_utils,twilio,twilio_whatsapp}.py
           tests/test_providers/test_{telnyx,sinch,voicemeup,vendor_text_limits}.py
+          tests/test_providers/test_{rcs_compat,telnyx_rcs}.py tests/test_raw_payload_preservation.py
           tests/test_providers/test_{api_base_url,environment_proxies}.py
 
       # The suite with the kit's turns in its own process runs only here

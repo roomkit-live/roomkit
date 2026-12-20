@@ -368,16 +368,27 @@ class TestTelnyxSignatureVerification:
 
         return str(int(time.time()))
 
-    def test_verify_valid_signature(self) -> None:
+    @pytest.mark.parametrize("rcs", [False, True])
+    async def test_verify_valid_signature(self, rcs: bool) -> None:
         public_key_b64, signing_key = self._generate_keypair()
-        cfg = _config()
-        provider = TelnyxSMSProvider(cfg, public_key=public_key_b64)
+        from roomkit.providers.telnyx import TelnyxRCSConfig, TelnyxRCSProvider
+
+        if rcs:
+            provider = TelnyxRCSProvider(
+                TelnyxRCSConfig(api_key="x", agent_id="agent"), public_key=public_key_b64
+            )
+        else:
+            provider = TelnyxSMSProvider(_config(), public_key=public_key_b64)
 
         payload = b'{"data": {"payload": {"text": "Hello"}}}'
         timestamp = self._fresh_timestamp()
         signature = self._sign_payload(signing_key, timestamp, payload)
 
-        assert provider.verify_signature(payload, signature, timestamp) is True
+        try:
+            assert provider.verify_signature(payload, signature, timestamp) is True
+            assert provider.verify_signature(payload + b"x", signature, timestamp) is False
+        finally:
+            await provider.close()
 
     def test_verify_invalid_signature(self) -> None:
         public_key_b64, _ = self._generate_keypair()

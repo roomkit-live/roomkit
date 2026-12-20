@@ -1,6 +1,6 @@
 """A messaging provider's request that gets no answer is a result, never an exception.
 
-The httpx2 RCS, Messenger, Telegram and webhook providers turn a request
+The httpx2 Messenger, Telegram and webhook providers turn a request
 that timed out, or a connection that failed, into the ``ProviderResult`` a
 channel reads, and the reads beside a send into ``False`` or ``None``. Each
 catches the errors of the package its client runs on, httpx2: an ``except``
@@ -66,11 +66,6 @@ _CALLS: dict[str, tuple[str, Call, dict[str, object]]] = {
         if case != "telegram"
     },
     "telegram.send": ("telegram", _send("telegram"), _SENT_TO_TELEGRAM),
-    "telnyx-rcs.check_capability": (
-        "telnyx-rcs",
-        lambda provider: provider.check_capability(NUMBER),
-        dict.fromkeys(_FAILURES, False),
-    ),
     "telegram.get_file": (
         "telegram",
         lambda provider: provider.get_file("file-1"),

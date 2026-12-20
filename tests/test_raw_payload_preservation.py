@@ -16,10 +16,12 @@ from roomkit.providers.http.webhook import parse_http_webhook
 from roomkit.providers.messenger.webhook import parse_messenger_webhook
 from roomkit.providers.teams.webhook import parse_teams_webhook
 from roomkit.providers.telegram.webhook import parse_telegram_webhook
-from roomkit.providers.twilio.webhook import parse_twilio_payload
+from roomkit.providers.twilio import parse_twilio_rcs_webhook
+from tests.test_providers.sms_wire import requires_sms
 
 
 class TestParsersPreserveThePayload:
+    @requires_sms
     def test_twilio_keeps_fields_it_does_not_model(self) -> None:
         payload = {
             "From": "+15551234567",
@@ -30,16 +32,17 @@ class TestParsersPreserveThePayload:
             "FromCity": "MONTREAL",
             "ApiVersion": "2010-04-01",
         }
-        message = parse_twilio_payload(payload, "sms1")
+        message = parse_twilio_rcs_webhook(payload, "sms1")
 
         assert message.raw_payload == payload
         assert message.raw_payload["FromCity"] == "MONTREAL"
         assert message.provider_message_id == "SM123"
 
+    @requires_sms
     def test_the_payload_is_copied_not_aliased(self) -> None:
         """Preserved "unmodified" means the caller cannot mutate it afterwards."""
         payload = {"From": "+1555", "Body": "hi", "MessageSid": "SM1"}
-        message = parse_twilio_payload(payload, "sms1")
+        message = parse_twilio_rcs_webhook(payload, "sms1")
 
         payload["Body"] = "tampered"
         assert message.raw_payload["Body"] == "hi"

@@ -1,9 +1,10 @@
-"""Exercise SMS transports against a local vendor on a fresh port per test."""
+"""Exercise SMS and RCS transports against a local vendor on a fresh port per test."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from email.parser import BytesParser
 from http import HTTPStatus
 from importlib.util import find_spec
@@ -44,7 +45,7 @@ class SMSWire:
         try:
             method, path, _ = (await reader.readline()).decode().split()
             headers = BytesParser().parsebytes(await reader.readuntil(b"\r\n\r\n"))
-            body = await reader.readexactly(int(headers["Content-Length"]))
+            body = await reader.readexactly(int(headers.get("Content-Length", "0")))
             request = httpx2.Request(
                 method, self.url + path, headers=headers.items(), content=body
             )
@@ -61,3 +62,23 @@ class SMSWire:
         finally:
             writer.close()
             await writer.wait_closed()
+
+
+@asynccontextmanager
+async def failed_endpoint(failure: str) -> AsyncIterator[str]:
+    """Expose the same local transport failures to SMS and RCS clients."""
+
+    async def fail(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            if failure == "timeout":
+                await reader.read()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(fail, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        if failure == "refused":
+            server.close()
+        yield url

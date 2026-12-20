@@ -50,9 +50,9 @@ from roomkit.providers.sinch.config import SinchConfig
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.telnyx.config import TelnyxConfig
-from roomkit.providers.telnyx.rcs import TelnyxRCSConfig, TelnyxRCSProvider
+from roomkit.providers.telnyx.rcs import TelnyxRCSConfig
 from roomkit.providers.twilio.config import TwilioConfig
-from roomkit.providers.twilio.rcs import TwilioRCSConfig, TwilioRCSProvider
+from roomkit.providers.twilio.rcs import TwilioRCSConfig
 from roomkit.providers.utils import http_timeout, httpx_timeout
 from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
@@ -95,18 +95,6 @@ async def _openai_sdk_timeout(provider: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Builders: one per client construction site in ``providers/``
 # ---------------------------------------------------------------------------
-
-
-async def _twilio_rcs() -> Any:
-    cfg = TwilioRCSConfig(
-        account_sid="AC1", auth_token="t", messaging_service_sid="MG1", **_TIMEOUTS
-    )
-    return await read_and_close(TwilioRCSProvider(cfg)._client)
-
-
-async def _telnyx_rcs() -> Any:
-    cfg = TelnyxRCSConfig(api_key="k", agent_id="agent", **_TIMEOUTS)
-    return await read_and_close(TelnyxRCSProvider(cfg)._client)
 
 
 async def _telegram() -> Any:
@@ -228,8 +216,6 @@ async def _xai_image() -> Any:
 
 
 CASES: dict[str, Builder] = {
-    "twilio-rcs": _twilio_rcs,
-    "telnyx-rcs": _telnyx_rcs,
     "telegram": _telegram,
     "messenger": _messenger,
     "webhook-http": _webhook_http,

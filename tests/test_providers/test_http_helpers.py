@@ -16,7 +16,7 @@ import httpx2
 import pytest
 
 from roomkit.models.delivery import ProviderResult
-from roomkit.providers.http_errors import handle_http_error, parse_twilio_error
+from roomkit.providers.http_errors import handle_http_error
 from roomkit.providers.image.base import never_sent
 
 _PACKAGES = pytest.mark.parametrize("http", [httpx, httpx2], ids=["httpx", "httpx2"])
@@ -40,6 +40,10 @@ def _refused(error: str, *, retryable: bool, **metadata: Any) -> ProviderResult:
     )
 
 
+def _vendor_error(body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    return f"vendor_{body.get('code', 'invalid_request')}", {"message": body.get("message", "")}
+
+
 _DELIVERY_FAILURES: dict[str, tuple[Any, ProviderResult]] = {
     "timeout": (
         lambda http: http.ReadTimeout("slow"),
@@ -55,11 +59,11 @@ _DELIVERY_FAILURES: dict[str, tuple[Any, ProviderResult]] = {
     ),
     "400": (
         lambda http: _status_error(http, 400, {"code": 21211, "message": "bad number"}),
-        _refused("twilio_21211", retryable=False, message="bad number"),
+        _refused("vendor_21211", retryable=False, message="bad number"),
     ),
     "400-unread": (
         lambda http: _status_error(http, 400, {}),
-        _refused("twilio_invalid_request", retryable=False, message=""),
+        _refused("vendor_invalid_request", retryable=False, message=""),
     ),
     **{
         str(status): (
@@ -92,7 +96,7 @@ def test_handle_http_error_reads_the_errors_of_the_package_handed(
 ) -> None:
     build, expected = _DELIVERY_FAILURES[failure]
 
-    result = handle_http_error(build(http), http, parse_400=parse_twilio_error)
+    result = handle_http_error(build(http), http, parse_400=_vendor_error)
 
     assert result == expected
 

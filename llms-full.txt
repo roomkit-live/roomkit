@@ -133,9 +133,8 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-# RCS, Messenger and webhook providers: no extra (httpx2, in the core)
-pip install "roomkit-providers>=0.2.0" # SMS, Twilio WhatsApp, Elastic Email and SendGrid
-pip install roomkit[pynacl]            # Telnyx RCS webhook signature check (ED25519)
+# Messenger and webhook providers: no extra (httpx2, in the core)
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
@@ -153,7 +152,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -572,7 +571,7 @@ The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | Channel | Factory / Class | Category | Use Case |
 |---------|----------------|----------|----------|
 | SMS | `SMSChannel(id, provider=...)` | TRANSPORT | Text messages via Twilio, Telnyx, Sinch, VoiceMeUp (roomkit-providers) |
-| RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Rich messaging via Twilio, Telnyx |
+| RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Twilio and Telnyx via `roomkit-providers` |
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Elastic Email and SendGrid (roomkit-providers) |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
 | WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |
@@ -7282,8 +7281,7 @@ Transport providers handle sending and receiving messages over external protocol
 Install `pip install "roomkit-providers>=0.2.0"` for SMS and MMS delivery,
 webhook parsing and verification. The SDK alone provides `SMSChannel`,
 `SMSProvider`, `MockSMSProvider`, phone utilities and configuration validation.
-RCS still uses the SDK providers. Twilio WhatsApp shares Twilio's SMS client
-and needs the same optional package.
+Twilio WhatsApp and both RCS providers use the same optional package.
 
 Existing imports such as `roomkit.providers.twilio.TwilioSMSProvider` and
 `roomkit.providers.sms.extract_sms_meta` continue to work with the package
@@ -7376,18 +7374,37 @@ await kit.process_webhook(meta, channel_id="sms-twilio")
 
 ## RCS
 
+Install `pip install "roomkit-providers>=0.2.0"` for delivery, webhook parsing
+and signature verification. The SDK provides `RCSChannel`, `RCSProvider`,
+`MockRCSProvider` and configuration validation without the native package.
+
+Existing imports from `roomkit.providers.twilio` and `roomkit.providers.telnyx`
+still work. Create a new provider when credentials change. For new code, use
+`TwilioRCS` from `roomkit_providers.rcs.twilio` or `TelnyxRCS` from
+`roomkit_providers.rcs.telnyx`. Each module also exports the corresponding
+configuration and webhook reader. Direct clients serialize the entire event
+to JSON. Keep local objects out of event metadata.
+
 ```python
 from roomkit import RCSChannel
-from roomkit.providers.twilio import TwilioRCSConfig, TwilioRCSProvider
+from roomkit_providers.rcs.twilio import TwilioRCSConfig, TwilioRCS
 
-rcs = RCSChannel("rcs-main", provider=TwilioRCSProvider(TwilioRCSConfig(
+rcs = RCSChannel("rcs-main", provider=TwilioRCS(TwilioRCSConfig(
     account_sid="AC...",
     auth_token="...",
     messaging_service_sid="MG...",  # Required for RCS (must be RCS-enabled)
 )))
 ```
 
-Also available via Telnyx: `TelnyxRCSProvider`, `TelnyxRCSConfig`.
+- Twilio uses the Messaging Service's fallback settings by default.
+  Pass `fallback=False` for an RCS-only recipient (`rcs:` prefix).
+  The immediate result reports RCS on acceptance. Check the status callback
+  to determine the final delivery channel. Twilio has no capability lookup.
+- Telnyx supports `check_capability(number)`. A refusal or connection failure
+  returns `False`. Both fallback settings send the same request to
+  `/v2/messages`. This endpoint cannot guarantee RCS-only delivery.
+  On success, a missing `data.type` or the exact value `RCS` maps to RCS.
+  Other values map to SMS with `fallback=True`.
 
 `RCSChannel` cuts a text to 8000 characters. Twilio takes 1600 characters of a body and Telnyx 3072 of a text: `TwilioRCSProvider` and `TelnyxRCSProvider` cut a longer text to their vendor's limit, with RFC §6.6's `...`.
 
@@ -9404,6 +9421,14 @@ from roomkit_providers.sms.telnyx import TelnyxConfig, TelnyxSMS
 from roomkit_providers.sms.sinch import SinchConfig, SinchSMS
 from roomkit_providers.sms.voicemeup import VoiceMeUpConfig, VoiceMeUpSMS
 from roomkit.providers.sms import MockSMSProvider
+```
+
+### RCS Providers
+
+```python
+from roomkit_providers.rcs.twilio import TwilioRCSConfig, TwilioRCS, parse_twilio_rcs_webhook
+from roomkit_providers.rcs.telnyx import TelnyxRCSConfig, TelnyxRCS, parse_telnyx_rcs_webhook
+from roomkit.providers.rcs import MockRCSProvider
 ```
 
 ### Voice Providers and Backends

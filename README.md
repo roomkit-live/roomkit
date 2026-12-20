@@ -129,8 +129,8 @@ pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
-# Messaging (RCS, Messenger and webhooks need no extra)
-pip install "roomkit-providers>=0.2.0" # SMS, Twilio WhatsApp, Elastic Email and SendGrid
+# Messaging (Messenger and webhooks need no extra)
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[teams]             # Microsoft Teams
 pip install roomkit[telegram]          # Telegram
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
@@ -322,7 +322,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | Channel | Media | Provider examples |
 |---------|-------|-------------------|
 | SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.2.0`) |
-| RCS | text, rich cards | Twilio, Telnyx |
+| RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.2.0`) |
 | Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.2.0`) |
 | WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
 | Messenger | text, rich, templates | Facebook Messenger |

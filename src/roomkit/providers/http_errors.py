@@ -45,12 +45,6 @@ def refused_with_status[R: ProviderResult](
     return result_cls(success=False, error=error, metadata=declared)
 
 
-def parse_twilio_error(body: dict[str, Any]) -> ErrorDetail:
-    """Twilio: ``{"code": 21211, "message": "..."}``."""
-    code = body.get("code", "invalid_request")
-    return f"twilio_{code}", {"message": body.get("message", "")}
-
-
 def final_refusal[R: ProviderResult](
     error: str,
     metadata: dict[str, Any] | None = None,

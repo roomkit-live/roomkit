@@ -67,7 +67,13 @@ from roomkit.providers.openrouter import (
     OpenRouterImageProvider,
 )
 from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
-from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
+from roomkit.providers.telnyx import TelnyxRCSConfig, TelnyxRCSProvider
+from roomkit.providers.twilio import (
+    TwilioConfig,
+    TwilioRCSConfig,
+    TwilioRCSProvider,
+    TwilioSMSProvider,
+)
 from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
 from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
@@ -144,6 +150,28 @@ async def _twilio_sends(vendor: str) -> None:
     assert result.success, result.error
 
 
+async def _twilio_rcs_sends(vendor: str) -> None:
+    pytest.importorskip("roomkit_providers")
+    config = TwilioRCSConfig(
+        account_sid="AC1", auth_token="t", messaging_service_sid="MG1", api_base_url=vendor
+    )
+    await _rcs_send(TwilioRCSProvider(config))
+
+
+async def _telnyx_rcs_sends(vendor: str) -> None:
+    pytest.importorskip("roomkit_providers")
+    config = TelnyxRCSConfig(api_key="k", agent_id="agent", api_base_url=vendor)
+    await _rcs_send(TelnyxRCSProvider(config))
+
+
+async def _rcs_send(provider: TwilioRCSProvider | TelnyxRCSProvider) -> None:
+    try:
+        result = await provider.send(make_event(body="hi"), to=NUMBER)
+    finally:
+        await provider.close()
+    assert result.success, result.error
+
+
 async def _openrouter_draws(vendor: str) -> None:
     provider = OpenRouterImageProvider(
         OpenRouterImageConfig(api_key="k", model="m", base_url=vendor)
@@ -193,6 +221,8 @@ async def _grok_synthesizes(vendor: str) -> None:
 # see, and the body the vendor (and the proxy) answers.
 _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
     "openai": (_openai_generates, "POST /v1/chat/completions", _COMPLETION),
+    "twilio-rcs": (_twilio_rcs_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
+    "telnyx-rcs": (_telnyx_rcs_sends, "POST /v2/messages", _COMPLETION),
     "twilio-sms": (_twilio_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
     "openrouter-image": (_openrouter_draws, "POST /images", _IMAGE),
     "gemini": (_gemini_lists_models, "GET /v1beta/models", _MODELS),
@@ -414,7 +444,7 @@ _REFUSALS = [
         )
         if case not in _SAME_BUILD
     ),
-    ("twilio-rcs", "refused-scheme"),
+    ("messenger", "refused-scheme"),
 ]
 
 

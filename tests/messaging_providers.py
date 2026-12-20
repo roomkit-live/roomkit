@@ -14,22 +14,10 @@ from typing import Any
 from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
-from roomkit.providers.telnyx import (
-    TelnyxRCSConfig,
-    TelnyxRCSProvider,
-)
-from roomkit.providers.twilio import (
-    TwilioRCSConfig,
-    TwilioRCSProvider,
-)
 
 NUMBER = "+15550001111"
 
 MESSAGING_PROVIDERS: dict[str, Callable[[], Any]] = {
-    "twilio-rcs": lambda: TwilioRCSProvider(
-        TwilioRCSConfig(account_sid="AC1", auth_token="t", messaging_service_sid="MG1")
-    ),
-    "telnyx-rcs": lambda: TelnyxRCSProvider(TelnyxRCSConfig(api_key="k", agent_id="agent")),
     "messenger": lambda: FacebookMessengerProvider(MessengerConfig(page_access_token="t")),
     "telegram": lambda: TelegramBotProvider(TelegramConfig(bot_token="t")),
     # A public address written as one: the config resolves a name, and the

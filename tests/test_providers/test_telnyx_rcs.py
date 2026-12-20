@@ -5,18 +5,19 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx2
 import pytest
 
 from roomkit.models.event import MediaContent, TextContent
-from roomkit.providers.telnyx.rcs import (
+from roomkit.providers.telnyx import (
     TelnyxRCSConfig,
     TelnyxRCSProvider,
     parse_telnyx_rcs_webhook,
 )
 from tests.conftest import make_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 
+@requires_sms
 class TestTelnyxRCSProvider:
     """Tests for TelnyxRCSProvider."""
 
@@ -29,36 +30,24 @@ class TestTelnyxRCSProvider:
         )
 
     @pytest.fixture
-    def provider(self, config: TelnyxRCSConfig) -> TelnyxRCSProvider:
-        return TelnyxRCSProvider(config)
+    def provider(self, config: TelnyxRCSConfig, sms_wire: SMSWire) -> TelnyxRCSProvider:
+        return sms_wire.provider(TelnyxRCSProvider, config)
 
     def test_sender_id(self, provider: TelnyxRCSProvider) -> None:
-        """sender_id returns the agent_id."""
         assert provider.sender_id == "test-agent-id"
+        assert provider.supports_fallback
 
     @pytest.mark.parametrize("fallback", [True, False])
-    async def test_send_text_success(self, config: TelnyxRCSConfig, fallback: bool) -> None:
-        """A text is posted to /v2/messages with the fields Telnyx documents
-        for it, the same whatever ``fallback`` says: the endpoint takes no
-        setting that holds a message to RCS (``auto_detect`` is the long-SMS
-        check)."""
-        requests: list[httpx2.Request] = []
-
-        def answer(request: httpx2.Request) -> httpx2.Response:
-            requests.append(request)
-            return httpx2.Response(200, json={"data": {"id": "msg-123", "type": "RCS"}})
-
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
-
-        event = make_event(body="Hello via RCS")
-        result = await provider.send(event, to="+15145551234", fallback=fallback)
-
-        [request] = requests
-        assert (request.method, str(request.url)) == (
-            "POST",
-            "https://api.telnyx.com/v2/messages",
+    async def test_send_text_success(
+        self, provider: TelnyxRCSProvider, sms_wire: SMSWire, fallback: bool
+    ) -> None:
+        sms_wire.reply({"data": {"id": "msg-123", "type": "RCS"}})
+        result = await provider.send(
+            make_event(body="Hello via RCS"), to="+15145551234", fallback=fallback
         )
+        [request] = sms_wire.requests
+        assert request.method == "POST"
+        assert str(request.url) == f"{sms_wire.url}/v2/messages"
         assert json.loads(request.content) == {
             "from": "test-agent-id",
             "to": "+15145551234",
@@ -71,17 +60,8 @@ class TestTelnyxRCSProvider:
         assert result.channel_used == "rcs"
         assert result.fallback is False
 
-    async def test_send_with_media(self, config: TelnyxRCSConfig) -> None:
-        """Send message with media."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(
-                200,
-                json={"data": {"id": "msg-456", "type": "RCS"}},
-            )
-        )
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
+    async def test_send_with_media(self, provider: TelnyxRCSProvider, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"data": {"id": "msg"}})
         from roomkit.models.event import CompositeContent, EventSource, RoomEvent
 
         event = RoomEvent(
@@ -98,25 +78,15 @@ class TestTelnyxRCSProvider:
 
         assert result.success is True
 
-    async def test_send_fallback_occurred(self, config: TelnyxRCSConfig) -> None:
-        """Detect when SMS fallback occurred."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(
-                200,
-                json={
-                    "data": {
-                        "id": "msg-789",
-                        "type": "SMS",  # Fallback to SMS
-                    }
-                },
-            )
-        )
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        assert json.loads(sms_wire.requests[0].content)["media_urls"] == [
+            "https://example.com/image.jpg"
+        ]
 
-        event = make_event(body="Hello")
-        result = await provider.send(event, to="+15145551234")
-
+    async def test_send_fallback_occurred(
+        self, provider: TelnyxRCSProvider, sms_wire: SMSWire
+    ) -> None:
+        sms_wire.reply({"data": {"id": "msg", "type": "SMS"}})
+        result = await provider.send(make_event(body="Hello"), to="+15145551234")
         assert result.success is True
         assert result.channel_used == "sms"
         assert result.fallback is True
@@ -138,7 +108,8 @@ class TestTelnyxRCSProvider:
     )
     async def test_send_refused(
         self,
-        config: TelnyxRCSConfig,
+        provider: TelnyxRCSProvider,
+        sms_wire: SMSWire,
         status: int,
         body: dict[str, Any],
         error: str,
@@ -147,46 +118,32 @@ class TestTelnyxRCSProvider:
         """A refusal is declared retryable by its status: a rate limit or a
         server error may pass on a retry, any other refusal is final
         (RMK-2404)."""
-        transport = httpx2.MockTransport(lambda req: httpx2.Response(status, json=body))
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
-        event = make_event(body="Hello")
-        result = await provider.send(event, to="+15145551234")
-
+        sms_wire.reply(body, status)
+        result = await provider.send(make_event(body="Hello"), to="+15145551234")
         assert result.success is False
         assert result.error == error
         assert result.metadata == metadata
 
-    async def test_check_capability_supported(self, config: TelnyxRCSConfig) -> None:
-        """check_capability returns True when RCS is supported."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(
-                200,
-                json={"data": {"rcs_enabled": True}},
-            )
-        )
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
-        result = await provider.check_capability("+15145551234")
-        assert result is True
-
-    async def test_check_capability_not_supported(self, config: TelnyxRCSConfig) -> None:
-        """check_capability returns False when RCS is not supported."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(
-                200,
-                json={"data": {"rcs_enabled": False}},
-            )
-        )
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
-        result = await provider.check_capability("+15145551234")
-        assert result is False
+    @pytest.mark.parametrize(
+        ("enabled", "status", "expected"),
+        [(True, 200, True), (False, 200, False), (True, 403, False)],
+    )
+    async def test_check_capability(
+        self,
+        provider: TelnyxRCSProvider,
+        sms_wire: SMSWire,
+        enabled: bool,
+        status: int,
+        expected: bool,
+    ) -> None:
+        sms_wire.reply({"data": {"rcs_enabled": enabled}}, status)
+        assert await provider.check_capability("+15145551234") is expected
+        [request] = sms_wire.requests
+        assert request.method == "GET"
+        assert request.url.path == "/v2/messaging/rcs/capabilities/test-agent-id/+15145551234"
 
 
+@requires_sms
 class TestParseTelnyxRCSWebhook:
     """Tests for parse_telnyx_rcs_webhook."""
 
@@ -333,3 +290,20 @@ class TestParseTelnyxRCSWebhook:
             "latitude": 45.5017,
             "longitude": -73.5673,
         }
+
+    def test_strict_mode_rejects_outbound(self) -> None:
+        payload = {
+            "data": {
+                "event_type": "message.sent",
+                "payload": {
+                    "direction": "outbound",
+                    "text": "status",
+                    "id": "msg",
+                    "from": {"phone_number": "+15145551111"},
+                },
+            }
+        }
+        with pytest.raises(ValueError):
+            parse_telnyx_rcs_webhook(payload, "rcs")
+        message = parse_telnyx_rcs_webhook(payload, "rcs", strict=False)
+        assert message.raw_payload == payload

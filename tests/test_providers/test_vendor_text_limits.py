@@ -261,8 +261,7 @@ async def _sent(server: SMSWire, vendor: str, content: EventContent) -> list[str
     """The texts the vendor's wire got of *content*, sent through the kit;
     the delivery succeeded."""
     build, takes, form = VENDORS[vendor]
-    if not vendor.endswith("-rcs"):
-        pytest.importorskip("roomkit_providers")
+    pytest.importorskip("roomkit_providers")
     wire = _Wire(server, takes, form=form)
     channel = build(wire)
     kit = RoomKit()

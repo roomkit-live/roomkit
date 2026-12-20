@@ -221,9 +221,16 @@ class TestTwilioThroughTheKit:
 
 @requires_sms
 class TestTwilioSignatureVerification:
-    def test_verify_valid_signature(self) -> None:
-        cfg = _config(auth_token="12345")
-        provider = TwilioSMSProvider(cfg)
+    @pytest.mark.parametrize("rcs", [False, True])
+    async def test_verify_valid_signature(self, rcs: bool) -> None:
+        from roomkit.providers.twilio import TwilioRCSConfig, TwilioRCSProvider
+
+        if rcs:
+            provider = TwilioRCSProvider(
+                TwilioRCSConfig(account_sid="AC1", auth_token="12345", messaging_service_sid="MG1")
+            )
+        else:
+            provider = TwilioSMSProvider(_config(auth_token="12345"))
 
         # Pre-computed signature for this URL + params + auth_token
         url = "https://example.com/webhook"
@@ -242,7 +249,11 @@ class TestTwilioSignatureVerification:
             hmac.new(b"12345", validation_string.encode(), hashlib.sha1).digest()
         ).decode()
 
-        assert provider.verify_signature(payload, expected_sig, url=url) is True
+        try:
+            assert provider.verify_signature(payload, expected_sig, url=url) is True
+            assert provider.verify_signature(payload + b"x", expected_sig, url=url) is False
+        finally:
+            await provider.close()
 
     def test_verify_invalid_signature(self) -> None:
         cfg = _config()

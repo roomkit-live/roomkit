@@ -7,8 +7,7 @@ Transport providers handle sending and receiving messages over external protocol
 Install `pip install "roomkit-providers>=0.2.0"` for SMS and MMS delivery,
 webhook parsing and verification. The SDK alone provides `SMSChannel`,
 `SMSProvider`, `MockSMSProvider`, phone utilities and configuration validation.
-RCS still uses the SDK providers. Twilio WhatsApp shares Twilio's SMS client
-and needs the same optional package.
+Twilio WhatsApp and both RCS providers use the same optional package.
 
 Existing imports such as `roomkit.providers.twilio.TwilioSMSProvider` and
 `roomkit.providers.sms.extract_sms_meta` continue to work with the package
@@ -101,18 +100,37 @@ await kit.process_webhook(meta, channel_id="sms-twilio")
 
 ## RCS
 
+Install `pip install "roomkit-providers>=0.2.0"` for delivery, webhook parsing
+and signature verification. The SDK provides `RCSChannel`, `RCSProvider`,
+`MockRCSProvider` and configuration validation without the native package.
+
+Existing imports from `roomkit.providers.twilio` and `roomkit.providers.telnyx`
+still work. Create a new provider when credentials change. For new code, use
+`TwilioRCS` from `roomkit_providers.rcs.twilio` or `TelnyxRCS` from
+`roomkit_providers.rcs.telnyx`. Each module also exports the corresponding
+configuration and webhook reader. Direct clients serialize the entire event
+to JSON. Keep local objects out of event metadata.
+
 ```python
 from roomkit import RCSChannel
-from roomkit.providers.twilio import TwilioRCSConfig, TwilioRCSProvider
+from roomkit_providers.rcs.twilio import TwilioRCSConfig, TwilioRCS
 
-rcs = RCSChannel("rcs-main", provider=TwilioRCSProvider(TwilioRCSConfig(
+rcs = RCSChannel("rcs-main", provider=TwilioRCS(TwilioRCSConfig(
     account_sid="AC...",
     auth_token="...",
     messaging_service_sid="MG...",  # Required for RCS (must be RCS-enabled)
 )))
 ```
 
-Also available via Telnyx: `TelnyxRCSProvider`, `TelnyxRCSConfig`.
+- Twilio uses the Messaging Service's fallback settings by default.
+  Pass `fallback=False` for an RCS-only recipient (`rcs:` prefix).
+  The immediate result reports RCS on acceptance. Check the status callback
+  to determine the final delivery channel. Twilio has no capability lookup.
+- Telnyx supports `check_capability(number)`. A refusal or connection failure
+  returns `False`. Both fallback settings send the same request to
+  `/v2/messages`. This endpoint cannot guarantee RCS-only delivery.
+  On success, a missing `data.type` or the exact value `RCS` maps to RCS.
+  Other values map to SMS with `fallback=True`.
 
 `RCSChannel` cuts a text to 8000 characters. Twilio takes 1600 characters of a body and Telnyx 3072 of a text: `TwilioRCSProvider` and `TelnyxRCSProvider` cut a longer text to their vendor's limit, with RFC §6.6's `...`.
 

@@ -1,9 +1,12 @@
-"""Shared boundary for optional SMS and email delivery."""
+"""Shared boundary for optional messaging and email delivery."""
 
 from __future__ import annotations
 
 from importlib import import_module
 from types import ModuleType
+from typing import Any, Literal
+
+from pydantic import BaseModel
 
 from roomkit.models.event import (
     CompositeContent,
@@ -32,6 +35,21 @@ def delivery_module(kind: str, vendor: str, label: str) -> ModuleType:
         raise ImportError(
             f"{label} requires roomkit-providers. Run pip install 'roomkit-providers>=0.2.0'."
         ) from exc
+
+
+def messaging_provider(
+    kind: Literal["sms", "rcs"],
+    vendor: str,
+    config_type: type[BaseModel],
+    config: BaseModel,
+    **options: Any,
+) -> Any:
+    """Build the matching native client without passing application-only settings."""
+    module = delivery_module(kind, vendor.lower(), vendor)
+    # The binding accepts exact config types. SDK users can also pass subclasses.
+    fields = {name: getattr(config, name) for name in config_type.model_fields}
+    settings = getattr(module, config_type.__name__)(**fields)
+    return getattr(module, vendor + kind.upper())(settings, **options)
 
 
 def _delivery_content(content: EventContent) -> EventContent:

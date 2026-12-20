@@ -16,7 +16,7 @@ from roomkit.models.event import CompositeContent, SystemContent, ToolCallConten
 from roomkit.providers.sms import SMSProvider, extract_sms_meta
 from tests.conftest import make_event
 from tests.environment_proxies import set_proxy_environment
-from tests.test_providers.sms_wire import SMSWire, requires_sms
+from tests.test_providers.sms_wire import SMSWire, failed_endpoint, requires_sms
 
 _VENDORS = {
     "Twilio": {"account_sid": "AC1", "auth_token": "private"},
@@ -138,19 +138,7 @@ async def test_failed_transport_returns_a_result(
 ) -> None:
     set_proxy_environment(monkeypatch)
 
-    async def fail(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            await reader.readuntil(b"\r\n\r\n")
-            if failure == "timeout":
-                await reader.read()
-        finally:
-            writer.close()
-            await writer.wait_closed()
-
-    async with await asyncio.start_server(fail, "127.0.0.1", 0) as server:
-        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        if failure == "refused":
-            server.close()
+    async with failed_endpoint(failure) as url:
         provider = _local_provider(vendor, url, timeout=0.1 if failure == "timeout" else 2)
         try:
             async with asyncio.timeout(5):
