@@ -78,9 +78,9 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 
 ```bash
 # Generic HTTP webhooks still use the built-in httpx2 client.
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
-pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
+pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
 pip install roomkit[websocket]         # WebSocket source
 # Server-Sent Events source (SSESource): no extra (httpx2, in the core)
@@ -96,7 +96,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras

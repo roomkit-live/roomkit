@@ -1,8 +1,4 @@
-"""Normalized models for Teams provider data.
-
-Consumers should depend on these types rather than the raw SDK shapes —
-keeping ``botbuilder`` an implementation detail of the provider.
-"""
+"""Normalized models for Teams provider data."""
 
 from __future__ import annotations
 

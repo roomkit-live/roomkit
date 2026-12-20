@@ -524,7 +524,7 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeamsProvider` and
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`, and
 `WhatsAppPersonalProvider`, false on the mocks).
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
@@ -540,7 +540,7 @@ the provider's `send()` natively, those ids in the change's
   included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
 
 A change whose try timed out may have been made. When it is tried again, by
-the delivery's retry or by botbuilder's client, and the platform answers that
+the delivery's retry or by the connector, and the platform answers that
 it is already made, the change succeeds: Telegram's `message is not modified`
 for an edit and `message to delete not found` for a delete of one message,
 Teams' 404 `ActivityNotFoundInConversation` for a delete. Without a timeout

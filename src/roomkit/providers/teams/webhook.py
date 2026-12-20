@@ -1,14 +1,12 @@
-"""Microsoft Teams webhook parsing helpers."""
+"""Read Microsoft Teams activities through roomkit-providers."""
 
 from __future__ import annotations
 
-import re
+from copy import deepcopy
 from typing import Any
 
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.event import TextContent
-
-_AT_MENTION_RE = re.compile(r"<at>[^<]*</at>\s*")
+from roomkit.providers.teams.bot_framework import _teams
 
 
 def parse_teams_activity(payload: dict[str, Any]) -> dict[str, Any]:
@@ -21,29 +19,7 @@ def parse_teams_activity(payload: dict[str, Any]) -> dict[str, Any]:
     handling lifecycle events (``conversationUpdate``) alongside message
     parsing.
     """
-    conversation = payload.get("conversation", {})
-    is_group = conversation.get("isGroup", False) or conversation.get("conversationType") in (
-        "groupChat",
-        "channel",
-    )
-    sender = payload.get("from", {})
-    recipient = payload.get("recipient", {})
-
-    return {
-        "activity_type": payload.get("type", ""),
-        "conversation_id": conversation.get("id", ""),
-        "conversation_type": conversation.get("conversationType", "personal"),
-        "conversation_name": conversation.get("name", ""),
-        "is_group": is_group,
-        "service_url": payload.get("serviceUrl", ""),
-        "tenant_id": payload.get("channelData", {}).get("tenant", {}).get("id", ""),
-        "sender_id": sender.get("id", ""),
-        "sender_name": sender.get("name", ""),
-        "bot_id": recipient.get("id", ""),
-        "reply_to_id": payload.get("replyToId", ""),
-        "members_added": [m.get("id", "") for m in payload.get("membersAdded", [])],
-        "members_removed": [m.get("id", "") for m in payload.get("membersRemoved", [])],
-    }
+    return _teams().parse_teams_activity(payload)
 
 
 def is_bot_added(payload: dict[str, Any], bot_id: str | None = None) -> bool:
@@ -58,12 +34,7 @@ def is_bot_added(payload: dict[str, Any], bot_id: str | None = None) -> bool:
         ``True`` if the Activity is a ``conversationUpdate`` with the bot
         in ``membersAdded``.
     """
-    if payload.get("type") != "conversationUpdate":
-        return False
-    bid = bot_id or payload.get("recipient", {}).get("id", "")
-    if not bid:
-        return False
-    return any(m.get("id") == bid for m in payload.get("membersAdded", []))
+    return _teams().is_bot_added(payload, bot_id)
 
 
 def parse_teams_webhook(
@@ -80,69 +51,9 @@ def parse_teams_webhook(
     :meth:`BotFrameworkTeamsProvider.verify_signature`, on the body this
     payload was read from, before calling this.
     """
-    if payload.get("type") != "message":
-        return []
-
-    text = payload.get("text", "").strip()
-    if not text:
-        return []
-
-    # Strip <at>BotName</at> mentions from group chats
-    conversation = payload.get("conversation", {})
-    is_group = conversation.get("isGroup", False) or conversation.get("conversationType") in (
-        "groupChat",
-        "channel",
-    )
-    if is_group:
-        text = _AT_MENTION_RE.sub("", text).strip()
-        if not text:
-            return []
-
-    sender = payload.get("from", {})
-    sender_id = sender.get("id", "")
-    conversation_id = conversation.get("id", "")
-
-    # Check if the bot was @mentioned
-    bot_id = payload.get("recipient", {}).get("id", "")
-    bot_mentioned = (
-        any(
-            e.get("type") == "mention" and e.get("mentioned", {}).get("id") == bot_id
-            for e in payload.get("entities", [])
-        )
-        if bot_id
-        else False
-    )
-    # In personal chats the bot is always implicitly addressed
-    if not is_group:
-        bot_mentioned = True
-
-    reply_to_id = payload.get("replyToId") or None
-
-    return [
-        InboundMessage(
-            channel_id=channel_id,
-            sender_id=sender_id,
-            content=TextContent(body=text),
-            external_id=payload.get("id"),
-            provider_message_id=payload.get("id"),
-            thread_id=reply_to_id,
-            idempotency_key=payload.get("id"),
-            metadata={
-                "sender_name": sender.get("name", ""),
-                "conversation_id": conversation_id,
-                "conversation_type": conversation.get("conversationType", "personal"),
-                "is_group": is_group,
-                "bot_mentioned": bot_mentioned,
-                "service_url": payload.get("serviceUrl", ""),
-                "tenant_id": payload.get("channelData", {}).get("tenant", {}).get("id", ""),
-                "reply_to_id": reply_to_id or "",
-            },
-            # RFC §5.2 — the Bot Framework Activity verbatim. The parser lifts
-            # a dozen fields out of it; attachments, entities and channelData
-            # survive only here.
-            raw_payload=dict(payload),
-        )
-    ]
+    messages = _teams().parse_teams_webhook(payload, channel_id)
+    # The 0.2.0 wheel can round integers in the activity's attachments.
+    return [message.model_copy(update={"raw_payload": deepcopy(payload)}) for message in messages]
 
 
 def parse_teams_reactions(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -162,33 +73,4 @@ def parse_teams_reactions(payload: dict[str, Any]) -> list[dict[str, Any]]:
         ``target_activity_id``.  Returns an empty list if the Activity
         is not a ``messageReaction`` or has no reactions.
     """
-    if payload.get("type") != "messageReaction":
-        return []
-
-    sender = payload.get("from", {})
-    sender_id = sender.get("id", "")
-    sender_name = sender.get("name", "")
-    target_activity_id = payload.get("replyToId", "")
-
-    results: list[dict[str, Any]] = []
-    for reaction in payload.get("reactionsAdded", []):
-        results.append(
-            {
-                "action": "add",
-                "emoji": reaction.get("type", ""),
-                "sender_id": sender_id,
-                "sender_name": sender_name,
-                "target_activity_id": target_activity_id,
-            }
-        )
-    for reaction in payload.get("reactionsRemoved", []):
-        results.append(
-            {
-                "action": "remove",
-                "emoji": reaction.get("type", ""),
-                "sender_id": sender_id,
-                "sender_name": sender_name,
-                "target_activity_id": target_activity_id,
-            }
-        )
-    return results
+    return _teams().parse_teams_reactions(payload)

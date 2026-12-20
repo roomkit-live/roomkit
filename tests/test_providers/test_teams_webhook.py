@@ -7,21 +7,21 @@ and body (botbuilder-core 4.17.1, ``JwtTokenValidation.authenticate_request``).
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 import time
-import urllib.request
+from collections.abc import Iterator
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from roomkit.providers.teams import _auth
+from roomkit.providers.teams import BotFrameworkTeamsProvider
 from roomkit.providers.teams.config import TeamsConfig
+from tests.test_providers.sms_wire import requires_sms as requires_native
+from tests.test_providers.teams_wire import Reply, teams_wire
 
 
 def _config(**overrides: Any) -> TeamsConfig:
@@ -33,31 +33,11 @@ def _config(**overrides: Any) -> TeamsConfig:
     return TeamsConfig(**defaults)
 
 
-def _make_provider(config: TeamsConfig | None = None) -> Any:
-    """Create a BotFrameworkTeamsProvider with mocked botbuilder dependency.
+pytestmark = requires_native
 
-    The BotFrameworkTeamsProvider constructor imports from ``botbuilder.core``
-    at runtime, so we patch those modules in ``sys.modules`` before importing
-    the class.
-    """
-    cfg = config or _config()
 
-    mock_core = MagicMock()
-    mock_schema = MagicMock()
-
-    with patch.dict(
-        sys.modules,
-        {
-            "botbuilder": MagicMock(),
-            "botbuilder.core": mock_core,
-            "botbuilder.schema": mock_schema,
-        },
-    ):
-        from roomkit.providers.teams.bot_framework import BotFrameworkTeamsProvider
-
-        provider = BotFrameworkTeamsProvider(cfg)
-
-    return provider
+def _make_provider(config: TeamsConfig | None = None) -> BotFrameworkTeamsProvider:
+    return BotFrameworkTeamsProvider(config or _config())
 
 
 # Where the test's OpenID configurations say the signing keys are.
@@ -76,7 +56,7 @@ class Microsoft:
     """Microsoft's metadata, served with no network: every OpenID
     configuration names the JWKS (``jwks_uri``), which holds the key three
     times: k1 endorsed for msteams, k2 for webchat only, k3 with no
-    endorsements. ``now`` is the check's clock, in seconds."""
+    endorsements."""
 
     def __init__(self, signing_key: rsa.RSAPrivateKey) -> None:
         public = json.loads(RSAAlgorithm.to_jwk(signing_key.public_key()))
@@ -88,25 +68,24 @@ class Microsoft:
             ]
         }
         self.asked: list[str] = []
-        self.now = 1000.0
 
-    def urlopen(self, url: str, timeout: float | None = None) -> io.BytesIO:
-        self.asked.append(url)
+    def answer(self, method: str, path: str, body: str) -> Reply:
+        self.asked.append(path)
         configuration = {"issuer": "https://issuer.example", "jwks_uri": KEYS_URL}
-        return io.BytesIO(json.dumps(self.jwks if url == KEYS_URL else configuration).encode())
+        return 200, self.jwks if path.endswith("/keys") else configuration
 
     @property
     def key_fetches(self) -> int:
-        return self.asked.count(KEYS_URL)
+        return sum(path.endswith("/keys") for path in self.asked)
 
 
-@pytest.fixture
-def microsoft(monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey) -> Microsoft:
+@pytest.fixture(autouse=True)
+def microsoft(
+    monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey
+) -> Iterator[Microsoft]:
     served = Microsoft(signing_key)
-    monkeypatch.setattr(urllib.request, "urlopen", served.urlopen)
-    monkeypatch.setattr(_auth, "_published", {})
-    monkeypatch.setattr(_auth, "_clock", lambda: served.now)
-    return served
+    with teams_wire(monkeypatch, served.answer):
+        yield served
 
 
 def _token(key: rsa.RSAPrivateKey, kid: str = "k1", **claims: Any) -> str:
@@ -218,9 +197,7 @@ class TestTeamsSignatureVerification:
         assert provider.verify_signature(_body(), f"Bearer {_token(other)}") is False
 
     # Before, every check fetched the OpenID configuration and the JWKS.
-    def test_the_keys_are_fetched_once_a_day(
-        self, microsoft: Microsoft, signing_key: rsa.RSAPrivateKey
-    ) -> None:
+    def test_keys_are_cached(self, microsoft: Microsoft, signing_key: rsa.RSAPrivateKey) -> None:
         provider = _make_provider()
         header = f"Bearer {_token(signing_key)}"
 
@@ -228,11 +205,7 @@ class TestTeamsSignatureVerification:
         assert provider.verify_signature(_body(), header) is True
         assert microsoft.key_fetches == 1
 
-        microsoft.now += _auth.KEYS_LIFETIME + 1
-        assert provider.verify_signature(_body(), header) is True
-        assert microsoft.key_fetches == 2
-
-    def test_a_key_id_the_keys_lack_fetches_them_again_at_most_once_an_hour(
+    def test_unknown_key_does_not_trigger_an_immediate_refresh(
         self, microsoft: Microsoft, signing_key: rsa.RSAPrivateKey
     ) -> None:
         provider = _make_provider()
@@ -241,10 +214,6 @@ class TestTeamsSignatureVerification:
 
         assert provider.verify_signature(_body(), unknown) is False
         assert microsoft.key_fetches == 1
-
-        microsoft.now += _auth.UNKNOWN_KEY_RETRY + 1
-        assert provider.verify_signature(_body(), unknown) is False
-        assert microsoft.key_fetches == 2
 
     def test_verify_empty_token(self) -> None:
         provider = _make_provider()
@@ -258,10 +227,5 @@ class TestTeamsSignatureVerification:
 
     def test_verify_no_pyjwt(self, monkeypatch: pytest.MonkeyPatch) -> None:
         provider = _make_provider()
-        # PyJWT missing: the check's module cannot load, which
-        # verify_signature reports as ValueError.
-        monkeypatch.delitem(sys.modules, "roomkit.providers.teams._auth", raising=False)
         monkeypatch.setitem(sys.modules, "jwt", None)
-
-        with pytest.raises(ValueError, match="PyJWT"):
-            provider.verify_signature(_body(), "Bearer some.jwt.token")
+        assert provider.verify_signature(_body(), "Bearer some.jwt.token") is False

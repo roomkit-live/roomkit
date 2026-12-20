@@ -14,7 +14,7 @@ from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
 from roomkit.providers.http.webhook import parse_http_webhook
 from roomkit.providers.messenger import parse_messenger_webhook
-from roomkit.providers.teams.webhook import parse_teams_webhook
+from roomkit.providers.teams import parse_teams_webhook
 from roomkit.providers.telegram import parse_telegram_webhook
 from roomkit.providers.twilio import parse_twilio_rcs_webhook
 from tests.test_providers.sms_wire import requires_sms
@@ -70,6 +70,7 @@ class TestParsersPreserveThePayload:
         assert messages[0].raw_payload["update_id"] == 987654
         assert messages[0].provider_message_id == "42"
 
+    @requires_sms
     def test_teams_keeps_the_activity(self) -> None:
         payload = {
             "type": "message",
@@ -77,11 +78,14 @@ class TestParsersPreserveThePayload:
             "text": "hello",
             "from": {"id": "u1", "name": "Ada"},
             "conversation": {"id": "c1", "conversationType": "personal"},
-            "attachments": [{"contentType": "image/png"}],
+            "attachments": [{"contentType": "image/png", "id": 123456789012345678901}],
         }
         messages = parse_teams_webhook(payload, "teams1")
         assert len(messages) == 1
-        assert messages[0].raw_payload["attachments"] == [{"contentType": "image/png"}]
+        payload["attachments"][0]["id"] = 0
+        assert messages[0].raw_payload["attachments"] == [
+            {"contentType": "image/png", "id": 123456789012345678901}
+        ]
         assert messages[0].provider_message_id == "act-1"
 
     @requires_sms

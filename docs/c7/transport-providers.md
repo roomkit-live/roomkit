@@ -387,29 +387,34 @@ Buzz huddles (live voice calls in ephemeral channels) are handled by the voice s
 
 ## Microsoft Teams
 
-```python
-from roomkit import TeamsChannel
-from roomkit.providers.teams import BotFrameworkTeamsProvider, TeamsConfig
-
-teams = TeamsChannel("teams", provider=BotFrameworkTeamsProvider(TeamsConfig(
-    app_id="...",
-    app_password="...",
-)))
-```
-
-Features: proactive messaging, bot mention detection, reaction handling, conversation reference storage.
+Install `roomkit[teams]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Existing `roomkit.providers.teams.BotFrameworkTeamsProvider` imports delegate to the same connector.
+Use `MockTeamsProvider` from the SDK for tests that only record sends.
 
 ```python
-from roomkit.providers.teams import is_bot_added, parse_teams_webhook
+import asyncio
+import json
+import os
+from roomkit.channels import TeamsChannel
+from roomkit_providers.teams.botframework import BotFrameworkTeams, TeamsConfig, parse_teams_webhook
 
-# Parse incoming Teams activity
-activity = parse_teams_webhook(request_data)
+provider = BotFrameworkTeams(TeamsConfig(
+    app_id=os.environ["TEAMS_APP_ID"],
+    app_password=os.environ["TEAMS_APP_PASSWORD"],
+))
+teams = TeamsChannel("teams", provider=provider)
 
-# Check if bot was added to a conversation
-if is_bot_added(activity):
-    # Handle bot installation
-    pass
+async def receive(body: bytes, authorization: str):
+    if not await asyncio.to_thread(provider.verify_signature, body, authorization):
+        raise PermissionError("Invalid Teams activity")
+    payload = json.loads(body)
+    await provider.save_conversation_reference(payload)
+    return parse_teams_webhook(payload, channel_id="teams")
 ```
+
+Map a failed check to HTTP 401 before saving a reference or routing any messages.
+The store holds the address used for later replies. Pass your own `conversation_store`
+for persistent references. See `roomkit-examples/python/messaging/teams_bot.py`.
 
 ## HTTP (Generic Webhook)
 

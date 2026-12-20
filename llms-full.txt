@@ -134,9 +134,9 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 
 ```bash
 # Generic HTTP webhooks still use the built-in httpx2 client.
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
-pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
+pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
 pip install roomkit[websocket]         # WebSocket source
 # Server-Sent Events source (SSESource): no extra (httpx2, in the core)
@@ -152,7 +152,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -1035,7 +1035,7 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeamsProvider` and
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`, and
 `WhatsAppPersonalProvider`, false on the mocks).
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
@@ -1051,7 +1051,7 @@ the provider's `send()` natively, those ids in the change's
   included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
 
 A change whose try timed out may have been made. When it is tried again, by
-the delivery's retry or by botbuilder's client, and the platform answers that
+the delivery's retry or by the connector, and the platform answers that
 it is already made, the change succeeds: Telegram's `message is not modified`
 for an edit and `message to delete not found` for a delete of one message,
 Teams' 404 `ActivityNotFoundInConversation` for a delete. Without a timeout
@@ -7661,29 +7661,34 @@ Buzz huddles (live voice calls in ephemeral channels) are handled by the voice s
 
 ## Microsoft Teams
 
-```python
-from roomkit import TeamsChannel
-from roomkit.providers.teams import BotFrameworkTeamsProvider, TeamsConfig
-
-teams = TeamsChannel("teams", provider=BotFrameworkTeamsProvider(TeamsConfig(
-    app_id="...",
-    app_password="...",
-)))
-```
-
-Features: proactive messaging, bot mention detection, reaction handling, conversation reference storage.
+Install `roomkit[teams]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Existing `roomkit.providers.teams.BotFrameworkTeamsProvider` imports delegate to the same connector.
+Use `MockTeamsProvider` from the SDK for tests that only record sends.
 
 ```python
-from roomkit.providers.teams import is_bot_added, parse_teams_webhook
+import asyncio
+import json
+import os
+from roomkit.channels import TeamsChannel
+from roomkit_providers.teams.botframework import BotFrameworkTeams, TeamsConfig, parse_teams_webhook
 
-# Parse incoming Teams activity
-activity = parse_teams_webhook(request_data)
+provider = BotFrameworkTeams(TeamsConfig(
+    app_id=os.environ["TEAMS_APP_ID"],
+    app_password=os.environ["TEAMS_APP_PASSWORD"],
+))
+teams = TeamsChannel("teams", provider=provider)
 
-# Check if bot was added to a conversation
-if is_bot_added(activity):
-    # Handle bot installation
-    pass
+async def receive(body: bytes, authorization: str):
+    if not await asyncio.to_thread(provider.verify_signature, body, authorization):
+        raise PermissionError("Invalid Teams activity")
+    payload = json.loads(body)
+    await provider.save_conversation_reference(payload)
+    return parse_teams_webhook(payload, channel_id="teams")
 ```
+
+Map a failed check to HTTP 401 before saving a reference or routing any messages.
+The store holds the address used for later replies. Pass your own `conversation_store`
+for persistent references. See `roomkit-examples/python/messaging/teams_bot.py`.
 
 ## HTTP (Generic Webhook)
 

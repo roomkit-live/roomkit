@@ -181,7 +181,7 @@ opentelemetry = ["opentelemetry-api>=1.20", "opentelemetry-sdk>=1.20"]
 pyroscope = ["pyroscope-io>=1.0"]
 smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]
 telegram = ["roomkit-providers>=0.2.0"]
-teams = ["botbuilder-core>=4.17"]
+teams = ["roomkit-providers>=0.2.0"]
 discord = ["discord.py>=2.4"]
 # Buzz (Nostr relay) — buzzkit is a compiled (Rust) wheel, kept OUT of the
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
@@ -234,7 +234,6 @@ providers = [
     "roomkit[typesafe]",
     "roomkit[realtime-elevenlabs]",
     "roomkit[twilio]",
-    "roomkit[teams]",
     "roomkit[discord]",
     "roomkit[gradium]",
     "roomkit[fish-audio]",
