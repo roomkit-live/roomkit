@@ -64,7 +64,7 @@ async def test_only_the_named_worker_sees_pixels(words: str, route: bool) -> Non
         assert images(lead) == [PNG]
         assert len(vision.calls) == int(route)
         assert len(other.calls) == int(route and bool(words))
-        assert [e.content.body for e in chat.delivered] == ["combined"]
+        assert [e.content for e in chat.delivered] == [TextContent(body="combined")]
         events = await kit.store.list_events("r")
         assert [e.content for e in events if e.type == EventType.MESSAGE] == [
             content,
@@ -147,3 +147,37 @@ def test_invalid_team(options: dict[str, Any]) -> None:
     )
     with pytest.raises(ValueError, match="media_workers"):
         Supervisor("boss", ["vision"], **(settings | options))
+
+
+async def test_application_attachment_stays_out_of_the_text_record() -> None:
+    lead = MockAIProvider(responses=["answer"], vision=True)
+    vision = MockAIProvider(responses=["selected a PDF"], vision=True)
+    kit = RoomKit(
+        attached_media=lambda e: [PHOTO] if e.source.channel_id == "desktop" else [],
+        orchestration=Supervisor(
+            Agent("lead", provider=lead),
+            [Agent("vision", provider=vision)],
+            auto_delegate=True,
+            strategy="parallel",
+            refine_task=False,
+            media_workers=["vision"],
+        ),
+    )
+    try:
+        kit.register_channel(SimpleChannel("desktop"))
+        await kit.create_room(room_id="r")
+        await kit.attach_channel("r", "desktop")
+        content = TextContent(body="What did I select?")
+        await kit.process_inbound(
+            InboundMessage(channel_id="desktop", sender_id="u", content=content)
+        )
+        assert images(vision) == images(lead) == [PNG]
+        assert "selected a PDF" in str(lead.calls[0].messages)
+        timeline = await kit.store.list_events("r")
+        assert [e.content for e in timeline if e.type == EventType.MESSAGE] == [
+            content,
+            TextContent(body="answer"),
+        ]
+        assert PNG not in str(timeline)
+    finally:
+        await kit.close()
