@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   application subclasses and PolarGrid's connected-region query continue
   to require their SDK. The provider package remains optional.
 
+### Security
+
+- Updated Pillow, filelock, Soup Sieve and dnspython in the lockfile for
+  `roomkit[all]`. `roomkit[neutts]` also uses Pillow 13. The separate
+  `qwen-asr` and `qwen-tts` extras still use Pillow 12 through Gradio.
+  Neither Gradio nor Pillow is a core dependency.
+
 ### Changed
 
 - **Generic HTTP webhooks use `roomkit-providers>=0.2.0`.** Install it for default delivery and parsing. Existing imports and request overrides still work. Recreate the provider after changing the endpoint or credentials. Passing `transport=` keeps the entire POST on the supplied `httpx2` transport.

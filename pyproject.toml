@@ -98,7 +98,8 @@ elevenlabs = ["elevenlabs>=2.40,<2.72", "websockets>=14.2"]
 qwen-tts = ["qwen-tts>=0.1"]
 # qwen-asr installs PyAV, whose 19.1.0 is excluded as in "video".
 qwen-asr = ["qwen-asr>=0.0.4", "av!=19.1.0"]
-neutts = ["neutts>=0.1"]
+# torchtune also brings in Pillow outside the all extra.
+neutts = ["neutts>=0.1", "Pillow>=13"]
 vui = ["vui-tts>=1.2.3,<1.3; python_version < '3.13'"]
 # Empty: the provider runs on httpx2, a base dependency. Kept so an install
 # line naming it still resolves.
@@ -269,6 +270,10 @@ dev = [
 all = [
     "roomkit[providers]",
     "roomkit[sources]",
+    # neonize and matplotlib (via RNNoise) bring in Pillow. Scope the floor
+    # to this extra so uv can resolve the separate Qwen voice extras with
+    # Gradio, which still requires Pillow <13.
+    "Pillow>=13",
     "roomkit[whatsapp-personal]",
     "roomkit[deepgram]",
     "roomkit[elevenlabs]",
