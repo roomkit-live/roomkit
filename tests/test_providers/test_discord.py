@@ -161,6 +161,19 @@ class TestParseDiscordMessage:
         assert msg is not None
         assert msg.thread_id == "888"
 
+    def test_application_messages_retain_non_string_names(self) -> None:
+        message = _make_message()
+        message.author.display_name = None
+        message.author.name = 42
+        message.channel.name = 75
+        for parsed in (
+            parse_discord_message(message, "discord-main"),
+            default_message_parser("discord-main")(message, None),
+        ):
+            assert parsed is not None
+            assert parsed.metadata["author_name"] == 42
+            assert parsed.metadata["channel_name"] == 75
+
     def test_default_parser_binds_channel(self) -> None:
         parser = default_message_parser("discord-main", ignore_bots=True)
         msg = parser(_make_message(), 1)

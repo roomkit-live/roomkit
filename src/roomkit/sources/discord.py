@@ -27,14 +27,31 @@ def parse_discord_message(
     ignore_bots: bool = True,
 ) -> InboundMessage | None:
     """Read a Discord message, ignoring empty messages and the bot's own posts."""
-    return _discord().parse_discord_message(
+    parsed = _discord().parse_discord_message(
         message, channel_id, bot_user_id=bot_user_id, ignore_bots=ignore_bots
     )
+    if parsed is not None:
+        # Application-supplied message objects may use non-string labels.
+        # The native wire reader only has text fields for both names.
+        author = getattr(message, "author", None)
+        parsed.metadata["author_name"] = getattr(author, "display_name", None) or getattr(
+            author, "name", ""
+        )
+        parsed.metadata["channel_name"] = (
+            getattr(getattr(message, "channel", None), "name", "") or ""
+        )
+    return parsed
 
 
 def default_message_parser(channel_id: str, *, ignore_bots: bool = True) -> DiscordMessageParser:
     """Bind the message reader to one RoomKit channel."""
-    return _discord().default_message_parser(channel_id, ignore_bots=ignore_bots)
+
+    def parse(message: Any, bot_user_id: int | None) -> InboundMessage | None:
+        return parse_discord_message(
+            message, channel_id, bot_user_id=bot_user_id, ignore_bots=ignore_bots
+        )
+
+    return parse
 
 
 class DiscordGatewaySource(BaseSourceProvider):
