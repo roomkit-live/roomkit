@@ -7,8 +7,8 @@ from typing import Any
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.models.delivery import InboundMessage
-from roomkit.providers._native_delivery import delivery_module, messaging_provider
-from roomkit.providers.rcs._native import NativeRCSProvider
+from roomkit.providers._native_delivery import messaging_provider
+from roomkit.providers.rcs._native import NativeRCSProvider, parse_native_rcs
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
@@ -88,6 +88,4 @@ def parse_telnyx_rcs_webhook(
     strict: bool = True,
 ) -> InboundMessage:
     """Read a verified Telnyx RCS payload. Strict mode rejects non-inbound events."""
-    return delivery_module("rcs", "telnyx", "Telnyx").parse_telnyx_rcs_webhook(
-        payload, channel_id, strict=strict
-    )
+    return parse_native_rcs("Telnyx", payload, channel_id, strict=strict)

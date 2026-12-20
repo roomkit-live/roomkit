@@ -7,8 +7,8 @@ from typing import Any
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.models.delivery import InboundMessage
-from roomkit.providers._native_delivery import delivery_module, messaging_provider
-from roomkit.providers.rcs._native import NativeRCSProvider
+from roomkit.providers._native_delivery import messaging_provider
+from roomkit.providers.rcs._native import NativeRCSProvider, parse_native_rcs
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
@@ -67,4 +67,4 @@ def parse_twilio_rcs_webhook(
     channel_id: str,
 ) -> InboundMessage:
     """Read a verified Twilio RCS webhook from its decoded form fields."""
-    return delivery_module("rcs", "twilio", "Twilio").parse_twilio_rcs_webhook(payload, channel_id)
+    return parse_native_rcs("Twilio", payload, channel_id)

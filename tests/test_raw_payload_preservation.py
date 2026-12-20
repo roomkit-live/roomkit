@@ -151,3 +151,36 @@ class TestPayloadReachesTheTimeline:
 
         timeline = await kit.get_timeline("r1")
         assert timeline[-1].source.raw_payload == {}
+
+
+@requires_sms
+def test_twilio_rcs_preserves_large_audit_fields() -> None:
+    sequence = 123456789012345678901
+    payload = {"From": "+1555", "Body": "hi", "MessageSid": "SM1", "sequence": sequence}
+    message = parse_twilio_rcs_webhook(payload, "rcs")
+    assert message.raw_payload["sequence"] == sequence
+    assert type(message.raw_payload["sequence"]) is int
+
+
+@requires_sms
+def test_telnyx_rcs_preserves_nested_audit_fields() -> None:
+    from roomkit.providers.telnyx import parse_telnyx_rcs_webhook
+
+    sequence = 123456789012345678901
+    extra = {"sequence": sequence}
+    payload = {
+        "data": {
+            "event_type": "message.received",
+            "payload": {
+                "id": "m1",
+                "direction": "inbound",
+                "from": {"phone_number": "+1555"},
+                "text": "hi",
+            },
+            "extra": extra,
+        }
+    }
+    message = parse_telnyx_rcs_webhook(payload, "rcs")
+    assert message.raw_payload == payload
+    extra["sequence"] = 1
+    assert message.raw_payload["data"]["extra"]["sequence"] == sequence

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from copy import deepcopy
+from typing import Any, Literal
 
+from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
-from roomkit.providers._native_delivery import delivery_event
+from roomkit.providers._native_delivery import delivery_event, delivery_module
 from roomkit.providers.rcs.base import RCSDeliveryResult, RCSProvider
 
 
@@ -40,3 +42,17 @@ class NativeRCSProvider(RCSProvider):
     async def close(self) -> None:
         """Release the native client."""
         await self._delegate.close()
+
+
+def parse_native_rcs(
+    vendor: Literal["Twilio", "Telnyx"],
+    payload: dict[str, Any],
+    channel_id: str,
+    **options: Any,
+) -> InboundMessage:
+    """Read a verified webhook and preserve its original audit data (RFC §5.2)."""
+    module = delivery_module("rcs", vendor.lower(), vendor)
+    parse = getattr(module, f"parse_{vendor.lower()}_rcs_webhook")
+    message: InboundMessage = parse(payload, channel_id, **options)
+    # The published 0.2.0 bindings round large integers during JSON conversion.
+    return message.model_copy(update={"raw_payload": deepcopy(payload)})
