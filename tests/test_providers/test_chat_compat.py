@@ -1,4 +1,4 @@
-"""Exercise the historical chat constructors with only the native clients installed."""
+"""Exercise the SDK chat constructors with only the native clients installed."""
 
 from __future__ import annotations
 
@@ -23,7 +23,17 @@ from roomkit.providers.ai import (
     StreamTextDelta,
     StreamToolCall,
 )
+from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit.providers.gemini import (
+    GeminiAIProvider,
+    GeminiConfig,
+    GeminiVertexConfig,
+    GeminiVertexProvider,
+)
+from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
+from roomkit.providers.mistral import MistralAIProvider, MistralConfig
 from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
 from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 
 pytestmark = pytest.mark.skipif(
@@ -121,8 +131,17 @@ async def _endpoint(paths: list[str], *, refused: bool = False) -> AsyncGenerato
         try:
             request = await reader.readline()
             headers = BytesParser().parsebytes(await reader.readuntil(b"\r\n\r\n"))
-            body = json.loads(await reader.readexactly(int(headers["Content-Length"])))
             paths.append(request.decode().strip())
+            if request.startswith(b"GET "):
+                data = b'{"data":[{"id":"mistral-5-flash"}]}'
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                    + f"Content-Length: {len(data)}\r\n\r\n".encode()
+                    + data
+                )
+                await writer.drain()
+                return
+            body = json.loads(await reader.readexactly(int(headers["Content-Length"])))
             kind = "text/event-stream" if body.get("stream") else "application/json"
             status = 403 if refused else 200
             data = b'{"error":{"message":"denied"}}' if refused else _chat_answer(body)
@@ -176,9 +195,8 @@ async def test_native_chat_and_tools(kind: str, loopback: None) -> None:
     assert telemetry.record_metric.call_count == 3
 
 
+@pytest.mark.skipif(find_spec("anthropic") is not None, reason="requires no Anthropic SDK")
 async def test_failure_uses_one_client(loopback: None) -> None:
-    from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
-
     paths: list[str] = []
     async with _endpoint(paths, refused=True) as url:
         provider = AnthropicAIProvider(
@@ -203,9 +221,8 @@ def test_application_subclass_keeps_its_sdk_hooks() -> None:
         CustomClient(OpenAIConfig(api_key="sample-key", model="local"))
 
 
+@pytest.mark.skipif(find_spec("polargrid") is not None, reason="requires no PolarGrid SDK")
 async def test_polargrid_requires_its_sdk_for_the_connected_edge() -> None:
-    from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
-
     provider = PolarGridAIProvider(PolarGridConfig(api_key="sample-key"))
     try:
         assert provider.available_regions()
@@ -213,3 +230,109 @@ async def test_polargrid_requires_its_sdk_for_the_connected_edge() -> None:
             await provider.connected_region()
     finally:
         await provider.close()
+
+
+@pytest.mark.parametrize("kind", ["openai", "llamacpp"])
+@pytest.mark.parametrize("structured", [True, False])
+async def test_early_exit_releases_the_underlying_stream(
+    kind: str, structured: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = asyncio.Event()
+
+    async def events(self: object, context: AIContext) -> AsyncGenerator[StreamTextDelta]:
+        try:
+            yield StreamTextDelta(text="First")
+            yield StreamTextDelta(text="Last")
+        finally:
+            closed.set()
+
+    async def start(self: object) -> None:
+        pass
+
+    if kind == "llamacpp":
+        client = import_module("roomkit_providers.llm.llamacpp").LlamaCpp
+        monkeypatch.setattr(client, "start", start)
+        provider = LlamaCppAIProvider(LlamaCppConfig(model="example/model:Q4_K_M"))
+    else:
+        client = import_module("roomkit_providers.llm.openai").OpenAI
+        provider = OpenAIAIProvider(OpenAIConfig(api_key="sample-key", model="local"))
+    monkeypatch.setattr(client, "generate_structured_stream", events)
+    try:
+        context = AIContext(messages=[AIMessage(role="user", content="Hello")])
+        generate = provider.generate_structured_stream if structured else provider.generate_stream
+        stream = generate(context)
+        await anext(stream)
+        await stream.aclose()
+        assert closed.is_set()
+    finally:
+        await provider.close()
+
+
+async def test_native_metadata_tracks_the_config_used_at_construction() -> None:
+    config = OpenAIConfig(api_key="sample-key", model="model-a", supports_response_schema=True)
+    provider = OpenAIAIProvider(config)
+    try:
+        config.model = "model-b"
+        config.supports_response_schema = False
+        assert provider.model_name == "model-a"
+        assert provider.supports_response_schema
+    finally:
+        await provider.close()
+
+
+@pytest.mark.skipif(find_spec("mistralai") is not None, reason="requires no Mistral SDK")
+async def test_live_model_keeps_sdk_catalog_metadata(loopback: None) -> None:
+    paths: list[str] = []
+    async with _endpoint(paths) as url:
+        provider = MistralAIProvider(MistralConfig(api_key="sample-key", server_url=url))
+        try:
+            models = await provider.list_models()
+            catalog = {item.id: item for item in provider.available_models()}
+        finally:
+            await provider.close()
+    assert paths == ["GET /v1/models HTTP/1.1"]
+    assert len(models) == 1
+    assert models[0].context_window == catalog["mistral-5-flash"].context_window
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("OPENAI_BASE_URL", "https://private.invalid"),
+        ("ANTHROPIC_BASE_URL", "https://private.invalid"),
+        ("GOOGLE_GEMINI_BASE_URL", "https://private.invalid"),
+        ("GOOGLE_VERTEX_BASE_URL", "https://private.invalid"),
+        ("GOOGLE_GENAI_USE_VERTEXAI", "true"),
+        ("GOOGLE_GENAI_USE_ENTERPRISE", "1"),
+    ],
+)
+def test_gateway_is_never_silently_ignored(
+    setting: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(setting, value)
+    if setting.startswith("GOOGLE_") and find_spec("google") and find_spec("google.genai"):
+        pytest.skip("requires no Google GenAI SDK")
+    if setting == "ANTHROPIC_BASE_URL" and find_spec("anthropic"):
+        pytest.skip("requires no Anthropic SDK")
+    with pytest.raises(ValueError, match=setting) as error:
+        if setting == "OPENAI_BASE_URL":
+            OpenAIAIProvider(OpenAIConfig(model="local-test", api_key="sample-key"))
+        elif setting == "ANTHROPIC_BASE_URL":
+            AnthropicAIProvider(AnthropicConfig(model="local-test", api_key="sample-key"))
+        elif setting == "GOOGLE_VERTEX_BASE_URL":
+            GeminiVertexProvider(
+                GeminiVertexConfig(
+                    model="local-test", project="sample-project", location="us-central1"
+                )
+            )
+        else:
+            GeminiAIProvider(GeminiConfig(model="local-test", api_key="sample-key"))
+    assert "private.invalid" not in str(error.value)
+
+
+async def test_explicit_gateway_takes_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://private.invalid")
+    client = OpenAIAIProvider(
+        OpenAIConfig(model="local-test", api_key="sample-key", base_url="http://127.0.0.1:8111/v1")
+    )
+    await client.close()

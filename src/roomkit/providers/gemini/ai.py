@@ -12,10 +12,9 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers.ai.base import (
     AIContext,
-    AIProvider,
     AIResponse,
     AIToolCall,
     FirstToken,
@@ -233,14 +232,11 @@ def _round_calls(calls: dict[str, dict[str, Any]], order: list[str]) -> list[Str
     return round_calls
 
 
-class GeminiAIProvider(AIProvider):
+class GeminiAIProvider(ChatProvider):
     """AI provider using the Google Gemini API."""
 
-    _native_chat: AIProvider | None = None
-
     def __init__(self, config: GeminiConfig) -> None:
-        self._config = config
-        self._native_chat = native_chat(self, config)
+        self._config, self._native_chat = chat_backend(self, config)
         if self._native_chat is not None:
             return
         # The client carries the connect/read split; see ``build_genai_client``
@@ -291,7 +287,7 @@ class GeminiAIProvider(AIProvider):
         embedding checks drop without hiding a model too new to be curated.
         """
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         live: list[ModelInfo] = []
         pager = await self._client.aio.models.list()  # ty: ignore[unresolved-attribute]
         curated_ids = {m.id for m in self.available_models()}
@@ -513,12 +509,6 @@ class GeminiAIProvider(AIProvider):
             finish_reason=finish_reason,
             metadata=done_event.metadata if done_event else {},
         )
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        """Yield text deltas as they arrive from the Gemini API."""
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     async def close(self) -> None:
         """Close the SDK and the httpx2 client it was given."""

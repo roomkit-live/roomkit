@@ -22,12 +22,11 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
-    AIProvider,
     AIResponse,
     AITool,
     AIToolCall,
@@ -124,10 +123,8 @@ def _whole(value: Any) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-class OpenAIAIProvider(AIProvider):
+class OpenAIAIProvider(ChatProvider):
     """AI provider using the OpenAI Chat Completions API."""
-
-    _native_chat: AIProvider | None = None
 
     _install_extra: ClassVar[str] = "openai"
     """RoomKit extra that installs this provider's SDK, named in the import
@@ -167,8 +164,7 @@ class OpenAIAIProvider(AIProvider):
         transport owns its connection pool and limits, and environment proxies
         are not read (httpx2 reads none beside a transport). It is closed with
         the provider. ``None`` leaves the SDK its default client."""
-        self._config = config
-        self._native_chat = native_chat(self, config, transport=transport)
+        self._config, self._native_chat = chat_backend(self, config, transport=transport)
         if self._native_chat is not None:
             return
         _openai = import_openai(type(self).__name__, type(self)._install_extra)
@@ -289,7 +285,7 @@ class OpenAIAIProvider(AIProvider):
         through unfiltered since the endpoint reports no capability field.
         """
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         try:
             page = await self._client.models.list()
         except Exception as exc:
@@ -879,12 +875,6 @@ class OpenAIAIProvider(AIProvider):
             context_overflow=overflow_fact(exc) if status_error else None,
             message=status_error_text(exc) if status_error else None,
         )
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        """Yield text deltas (thinking content filtered out)."""
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     async def close(self) -> None:
         """Close the underlying HTTP client."""

@@ -18,13 +18,12 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIImagePart,
     AIMessage,
-    AIProvider,
     AIResponse,
     AITextPart,
     AIThinkingPart,
@@ -95,14 +94,11 @@ def _ollama_image_payload(part: AIImagePart, *, provider: str) -> str:
     return part.url
 
 
-class OllamaAIProvider(AIProvider):
+class OllamaAIProvider(ChatProvider):
     """AI provider using Ollama's native API via the ollama-python SDK."""
 
-    _native_chat: AIProvider | None = None
-
     def __init__(self, config: OllamaConfig) -> None:
-        self._config = config
-        self._native_chat = native_chat(self, config)
+        self._config, self._native_chat = chat_backend(self, config)
         if self._native_chat is not None:
             return
         try:
@@ -186,7 +182,7 @@ class OllamaAIProvider(AIProvider):
         consumers treat empty as "unknown, allow everywhere".
         """
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         resp = await self._client.list()
         installed = self._get_attr(resp, "models", None) or []
         names = [name for m in installed if (name := self._get_attr(m, "model", None))]
@@ -423,12 +419,6 @@ class OllamaAIProvider(AIProvider):
         )
 
     # -- Streaming ----------------------------------------------------------
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        """Yield text deltas (thinking content filtered out)."""
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     async def generate_structured_stream(self, context: AIContext) -> AsyncIterator[StreamEvent]:
         """Yield structured events with thinking streamed separately.

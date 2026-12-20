@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,10 +11,33 @@ from importlib.util import find_spec
 
 from pydantic import BaseModel
 
-from roomkit.providers.ai.base import AIContext, AIProvider, AIResponse, StreamEvent
+from roomkit.providers.ai.base import (
+    AIContext,
+    AIProvider,
+    AIResponse,
+    StreamEvent,
+    StreamTextDelta,
+)
 from roomkit.providers.utils import _aclose_stream
 
-# The SDK constructor, the optional package it historically used, and the
+
+class ChatProvider(AIProvider):
+    """Common text view for the SDK clients that also support structured events."""
+
+    _native_chat: AIProvider | None = None
+
+    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
+        """Yield text deltas and release the underlying response on interruption."""
+        stream = self.generate_structured_stream(context)
+        try:
+            async for event in stream:
+                if isinstance(event, StreamTextDelta):
+                    yield event.text
+        finally:
+            await _aclose_stream(stream)
+
+
+# The SDK constructor, the optional package it uses, and the
 # binding which accepts that constructor's configuration. Only exact SDK
 # classes opt in. Subclasses can have their own request or transport hooks.
 _CLIENTS = {
@@ -39,6 +63,30 @@ _CLIENTS = {
 }
 
 
+_GATEWAYS = {
+    "openai": "OPENAI_BASE_URL",
+    "anthropic": "ANTHROPIC_BASE_URL",
+    "gemini": "GOOGLE_GEMINI_BASE_URL",
+    "vertex": "GOOGLE_VERTEX_BASE_URL",
+}
+
+
+def _check_destination(vendor: str, config: BaseModel) -> None:
+    """Reject implicit routing the binding cannot honor before handing it a key."""
+    if vendor == "gemini":
+        mode = "GOOGLE_GENAI_USE_ENTERPRISE"
+        if mode not in os.environ:
+            mode = "GOOGLE_GENAI_USE_VERTEXAI"
+        if os.getenv(mode, "").lower() in {"true", "1"}:
+            raise ValueError(f"{mode} requires the Google SDK or an explicit Vertex client")
+    gateway = _GATEWAYS.get(vendor)
+    if gateway and os.getenv(gateway) and not getattr(config, "base_url", None):
+        raise ValueError(
+            f"The native client cannot honor {gateway}. Install the vendor SDK "
+            "or set an explicit endpoint on a configuration that supports it."
+        )
+
+
 def _installed(name: str) -> bool:
     if name in sys.modules:
         return sys.modules[name] is not None
@@ -49,6 +97,18 @@ def _installed(name: str) -> bool:
         if exc.name == "google" and name == "google.genai":
             return False
         raise
+
+
+def chat_backend[C: BaseModel](
+    owner: AIProvider, config: C, *, transport: object | None = None
+) -> tuple[C, AIProvider | None]:
+    """Keep displayed model and capability flags in sync with the binding's snapshot.
+
+    An SDK client keeps its original configuration. Native clients read the
+    values once. Retain callable token sources by reference in both cases.
+    """
+    client = native_chat(owner, config, transport=transport)
+    return (config.model_copy(), client) if client is not None else (config, None)
 
 
 def native_chat(
@@ -73,6 +133,7 @@ def native_chat(
     # decision instead of selecting another HTTP client behind the host.
     if package in sys.modules or _installed(package):
         return None
+    _check_destination(vendor, config)
     module = import_module(f"roomkit_providers.llm.{vendor}")
     return getattr(module, name)(config)
 

@@ -40,12 +40,11 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers._url_refusal import masked_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
-    AIProvider,
     AIResponse,
     AITool,
     FirstToken,
@@ -102,14 +101,11 @@ def _content_filtered(done: StreamDone) -> str | None:
     return "content_filter" if done.finish_reason == "content_filter" else None
 
 
-class PolarGridAIProvider(AIProvider):
+class PolarGridAIProvider(ChatProvider):
     """AI provider using PolarGrid's chat completions API."""
 
-    _native_chat: AIProvider | None = None
-
     def __init__(self, config: PolarGridConfig) -> None:
-        self._config = config
-        self._native_chat = native_chat(self, config)
+        self._config, self._native_chat = chat_backend(self, config)
         if self._native_chat is not None:
             return
         try:
@@ -197,7 +193,7 @@ class PolarGridAIProvider(AIProvider):
         then the speech tag its name gives an id the catalog does not know).
         """
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         client = await self._ensure_client()
         try:
             response = await client.list_models()
@@ -492,11 +488,6 @@ class PolarGridAIProvider(AIProvider):
         )
 
     # -- Streaming ----------------------------------------------------------
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     async def generate_structured_stream(self, context: AIContext) -> AsyncIterator[StreamEvent]:
         """Yield thinking + text deltas, then any tool calls, then done.

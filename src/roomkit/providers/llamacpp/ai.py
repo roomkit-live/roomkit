@@ -10,6 +10,7 @@ from roomkit.providers.ai.base import AIContext, AIResponse, ModelInfo, StreamEv
 from roomkit.providers.ai.response_schema import schema_for_generate
 from roomkit.providers.llamacpp.config import LlamaCppConfig
 from roomkit.providers.llamacpp.server import LlamaServer
+from roomkit.providers.utils import _aclose_stream
 from roomkit.providers.vllm import _openai_config, _VLLMProvider
 from roomkit.providers.vllm.config import VLLMConfig
 
@@ -102,8 +103,12 @@ class LlamaCppAIProvider(_VLLMProvider):
             provider=self._provider_name,
         )
         await self.start()
-        async for event in super().generate_structured_stream(context):
-            yield event
+        stream = super().generate_structured_stream(context)
+        try:
+            async for event in stream:
+                yield event
+        finally:
+            await _aclose_stream(stream)
 
     async def list_models(self) -> list[ModelInfo]:
         await self.start()

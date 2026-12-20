@@ -11,11 +11,10 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
-    AIProvider,
     AIResponse,
     AIToolCall,
     FirstToken,
@@ -63,14 +62,11 @@ def _refusal(done: StreamDone) -> str | None:
 _MAX_PER_REQUEST_CLIENTS = 8
 
 
-class AnthropicAIProvider(AIProvider):
+class AnthropicAIProvider(ChatProvider):
     """AI provider using the Anthropic Messages API."""
 
-    _native_chat: AIProvider | None = None
-
     def __init__(self, config: AnthropicConfig) -> None:
-        self._config = config
-        self._native_chat = native_chat(self, config)
+        self._config, self._native_chat = chat_backend(self, config)
         if self._native_chat is not None:
             return
         try:
@@ -228,7 +224,7 @@ class AnthropicAIProvider(AIProvider):
     async def list_models(self) -> list[ModelInfo]:
         """List models the Anthropic API currently exposes for this key."""
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         page = await self._client.models.list(limit=1000)
         live = [
             ModelInfo(id=m.id, display_name=getattr(m, "display_name", None)) for m in page.data
@@ -346,12 +342,6 @@ class AnthropicAIProvider(AIProvider):
             metadata=done_event.metadata if done_event else {},
             tool_calls=tool_calls,
         )
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        """Yield text deltas as they arrive from the Anthropic Messages API."""
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     async def close(self) -> None:
         """Close the configured client and every per-request one still cached."""

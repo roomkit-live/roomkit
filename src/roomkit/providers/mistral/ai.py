@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit.providers._native_chat import native_answer, native_chat, native_events
+from roomkit.providers._native_chat import ChatProvider, chat_backend, native_answer, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
-    AIProvider,
     AIResponse,
     AIToolCall,
     FirstToken,
@@ -65,18 +64,15 @@ def _server_call_id(call_id: str | None) -> str | None:
     return None if call_id in (None, "", "null") else call_id
 
 
-class MistralAIProvider(AIProvider):
+class MistralAIProvider(ChatProvider):
     """AI provider using the Mistral AI API.
 
     Supports streaming, tool calling, vision (multimodal models), and
     ``<think>`` tag parsing for reasoning models.
     """
 
-    _native_chat: AIProvider | None = None
-
     def __init__(self, config: MistralConfig) -> None:
-        self._config = config
-        self._native_chat = native_chat(self, config)
+        self._config, self._native_chat = chat_backend(self, config)
         if self._native_chat is not None:
             return
         try:
@@ -130,7 +126,7 @@ class MistralAIProvider(AIProvider):
     async def list_models(self) -> list[ModelInfo]:
         """List models the Mistral API currently exposes for this key."""
         if self._native_chat is not None:
-            return await self._native_chat.list_models()
+            return self._listing(await self._native_chat.list_models())
         resp = await self._client.models.list_async()
         data = getattr(resp, "data", None) or []
         live = [ModelInfo(id=m.id) for m in data if getattr(m, "id", None)]
@@ -363,12 +359,6 @@ class MistralAIProvider(AIProvider):
             metadata=done_event.metadata if done_event else {},
             tool_calls=tool_calls,
         )
-
-    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
-        """Yield text deltas as they arrive from the Mistral API."""
-        async for event in self.generate_structured_stream(context):
-            if isinstance(event, StreamTextDelta):
-                yield event.text
 
     # -- Helpers ---------------------------------------------------------------
 
