@@ -7596,6 +7596,8 @@ kit.register_channel(DiscordChannel("discord-main", provider=provider))
 await kit.attach_source("discord-main", source, auto_restart=True)  # connects the gateway
 ```
 
+Recreate the gateway and bot together after changing the token or intents. Restarting the same gateway reuses its original settings.
+
 The Message Content intent is privileged: enable it under Bot > Privileged Gateway Intents in the Discord Developer Portal, or every inbound `message.content` arrives empty.
 
 - Recipient key `discord_channel_id` resolves the target Discord channel snowflake at delivery time.
@@ -7603,7 +7605,7 @@ The Message Content intent is privileged: enable it under Bot > Privileged Gatew
 - Threading: outbound `channel_data.thread_id` (a message snowflake) becomes a reply reference; inbound reply references become `InboundMessage.thread_id`.
 - Inbound parsing: `parse_discord_message(message, channel_id, bot_user_id=..., ignore_bots=True)` returns `InboundMessage | None` — the bot's own messages (and other bots, by default) are dropped, so echo hooks never loop. Metadata carries `guild_id`, `channel_id`, `channel_name`, `author_name`, `author_bot`, `message_id`. Override via `DiscordGatewaySource(..., parser=...)`.
 - Reactions: `provider.send_reaction(channel_id, message_id, emoji)` outbound; inbound reaction add/remove events reach the source's `on_event` callback as normalized dicts (`action`, `emoji`, `user_id`, `message_id`, `channel_id`) — outside the message pipeline.
-- Testing: `MockDiscordProvider` records `sent` and `reactions` without the `discord` dependency. ABC: `DiscordProvider`.
+- Testing: `MockDiscordProvider` records `sent` and `reactions` without the `roomkit-providers` dependency. ABC: `DiscordProvider`.
 
 Runnable example: `roomkit-examples/python/messaging/discord_bot.py`.
 

@@ -381,7 +381,7 @@ async def test_no_retry_after_a_partial_delivery(live: DiscordWire) -> None:
     answers = iter(
         [
             httpx2.Response(200, json={"id": "7"}),
-            httpx2.Response(403, json={"code": 50013, "message": "Missing Permissions"}),
+            httpx2.Response(503, json={"message": "Service unavailable"}),
         ]
     )
     live.rest.handler = lambda request: next(answers)
@@ -391,6 +391,8 @@ async def test_no_retry_after_a_partial_delivery(live: DiscordWire) -> None:
     result = await live.bot.send(event, CHAT)
     assert not result.success and result.metadata["retryable"] is False
     assert len(live.rest.requests) == 2
+    assert result.provider_message_id == "7"
+    assert result.metadata["sent_message_ids"] == ["7"]
 
 
 @requires_native
