@@ -45,8 +45,7 @@ from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
 from roomkit.providers.qwen.ai import QwenAIProvider
 from roomkit.providers.qwen.config import QwenConfig
-from roomkit.providers.sendgrid.config import SendGridConfig
-from roomkit.providers.sendgrid.email import SendGridProvider
+from roomkit.providers.sendgrid import SendGridConfig
 from roomkit.providers.sinch.config import SinchConfig
 from roomkit.providers.sinch.sms import SinchSMSProvider
 from roomkit.providers.telegram.api import TelegramBotAPI
@@ -147,11 +146,6 @@ async def _messenger() -> Any:
 async def _webhook_http() -> Any:
     cfg = HTTPProviderConfig(webhook_url="https://example.com/hook", **_TIMEOUTS)
     return await read_and_close(WebhookHTTPProvider(cfg)._client)
-
-
-async def _sendgrid() -> Any:
-    cfg = SendGridConfig(api_key="k", from_email="a@example.com", **_TIMEOUTS)
-    return await read_and_close(SendGridProvider(cfg)._client)
 
 
 async def _openrouter_image() -> Any:
@@ -267,7 +261,6 @@ CASES: dict[str, Builder] = {
     "telegram": _telegram,
     "messenger": _messenger,
     "webhook-http": _webhook_http,
-    "sendgrid": _sendgrid,
     "openrouter-image": _openrouter_image,
     "openai": _openai,
     "azure": _azure,

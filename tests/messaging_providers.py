@@ -13,7 +13,6 @@ from typing import Any
 
 from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
-from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
 from roomkit.providers.sinch import SinchConfig, SinchSMSProvider
 from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
 from roomkit.providers.telnyx import (
@@ -47,7 +46,6 @@ MESSAGING_PROVIDERS: dict[str, Callable[[], Any]] = {
     "voicemeup-sms": lambda: VoiceMeUpSMSProvider(
         VoiceMeUpConfig(username="u", auth_token="t", from_number=NUMBER)
     ),
-    "sendgrid": lambda: SendGridProvider(SendGridConfig(api_key="k", from_email="a@example.com")),
     "messenger": lambda: FacebookMessengerProvider(MessengerConfig(page_access_token="t")),
     "telegram": lambda: TelegramBotProvider(TelegramConfig(bot_token="t")),
     # A public address written as one: the config resolves a name, and the

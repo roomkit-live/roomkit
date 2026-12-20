@@ -217,13 +217,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
 
-      - name: Test Elastic Email compatibility with the published provider
+      - name: Test email compatibility with the published providers
         if: matrix.python-version == '3.12'
         env:
           PYTHONPATH: src
         run: >-
           uv run --frozen --extra dev --with roomkit-providers==0.2.0
-          python -m pytest -q tests/test_providers/test_elasticemail*.py
+          python -m pytest -q tests/test_providers/test_elasticemail.py
+          tests/test_providers/test_sendgrid.py tests/test_providers/test_email_compat.py
 
       # The suite with the kit's turns in its own process runs only here
       # (the integration job's Redis pass carries them across Redis): the

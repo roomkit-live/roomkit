@@ -77,8 +77,8 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-# SMS, RCS, SendGrid, Messenger and webhook providers: no extra (httpx2, in the core)
-pip install "roomkit-providers>=0.2.0" # Elastic Email
+# SMS, RCS, Messenger and webhook providers: no extra (httpx2, in the core)
+pip install "roomkit-providers>=0.2.0" # Elastic Email and SendGrid
 pip install roomkit[pynacl]            # Telnyx webhook signature check (ED25519)
 pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
@@ -97,7 +97,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for Elastic Email.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras

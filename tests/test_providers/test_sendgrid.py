@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
-import httpx2
 import pytest
 
 from roomkit import RoomKit
@@ -24,6 +24,7 @@ from roomkit.models.event import (
 )
 from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
 from tests.conftest import make_event
+from tests.test_providers.email_wire import Mailbox, email_server
 
 _PICTURE = "https://cdn.example.com/a.png?w=1&h=2"
 _REPORT = "https://cdn.example.com/report.pdf"
@@ -41,44 +42,12 @@ def _config(**overrides: Any) -> SendGridConfig:
     return SendGridConfig(**defaults)
 
 
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Returns a 202 Accepted with X-Message-Id header (SendGrid success)."""
-
-    def __init__(self, message_id: str = "msg-123", status_code: int = 202) -> None:
-        self._message_id = message_id
-        self._status_code = status_code
-        self.requests: list[httpx2.Request] = []
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        return httpx2.Response(
-            self._status_code,
-            headers={"X-Message-Id": self._message_id},
-            request=request,
-        )
-
-
-class _ErrorTransport(httpx2.AsyncBaseTransport):
-    """Returns a JSON error response."""
-
-    def __init__(self, status_code: int = 400, error_message: object = "Bad request") -> None:
-        self._status_code = status_code
-        self._error_message = error_message
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        body = {"errors": [{"message": self._error_message}]}
-        resp = httpx2.Response(
-            self._status_code,
-            json=body,
-            request=request,
-        )
-        resp.raise_for_status()
-        return resp  # pragma: no cover
-
-
-class _RateLimitTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(429, request=request)
+@pytest.fixture
+async def mailbox(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Mailbox]:
+    async with email_server(monkeypatch, lambda **kw: SendGridProvider(_config(**kw))) as wire:
+        wire.status = 202
+        wire.message_id = "msg-42"
+        yield wire
 
 
 class TestSendGridConfig:
@@ -91,68 +60,57 @@ class TestSendGridConfig:
 
 
 class TestSendGridProvider:
-    @pytest.mark.asyncio
-    async def test_send_success(self) -> None:
-        transport = _MockTransport("msg-42")
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_success(self, mailbox: Mailbox) -> None:
+        provider = mailbox.provider()
 
-        event = make_event(body="Hello!")
+        marker = object()
+        event = make_event(body="Hello!", metadata={"local": marker})
+        event.source.raw_payload["bytes"] = b"\xff"
         result = await provider.send(event, to="user@example.com", subject="Hi")
 
         assert result.success is True
         assert result.provider_message_id == "msg-42"
+        assert event.metadata["local"] is marker
+        assert event.source.raw_payload == {"bytes": b"\xff"}
 
         # Verify JSON payload structure
-        body = json.loads(transport.requests[0].content.decode())
+        body = json.loads(mailbox.requests[0].content.decode())
         assert body["personalizations"] == [{"to": [{"email": "user@example.com"}]}]
         assert body["from"] == {"email": "noreply@example.com"}
         assert body["subject"] == "Hi"
         assert body["content"] == [{"type": "text/plain", "value": "Hello!"}]
 
-    @pytest.mark.asyncio
-    async def test_send_bearer_auth(self) -> None:
-        transport = _MockTransport()
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_bearer_auth(self, mailbox: Mailbox) -> None:
+        provider = mailbox.provider()
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
 
-        auth_header = transport.requests[0].headers["authorization"]
+        auth_header = mailbox.requests[0].headers["authorization"]
         assert auth_header == "Bearer sg-secret-key"
 
-    @pytest.mark.asyncio
-    async def test_send_passes_from_name(self) -> None:
-        transport = _MockTransport()
-        provider = SendGridProvider(_config(from_name="RoomKit"))
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_passes_from_name(self, mailbox: Mailbox) -> None:
+        provider = mailbox.provider(from_name="RoomKit")
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
 
-        body = json.loads(transport.requests[0].content.decode())
+        body = json.loads(mailbox.requests[0].content.decode())
         assert body["from"] == {"email": "noreply@example.com", "name": "RoomKit"}
 
-    @pytest.mark.asyncio
-    async def test_send_overrides_from_address(self) -> None:
-        transport = _MockTransport()
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_overrides_from_address(self, mailbox: Mailbox) -> None:
+        provider = mailbox.provider()
 
         event = make_event(body="Hi")
         await provider.send(event, to="a@b.com", from_="custom@example.com")
 
-        body = json.loads(transport.requests[0].content.decode())
+        body = json.loads(mailbox.requests[0].content.decode())
         assert body["from"]["email"] == "custom@example.com"
 
-    @pytest.mark.asyncio
-    async def test_send_rich_content_as_html(self) -> None:
+    async def test_send_rich_content_as_html(self, mailbox: Mailbox) -> None:
         """A rich text that gives no plain text is sent as HTML alone: none
         is derived from its HTML (RMK-2415)."""
-        transport = _MockTransport()
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = mailbox.provider()
 
         event = RoomEvent(
             room_id="r1",
@@ -162,7 +120,7 @@ class TestSendGridProvider:
         result = await provider.send(event, to="user@example.com")
 
         assert result.success is True
-        body = json.loads(transport.requests[0].content.decode())
+        body = json.loads(mailbox.requests[0].content.decode())
         assert body["content"] == [{"type": "text/html", "value": "<h1>Hello</h1>"}]
 
     @pytest.mark.parametrize(
@@ -174,11 +132,10 @@ class TestSendGridProvider:
             (42, "invalid_request"),
         ],
     )
-    async def test_send_api_error(self, message: object, error: str) -> None:
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(
-            transport=_ErrorTransport(400, message),
-        )
+    async def test_send_api_error(self, mailbox: Mailbox, message: object, error: str) -> None:
+        mailbox.status = 400
+        mailbox.response = {"errors": [{"message": message}]}
+        provider = mailbox.provider()
 
         event = make_event(body="test")
         result = await provider.send(event, to="user@example.com")
@@ -187,46 +144,31 @@ class TestSendGridProvider:
         assert result.error == error
         assert result.metadata == {"retryable": False}
 
-    @pytest.mark.asyncio
-    async def test_send_rate_limited(self) -> None:
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_RateLimitTransport())
-
-        event = make_event(body="test")
-        result = await provider.send(event, to="user@example.com")
-
+    @pytest.mark.parametrize(
+        ("status", "error", "retryable"),
+        [(403, "http_403", False), (429, "rate_limit", True), (503, "http_503", True)],
+    )
+    async def test_send_http_status_error(
+        self, mailbox: Mailbox, status: int, error: str, retryable: bool
+    ) -> None:
+        mailbox.status = status
+        result = await mailbox.provider().send(make_event(body="fail"), to="user@example.com")
         assert result.success is False
-        assert result.error == "rate_limit"
-
-    @pytest.mark.asyncio
-    async def test_send_http_status_error(self) -> None:
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(
-            transport=_ErrorTransport(503, "Service unavailable"),
-        )
-
-        event = make_event(body="fail")
-        result = await provider.send(event, to="user@example.com")
-
-        assert result.success is False
-        assert result.error == "http_503"
+        assert result.error == error
+        assert result.metadata["retryable"] is retryable
 
 
-def _sent(content: EventContent) -> tuple[RoomEvent, _MockTransport, SendGridProvider]:
-    transport = _MockTransport()
-    provider = SendGridProvider(_config())
-    provider._client = httpx2.AsyncClient(transport=transport)
-    event = RoomEvent(
+def _event(content: EventContent) -> RoomEvent:
+    return RoomEvent(
         room_id="r1",
         source=EventSource(channel_id="ch1", channel_type="email"),
         content=content,
     )
-    return event, transport, provider
 
 
-def _mail(transport: _MockTransport) -> dict[str, Any]:
+def _mail(mailbox: Mailbox) -> dict[str, Any]:
     """What SendGrid was sent of the email: its bodies and its files."""
-    body = json.loads(transport.requests[0].content.decode())
+    body = json.loads(mailbox.requests[0].content.decode())
     return {key: body[key] for key in ("content", "attachments") if key in body}
 
 
@@ -399,12 +341,13 @@ class TestSendGridMedia:
         ],
     )
     async def test_an_email_carries_every_part_in_order(
-        self, content: EventContent, mail: dict[str, Any]
+        self, mailbox: Mailbox, content: EventContent, mail: dict[str, Any]
     ) -> None:
-        event, transport, provider = _sent(content)
+        event = _event(content)
+        provider = mailbox.provider()
         result = await provider.send(event, to="user@example.com")
         assert result.success is True
-        assert _mail(transport) == mail
+        assert _mail(mailbox) == mail
 
     @pytest.mark.parametrize(
         "content",
@@ -421,13 +364,14 @@ class TestSendGridMedia:
         ids=["reference", "corrupt-data-uri-in-a-composite"],
     )
     async def test_a_media_no_email_can_carry_is_refused_before_any_request(
-        self, content: EventContent
+        self, mailbox: Mailbox, content: EventContent
     ) -> None:
-        event, transport, provider = _sent(content)
+        event = _event(content)
+        provider = mailbox.provider()
         result = await provider.send(event, to="user@example.com")
         assert (result.success, result.error) == (False, "invalid_media")
         assert result.metadata == {"retryable": False}
-        assert transport.requests == []
+        assert mailbox.requests == []
 
     @pytest.mark.parametrize(
         "content",
@@ -438,24 +382,25 @@ class TestSendGridMedia:
         ids=["template-without-a-body", "tool-call-alone"],
     )
     async def test_nothing_to_send_is_refused_before_any_request(
-        self, content: EventContent
+        self, mailbox: Mailbox, content: EventContent
     ) -> None:
         """A part without text is left out, as every transport leaves it:
         a template without a body is no longer sent as the text ``None``."""
-        event, transport, provider = _sent(content)
+        event = _event(content)
+        provider = mailbox.provider()
         result = await provider.send(event, to="user@example.com")
         assert (result.success, result.error) == (False, "empty_message")
-        assert transport.requests == []
+        assert result.metadata["retryable"] is False
+        assert mailbox.requests == []
 
-    async def test_a_composite_reaches_sendgrid_through_the_kit(self) -> None:
+    async def test_a_composite_reaches_sendgrid_through_the_kit(self, mailbox: Mailbox) -> None:
         """Through the kit, as an integrator sends it: a rich text, a
         picture given as a ``data:`` URI and a document's link reach
         SendGrid as one email, in order, the rich text's plain text its line
         of the plain-text body, and the delivery succeeds, where it failed
         with ``empty_message``."""
-        transport = _MockTransport("msg-kit")
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        mailbox.message_id = "msg-kit"
+        provider = mailbox.provider()
         channel = EmailChannel("email", provider=provider)
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -479,7 +424,7 @@ class TestSendGridMedia:
         await kit.close()
         assert stored is not None
         assert stored.delivery_results == {}
-        body = json.loads(transport.requests[0].content.decode())
+        body = json.loads(mailbox.requests[0].content.decode())
         assert body["personalizations"] == [{"to": [{"email": "alice@example.com"}]}]
         assert body["content"] == _bodies(
             f"Your receipt\nattachment.png\n{_REPORT}",

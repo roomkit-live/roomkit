@@ -67,16 +67,6 @@ def parse_telnyx_error(body: dict[str, Any]) -> ErrorDetail:
     return "invalid_request", {}
 
 
-def parse_sendgrid_error(body: dict[str, Any]) -> ErrorDetail:
-    """SendGrid: ``{"errors": [{"message": "..."}]}``."""
-    errors = body.get("errors", [])
-    if errors:
-        msg = errors[0].get("message", "")
-        if msg:
-            return msg, {}
-    return "invalid_request", {}
-
-
 def final_refusal[R: ProviderResult](
     error: str,
     metadata: dict[str, Any] | None = None,
@@ -196,8 +186,7 @@ def _read_400(
     parse_400: Callable[[dict[str, Any]], ErrorDetail] | None,
 ) -> ErrorDetail:
     """Extract a structured error from a 400 response: ``invalid_request``
-    where the body does not read, or reads as no error a result holds (a
-    SendGrid message that is a number)."""
+    when the body cannot be parsed or the result cannot hold its error."""
     if parse_400 is not None:
         try:
             error, metadata = parse_400(exc.response.json())

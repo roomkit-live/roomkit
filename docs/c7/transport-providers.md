@@ -101,14 +101,15 @@ Also available via Telnyx: `TelnyxRCSProvider`, `TelnyxRCSConfig`.
 
 ## Email
 
-### Elastic Email
+Install both delivery providers with `pip install "roomkit-providers>=0.2.0"`.
+The SDK alone supports configuration validation and `MockEmailProvider`. Existing
+applications can keep importing `SendGridConfig` and `SendGridProvider` from
+`roomkit.providers.sendgrid`, or `ElasticEmailConfig` and `ElasticEmailProvider`
+from `roomkit.providers.elasticemail`. Constructing either provider loads the
+optional package. Each provider reads its configuration once. Create a new
+provider when rotating a key or changing the sender.
 
-Install the delivery package with `pip install "roomkit-providers>=0.2.0"`.
-Existing code can keep importing `ElasticEmailConfig` and `ElasticEmailProvider` from
-`roomkit.providers.elasticemail`. The SDK validates the configuration on its own
-and loads the provider when you construct `ElasticEmailProvider`.
-The provider reads the configuration once. Create a new provider when rotating
-the API key or changing the sender.
+### Elastic Email
 
 ```python
 from roomkit import EmailChannel
@@ -124,15 +125,16 @@ email = EmailChannel("email-main", provider=ElasticEmail(ElasticEmailConfig(
 ### SendGrid
 
 ```python
-from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
+from roomkit import EmailChannel
+from roomkit_providers.email.sendgrid import SendGrid, SendGridConfig
 
-email = EmailChannel("email-sg", provider=SendGridProvider(SendGridConfig(
+email = EmailChannel("email-sg", provider=SendGrid(SendGridConfig(
     api_key="SG...",
     from_email="support@example.com",
 )))
 ```
 
-Both providers send an event the same way:
+### Email bodies and attachments
 
 - An event is one email, a composite's parts in order, one line of the plain text and one block of the HTML each. A text alone is sent as plain text. A rich text is its body in the HTML and its `plain_text`, when given, its line of the plain text, the HTML's alternative; a rich text without one is sent as HTML alone, none derived from its HTML.
 - A media given by an http(s) link is written in the bodies, never downloaded: its URL in the text and, in the HTML, a picture shown by `<img src>` or another file linked. A `data:` URI's bytes are attached; a file without a name is attached as `attachment.<subtype>`. A caption goes before its media.

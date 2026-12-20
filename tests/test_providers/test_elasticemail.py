@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
-import json
 from collections.abc import AsyncIterator
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default as email_policy
-from importlib.util import find_spec
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -30,7 +27,7 @@ from roomkit.models.event import (
 )
 from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
 from tests.conftest import make_event
-from tests.environment_proxies import set_proxy_environment
+from tests.test_providers.email_wire import Mailbox, email_server
 
 _PICTURE = "https://cdn.example.com/a.png?w=1&h=2"
 _REPORT = "https://cdn.example.com/report.pdf"
@@ -58,57 +55,11 @@ def _error_response(error: str = "Unauthorized") -> dict[str, Any]:
     return {"success": False, "error": error}
 
 
-class _Mailbox:
-    """Record real provider requests without sending any mail."""
-
-    def __init__(self) -> None:
-        self.url = ""
-        self.requests: list[httpx2.Request] = []
-        self.response = _success_response()
-        self.status = 200
-        self.providers: list[ElasticEmailProvider] = []
-
-    def provider(self, **overrides: Any) -> ElasticEmailProvider:
-        provider = ElasticEmailProvider(_config(base_url=self.url, **overrides))
-        self.providers.append(provider)
-        return provider
-
-    async def receive(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            head = await reader.readuntil(b"\r\n\r\n")
-            request, headers = head.split(b"\r\n", 1)
-            assert request.startswith(b"POST /send ")
-            message = BytesParser(policy=email_policy).parsebytes(headers)
-            body = await reader.readexactly(int(message["Content-Length"]))
-            self.requests.append(
-                httpx2.Request("POST", self.url, headers=message.items(), content=body)
-            )
-            reply = json.dumps(self.response).encode()
-            response = (
-                f"HTTP/1.1 {self.status} Reply\r\n"
-                f"Content-Length: {len(reply)}\r\nConnection: close\r\n\r\n"
-            )
-            writer.write(response.encode() + reply)
-            await writer.drain()
-        finally:
-            writer.close()
-            await writer.wait_closed()
-
-
 @pytest.fixture
-async def mailbox(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Mailbox]:
-    if find_spec("roomkit_providers") is None:
-        pytest.skip("requires the optional roomkit-providers wheel")
-    set_proxy_environment(monkeypatch)
-    wire = _Mailbox()
-    async with await asyncio.start_server(wire.receive, "127.0.0.1", 0) as server:
-        port = server.sockets[0].getsockname()[1]
-        wire.url = f"http://127.0.0.1:{port}/send"
-        try:
-            yield wire
-        finally:
-            for provider in wire.providers:
-                await provider.close()
+async def mailbox(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Mailbox]:
+    async with email_server(monkeypatch, lambda **kw: ElasticEmailProvider(_config(**kw))) as wire:
+        wire.response = _success_response()
+        yield wire
 
 
 class TestElasticEmailConfig:
@@ -123,7 +74,7 @@ class TestElasticEmailConfig:
 
 class TestElasticEmailProvider:
     @pytest.mark.asyncio
-    async def test_send_success(self, mailbox: _Mailbox) -> None:
+    async def test_send_success(self, mailbox: Mailbox) -> None:
         mailbox.response = _success_response("txn-42")
         provider = mailbox.provider()
 
@@ -138,7 +89,7 @@ class TestElasticEmailProvider:
         assert "user%40example.com" in body or "user@example.com" in body
 
     @pytest.mark.asyncio
-    async def test_send_ignores_private_event_data(self, mailbox: _Mailbox) -> None:
+    async def test_send_ignores_private_event_data(self, mailbox: Mailbox) -> None:
         marker = object()
         event = make_event(body="Hello!", metadata={"trace": marker})
         event.source.raw_payload["bytes"] = b"\xff"
@@ -156,7 +107,7 @@ class TestElasticEmailProvider:
         assert event.channel_data.extra["local"] is marker
 
     @pytest.mark.asyncio
-    async def test_send_passes_from_name(self, mailbox: _Mailbox) -> None:
+    async def test_send_passes_from_name(self, mailbox: Mailbox) -> None:
         provider = mailbox.provider(from_name="RoomKit")
 
         event = make_event(body="Hi")
@@ -166,7 +117,7 @@ class TestElasticEmailProvider:
         assert "fromName=RoomKit" in body
 
     @pytest.mark.asyncio
-    async def test_send_api_error(self, mailbox: _Mailbox) -> None:
+    async def test_send_api_error(self, mailbox: Mailbox) -> None:
         mailbox.response = _error_response("Invalid API key")
         provider = mailbox.provider()
 
@@ -187,7 +138,7 @@ class TestElasticEmailProvider:
         ],
     )
     async def test_send_http_status_error(
-        self, mailbox: _Mailbox, status: int, error: str, retryable: bool
+        self, mailbox: Mailbox, status: int, error: str, retryable: bool
     ) -> None:
         provider = mailbox.provider()
         mailbox.status = status
@@ -199,31 +150,8 @@ class TestElasticEmailProvider:
         assert result.error == error
         assert result.metadata["retryable"] is retryable
 
-    @pytest.mark.parametrize("stall", [False, True], ids=["disconnect", "timeout"])
-    async def test_no_response_is_a_failed_delivery(self, mailbox: _Mailbox, stall: bool) -> None:
-        async def no_reply(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-            try:
-                await reader.readuntil(b"\r\n\r\n")
-                if stall:
-                    # Wait for the client's deadline to close the connection.
-                    await reader.read()
-            finally:
-                writer.close()
-                await writer.wait_closed()
-
-        async with await asyncio.start_server(no_reply, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
-            mailbox.url = f"http://127.0.0.1:{port}/send"
-            provider = mailbox.provider(timeout=0.04 if stall else 2)
-            async with asyncio.timeout(5):
-                result = await provider.send(make_event(body="Hello"), to="user@example.com")
-        assert result.success is False
-        assert result.error
-        if stall:
-            assert result.error == "timeout"
-
     @pytest.mark.asyncio
-    async def test_send_rich_content_as_html(self, mailbox: _Mailbox) -> None:
+    async def test_send_rich_content_as_html(self, mailbox: Mailbox) -> None:
         """A rich text that gives no plain text is sent as HTML alone: none
         is derived from its HTML (RMK-2415)."""
         provider = mailbox.provider()
@@ -240,7 +168,7 @@ class TestElasticEmailProvider:
         assert (fields["bodyText"], fields["bodyHtml"]) == ("", "<h1>Hello</h1>")
 
     @pytest.mark.asyncio
-    async def test_send_overrides_from_address(self, mailbox: _Mailbox) -> None:
+    async def test_send_overrides_from_address(self, mailbox: Mailbox) -> None:
         provider = mailbox.provider()
 
         event = make_event(body="Hi")
@@ -386,7 +314,7 @@ class TestElasticEmailMedia:
         ],
     )
     async def test_an_email_carries_every_part_in_order(
-        self, mailbox: _Mailbox, content: EventContent, text: str, html: str, files: list[_File]
+        self, mailbox: Mailbox, content: EventContent, text: str, html: str, files: list[_File]
     ) -> None:
         provider = mailbox.provider()
         event = _event(content)
@@ -410,7 +338,7 @@ class TestElasticEmailMedia:
         ids=["reference", "corrupt-data-uri", "control-in-uri-type", "control-in-declared-type"],
     )
     async def test_a_media_no_email_can_carry_is_refused_before_any_request(
-        self, mailbox: _Mailbox, url: str, mime_type: str
+        self, mailbox: Mailbox, url: str, mime_type: str
     ) -> None:
         media = MediaContent(url=url, mime_type=mime_type)
         content = CompositeContent(parts=[TextContent(body="Here it is"), media])
@@ -422,7 +350,7 @@ class TestElasticEmailMedia:
         assert mailbox.requests == []
 
     async def test_a_template_without_a_body_is_refused_before_any_request(
-        self, mailbox: _Mailbox
+        self, mailbox: Mailbox
     ) -> None:
         """A part without text is left out, as every transport leaves it: a
         template without a body is no longer sent as the text ``None``."""
@@ -434,7 +362,7 @@ class TestElasticEmailMedia:
         assert mailbox.requests == []
 
     async def test_a_composite_reaches_elastic_email_through_the_kit(
-        self, mailbox: _Mailbox
+        self, mailbox: Mailbox
     ) -> None:
         """Through the kit, as an integrator sends it: a rich text, a
         document given as a ``data:`` URI and a picture's link reach Elastic

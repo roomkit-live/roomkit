@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Elastic Email now requires `roomkit-providers>=0.2.0` for delivery.** Existing `roomkit.providers.elasticemail` imports and configuration validation still work with the SDK alone. New code can use `ElasticEmail` and `ElasticEmailConfig` from `roomkit_providers.email.elasticemail` directly.
+- **SendGrid and Elastic Email require `roomkit-providers>=0.2.0` for delivery.** Existing `roomkit.providers.sendgrid` and `roomkit.providers.elasticemail` imports and configuration validation still work with the SDK alone. New code can import `SendGrid` from `roomkit_providers.email.sendgrid` or `ElasticEmail` from `roomkit_providers.email.elasticemail`. Recreate the provider when rotating credentials.
 - Importing RoomKit, its classifier contracts or its video contracts no longer loads vendor configurations. The same public names are available on demand.
 
 ## [0.126.0] — 2026-12-19
