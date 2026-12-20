@@ -4,9 +4,11 @@ says why."""
 from __future__ import annotations
 
 import importlib
+import inspect
 import pkgutil
 
 import roomkit.providers as providers_package
+from roomkit.providers._native_chat import ChatProvider
 from roomkit.providers.ai.base import AIProvider
 from tests.text_conformance.registry import EXEMPT, covered
 
@@ -38,3 +40,7 @@ def test_every_text_provider_has_a_driver_or_says_why_not() -> None:
     missing = _provider_classes() - accounted
 
     assert not missing, "add a driver in tests/text_conformance for " + ", ".join(sorted(missing))
+
+
+def test_shared_stream_adapter_has_no_client_of_its_own() -> None:
+    assert inspect.isabstract(ChatProvider)
