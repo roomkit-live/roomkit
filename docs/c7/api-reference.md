@@ -40,7 +40,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `RealtimeVoiceChannel` | Speech-to-speech AI channel |
 | `SMSChannel` | SMS transport channel factory |
 | `TeamsChannel` | Microsoft Teams transport channel factory |
-| `TelegramChannel` | Telegram Bot transport channel factory |
+| `TelegramChannel` | Telegram Bot transport channel factory. Install `roomkit[telegram]` for Bot API access. |
 | `TransportChannel` | Generic transport channel wrapper; takes its type's addressing unless given `addressing=` |
 | `ChannelAddressing` | A channel's addressing declaration: `addressing`, `recipient_key`, `chat_key`, `replies_to_sender` (RFC §5.7) |
 | `Addressing` | How a channel's addresses are written: PHONE_NUMBER (E.164), EMAIL_ADDRESS, CHAT, AS_WRITTEN |

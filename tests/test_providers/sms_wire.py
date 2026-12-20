@@ -1,4 +1,4 @@
-"""Exercise SMS, RCS and Messenger transports against a local vendor on a fresh port per test."""
+"""Exercise messaging transports against a local vendor on a fresh port per test."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class SMSWire:
         self.url: str
         self.requests: list[httpx2.Request] = []
         self.handler: Callable[[httpx2.Request], httpx2.Response]
+        self.transport: httpx2.AsyncBaseTransport | None = None
         self.providers: list[Any] = []
 
     def reply(self, data: dict[str, Any] | list[dict[str, Any]], status_code: int = 200) -> None:
@@ -41,6 +42,13 @@ class SMSWire:
         self.providers.append(provider)
         return provider
 
+    def scripted(
+        self, build: Callable[..., Any], config: Any, transport: httpx2.AsyncBaseTransport
+    ) -> Any:
+        """Run a scripted vendor over HTTP, including real timeout and disconnect paths."""
+        self.transport = transport
+        return self.provider(build, config.model_copy(update={"timeout": 0.5}))
+
     async def receive(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             method, path, _ = (await reader.readline()).decode().split()
@@ -50,7 +58,16 @@ class SMSWire:
                 method, self.url + path, headers=headers.items(), content=body
             )
             self.requests.append(request)
-            response = self.handler(request)
+            if self.transport is None:
+                response = self.handler(request)
+            else:
+                try:
+                    response = await self.transport.handle_async_request(request)
+                except httpx2.TimeoutException:
+                    await reader.read()
+                    return
+                except httpx2.TransportError:
+                    return
             status = HTTPStatus(response.status_code)
             writer.write(
                 f"HTTP/1.1 {status.value} {status.phrase}\r\n"
@@ -66,7 +83,7 @@ class SMSWire:
 
 @asynccontextmanager
 async def failed_endpoint(failure: str) -> AsyncIterator[str]:
-    """Expose the same local transport failures to SMS and RCS clients."""
+    """Expose the same local transport failures to messaging clients."""
 
     async def fail(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:

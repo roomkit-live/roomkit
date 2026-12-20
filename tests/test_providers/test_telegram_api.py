@@ -11,6 +11,10 @@ import httpx2
 import pytest
 
 from roomkit.providers.telegram import TelegramBotAPI, TelegramConfig
+from tests.test_providers.sms_wire import SMSWire, failed_endpoint
+from tests.test_providers.sms_wire import requires_sms as requires_native
+
+pytestmark = requires_native
 
 
 def _config(**overrides: Any) -> TelegramConfig:
@@ -60,81 +64,80 @@ class _TimingOut(httpx2.AsyncBaseTransport):
         raise httpx2.ReadTimeout("timed out")
 
 
-class _ConnectionFailure(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError(f"could not connect to {request.url}", request=request)
-
-
 class _WrongJsonShape(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=["valid JSON", "wrong shape"], request=request)
 
 
-def _api(transport: httpx2.AsyncBaseTransport) -> TelegramBotAPI:
-    api = TelegramBotAPI(_config())
-    api._client = httpx2.AsyncClient(transport=transport)
-    return api
+def _api(wire: SMSWire, transport: httpx2.AsyncBaseTransport) -> TelegramBotAPI:
+    return wire.scripted(TelegramBotAPI, _config(), transport)
 
 
 class TestReads:
-    async def test_get_me_carries_the_bot_object(self) -> None:
+    async def test_get_me_carries_the_bot_object(self, sms_wire: SMSWire) -> None:
         bot = {"id": 42, "is_bot": True, "username": "demo_bot", "first_name": "Demo"}
         transport = _Recorder(result=bot)
 
-        result = await _api(transport).get_me()
+        result = await _api(sms_wire, transport).get_me()
 
         assert result.success is True
         assert result.metadata["result"] == bot
         assert transport.last_method == "getMe"
 
-    async def test_get_me_on_a_bad_token_names_the_refusal(self) -> None:
-        result = await _api(_Refusing()).get_me()
+    async def test_get_me_on_a_bad_token_names_the_refusal(self, sms_wire: SMSWire) -> None:
+        result = await _api(sms_wire, _Refusing()).get_me()
 
         assert result.success is False
         assert result.error == "telegram_401"
         assert result.metadata["description"] == "Unauthorized"
 
-    async def test_get_me_on_an_unreachable_telegram_is_not_a_bad_token(self) -> None:
+    async def test_get_me_on_an_unreachable_telegram_is_not_a_bad_token(
+        self, sms_wire: SMSWire
+    ) -> None:
         """The distinction the caller acts on: retry, or tell the user to fix the token."""
-        result = await _api(_TimingOut()).get_me()
+        result = await _api(sms_wire, _TimingOut()).get_me()
 
         assert result.success is False
         assert result.error == "timeout"
 
-    async def test_get_updates_carries_the_list(self) -> None:
+    async def test_get_updates_carries_the_list(self, sms_wire: SMSWire) -> None:
         updates = [{"update_id": 1, "message": {"message_id": 9}}]
         transport = _Recorder(result=updates)
 
-        result = await _api(transport).get_updates(limit=50, offset=3)
+        result = await _api(sms_wire, transport).get_updates(limit=50, offset=3)
 
         assert result.success is True
         assert result.metadata["result"] == updates
         assert transport.last_method == "getUpdates"
         assert transport.last_body == {"limit": 50, "offset": 3}
 
-    async def test_get_updates_omits_an_offset_it_was_not_given(self) -> None:
+    async def test_get_updates_omits_an_offset_it_was_not_given(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=[])
 
-        await _api(transport).get_updates()
+        await _api(sms_wire, transport).get_updates()
 
         assert transport.last_body == {"limit": 100}
 
-    async def test_get_file_ignores_valid_json_with_the_wrong_shape(self) -> None:
-        assert await _api(_WrongJsonShape()).get_file("file-1") is None
+    async def test_get_file_ignores_valid_json_with_the_wrong_shape(
+        self, sms_wire: SMSWire
+    ) -> None:
+        assert await _api(sms_wire, _WrongJsonShape()).get_file("file-1") is None
 
-    async def test_a_list_result_does_not_become_a_message_id(self) -> None:
+    async def test_a_list_result_does_not_become_a_message_id(self, sms_wire: SMSWire) -> None:
         """``result`` is a Message only for a send; reaching into a list would raise."""
-        result = await _api(_Recorder(result=[{"update_id": 1}])).get_updates()
+        result = await _api(sms_wire, _Recorder(result=[{"update_id": 1}])).get_updates()
 
         assert result.success is True
         assert result.provider_message_id == ""
 
 
 class TestWebhookLifecycle:
-    async def test_set_webhook_sends_url_secret_and_allowed_updates(self) -> None:
+    async def test_set_webhook_sends_url_secret_and_allowed_updates(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _Recorder(result=True)
 
-        result = await _api(transport).set_webhook(
+        result = await _api(sms_wire, transport).set_webhook(
             "https://example.test/hook",
             secret="s3cret",
             allowed_updates=["message", "callback_query"],
@@ -150,17 +153,20 @@ class TestWebhookLifecycle:
             "drop_pending_updates": True,
         }
 
-    async def test_set_webhook_sends_only_the_url_by_default(self) -> None:
+    async def test_set_webhook_sends_only_the_url_by_default(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).set_webhook("https://example.test/hook")
+        await _api(sms_wire, transport).set_webhook("https://example.test/hook")
 
         assert transport.last_body == {"url": "https://example.test/hook"}
 
-    async def test_set_webhook_uses_the_configured_secret_by_default(self) -> None:
+    async def test_set_webhook_uses_the_configured_secret_by_default(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _Recorder(result=True)
-        api = TelegramBotAPI(_config(webhook_secret="configured-secret"))
-        api._client = httpx2.AsyncClient(transport=transport)
+        api = sms_wire.scripted(
+            TelegramBotAPI, _config(webhook_secret="configured-secret"), transport
+        )
 
         await api.set_webhook("https://example.test/hook")
 
@@ -169,120 +175,128 @@ class TestWebhookLifecycle:
             "secret_token": "configured-secret",
         }
 
-    async def test_a_bare_true_result_is_a_success_not_a_crash(self) -> None:
+    async def test_a_bare_true_result_is_a_success_not_a_crash(self, sms_wire: SMSWire) -> None:
         """Every call but a send answers ``result: true``; only a Message has an id."""
-        result = await _api(_Recorder(result=True)).set_webhook("https://example.test/hook")
+        result = await _api(sms_wire, _Recorder(result=True)).set_webhook(
+            "https://example.test/hook"
+        )
 
         assert result.success is True
         assert result.provider_message_id == ""
 
-    async def test_set_webhook_refused_says_why_in_telegrams_words(self) -> None:
+    async def test_set_webhook_refused_says_why_in_telegrams_words(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _Refusing(400, "Bad Request: bad webhook: HTTPS url must be provided")
 
-        result = await _api(transport).set_webhook("http://example.test/hook")
+        result = await _api(sms_wire, transport).set_webhook("http://example.test/hook")
 
         assert result.success is False
         assert result.error == "telegram_400"
         assert "HTTPS" in result.metadata["description"]
 
-    async def test_delete_webhook(self) -> None:
+    async def test_delete_webhook(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).delete_webhook(drop_pending_updates=True)
+        await _api(sms_wire, transport).delete_webhook(drop_pending_updates=True)
 
         assert transport.last_method == "deleteWebhook"
         assert transport.last_body == {"drop_pending_updates": True}
 
-    async def test_delete_webhook_keeps_pending_updates_by_default(self) -> None:
+    async def test_delete_webhook_keeps_pending_updates_by_default(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).delete_webhook()
+        await _api(sms_wire, transport).delete_webhook()
 
         assert transport.last_body == {}
 
-    async def test_leave_chat(self) -> None:
+    async def test_leave_chat(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).leave_chat("-100999")
+        await _api(sms_wire, transport).leave_chat("-100999")
 
         assert transport.last_method == "leaveChat"
         assert transport.last_body == {"chat_id": "-100999"}
 
 
 class TestSends:
-    async def test_send_message_sends_the_text_as_it_stands(self) -> None:
+    async def test_send_message_sends_the_text_as_it_stands(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result={"message_id": 55})
 
-        result = await _api(transport).send_message("12345", "**not** rendered")
+        result = await _api(sms_wire, transport).send_message("12345", "**not** rendered")
 
         assert result.success is True
         assert result.provider_message_id == "55"
         assert transport.last_method == "sendMessage"
         assert transport.last_body == {"chat_id": "12345", "text": "**not** rendered"}
 
-    async def test_send_force_reply_returns_the_prompts_id(self) -> None:
+    async def test_send_force_reply_returns_the_prompts_id(self, sms_wire: SMSWire) -> None:
         """That id is what a later reply is matched against."""
         transport = _Recorder(result={"message_id": 88})
 
-        result = await _api(transport).send_force_reply("12345", "Why?")
+        result = await _api(sms_wire, transport).send_force_reply("12345", "Why?")
 
         assert result.provider_message_id == "88"
         assert transport.last_body["reply_markup"] == {"force_reply": True}
 
-    async def test_send_chat_action_defaults_to_typing(self) -> None:
+    async def test_send_chat_action_defaults_to_typing(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).send_chat_action("12345")
+        await _api(sms_wire, transport).send_chat_action("12345")
 
         assert transport.last_method == "sendChatAction"
         assert transport.last_body == {"chat_id": "12345", "action": "typing"}
 
-    async def test_send_chat_action_takes_another_action(self) -> None:
+    async def test_send_chat_action_takes_another_action(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).send_chat_action("12345", "upload_voice")
+        await _api(sms_wire, transport).send_chat_action("12345", "upload_voice")
 
         assert transport.last_body["action"] == "upload_voice"
 
 
 class TestActingOnASentMessage:
-    async def test_answer_callback_query_without_a_toast(self) -> None:
+    async def test_answer_callback_query_without_a_toast(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).answer_callback_query("cq-1")
+        await _api(sms_wire, transport).answer_callback_query("cq-1")
 
         assert transport.last_method == "answerCallbackQuery"
         assert transport.last_body == {"callback_query_id": "cq-1"}
 
-    async def test_answer_callback_query_with_a_toast(self) -> None:
+    async def test_answer_callback_query_with_a_toast(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result=True)
 
-        await _api(transport).answer_callback_query("cq-1", "Approved.")
+        await _api(sms_wire, transport).answer_callback_query("cq-1", "Approved.")
 
         assert transport.last_body == {"callback_query_id": "cq-1", "text": "Approved."}
 
-    async def test_edit_message_text_leaves_the_keyboard_alone_by_default(self) -> None:
+    async def test_edit_message_text_leaves_the_keyboard_alone_by_default(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _Recorder(result={"message_id": 12})
 
-        await _api(transport).edit_message_text("12345", 12, "Approved")
+        await _api(sms_wire, transport).edit_message_text("12345", 12, "Approved")
 
         assert transport.last_method == "editMessageText"
         assert transport.last_body == {"chat_id": "12345", "message_id": 12, "text": "Approved"}
 
-    async def test_edit_message_text_can_drop_the_buttons(self) -> None:
+    async def test_edit_message_text_can_drop_the_buttons(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result={"message_id": 12})
 
-        await _api(transport).edit_message_text(
+        await _api(sms_wire, transport).edit_message_text(
             "12345", 12, "Approved", reply_markup={"inline_keyboard": []}
         )
 
         assert transport.last_body["reply_markup"] == {"inline_keyboard": []}
 
-    async def test_edit_message_reply_markup_sends_no_text(self) -> None:
+    async def test_edit_message_reply_markup_sends_no_text(self, sms_wire: SMSWire) -> None:
         transport = _Recorder(result={"message_id": 12})
         keyboard = {"inline_keyboard": [[{"text": "☑ One", "callback_data": "m:1"}]]}
 
-        await _api(transport).edit_message_reply_markup("12345", 12, keyboard)
+        await _api(sms_wire, transport).edit_message_reply_markup("12345", 12, keyboard)
 
         assert transport.last_method == "editMessageReplyMarkup"
         assert transport.last_body == {
@@ -306,24 +320,32 @@ class TestErrorShape:
             lambda api: api.edit_message_text("1", 2, "x"),
         ],
     )
-    async def test_every_call_reports_a_refusal_the_same_way(self, call: Any) -> None:
-        result = await call(_api(_Refusing(403, "Forbidden: bot was blocked by the user")))
+    async def test_every_call_reports_a_refusal_the_same_way(
+        self, sms_wire: SMSWire, call: Any
+    ) -> None:
+        result = await call(
+            _api(sms_wire, _Refusing(403, "Forbidden: bot was blocked by the user"))
+        )
 
         assert result.success is False
         assert result.error == "telegram_403"
         assert result.metadata["description"] == "Forbidden: bot was blocked by the user"
 
-    async def test_a_refusal_without_a_bot_api_body_falls_back_to_the_status(self) -> None:
+    async def test_a_refusal_without_a_bot_api_body_falls_back_to_the_status(
+        self, sms_wire: SMSWire
+    ) -> None:
         class _Html(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
                 return httpx2.Response(502, content=b"<html>gateway</html>", request=request)
 
-        result = await _api(_Html()).get_me()
+        result = await _api(sms_wire, _Html()).get_me()
 
         assert result.success is False
         assert result.error == "http_502"
 
-    async def test_a_success_that_is_not_json_does_not_escape_as_an_exception(self) -> None:
+    async def test_a_success_that_is_not_json_does_not_escape_as_an_exception(
+        self, sms_wire: SMSWire
+    ) -> None:
         """An intercepting proxy's error page passes raise_for_status intact.
 
         Every call promises a ProviderResult; a JSONDecodeError raised out of
@@ -336,26 +358,27 @@ class TestErrorShape:
                     200, content=b"<html>captive portal</html>", request=request
                 )
 
-        result = await _api(_Intercepted()).get_me()
+        result = await _api(sms_wire, _Intercepted()).get_me()
 
         assert result.success is False
         assert result.error == "invalid_response"
         # An answer that cannot be read may have been sent: never retried.
         assert result.metadata == {"retryable": False}
 
-    async def test_valid_json_with_the_wrong_shape_is_invalid(self) -> None:
-        result = await _api(_WrongJsonShape()).get_me()
+    async def test_valid_json_with_the_wrong_shape_is_invalid(self, sms_wire: SMSWire) -> None:
+        result = await _api(sms_wire, _WrongJsonShape()).get_me()
 
         assert result.success is False
         assert result.error == "invalid_response"
         # An answer that cannot be read may have been sent: never retried.
         assert result.metadata == {"retryable": False}
 
-    async def test_success_without_a_result_is_invalid(self) -> None:
+    async def test_success_without_a_result_is_invalid(self, sms_wire: SMSWire) -> None:
         result = await _api(
+            sms_wire,
             httpx2.MockTransport(
                 lambda request: httpx2.Response(200, json={"ok": True}, request=request)
-            )
+            ),
         ).get_me()
 
         assert result.success is False
@@ -364,10 +387,13 @@ class TestErrorShape:
         assert result.metadata == {"retryable": False}
 
     @pytest.mark.parametrize("code", ["403", True, None])
-    async def test_a_refusal_whose_code_is_no_integer_is_invalid(self, code: Any) -> None:
+    async def test_a_refusal_whose_code_is_no_integer_is_invalid(
+        self, sms_wire: SMSWire, code: Any
+    ) -> None:
         body = {"ok": False, "error_code": code, "description": "Forbidden"}
         result = await _api(
-            httpx2.MockTransport(lambda request: httpx2.Response(200, json=body, request=request))
+            sms_wire,
+            httpx2.MockTransport(lambda request: httpx2.Response(200, json=body, request=request)),
         ).get_me()
 
         assert result.success is False
@@ -384,32 +410,33 @@ class TestErrorShape:
         ],
     )
     async def test_success_result_must_match_the_operation(
-        self, call: Any, wrong_result: Any
+        self, sms_wire: SMSWire, call: Any, wrong_result: Any
     ) -> None:
-        result = await call(_api(_Recorder(result=wrong_result)))
+        result = await call(_api(sms_wire, _Recorder(result=wrong_result)))
 
         assert result.success is False
         assert result.error == "invalid_response"
         # An answer that cannot be read may have been sent: never retried.
         assert result.metadata == {"retryable": False}
 
-    async def test_updates_require_integer_update_ids(self) -> None:
-        result = await _api(_Recorder(result=[{"update_id": True}])).get_updates()
+    async def test_updates_require_integer_update_ids(self, sms_wire: SMSWire) -> None:
+        result = await _api(sms_wire, _Recorder(result=[{"update_id": True}])).get_updates()
 
         assert result.success is False
         assert result.error == "invalid_response"
         # An answer that cannot be read may have been sent: never retried.
         assert result.metadata == {"retryable": False}
 
-    async def test_a_200_bot_api_refusal_is_still_a_failure(self) -> None:
+    async def test_a_200_bot_api_refusal_is_still_a_failure(self, sms_wire: SMSWire) -> None:
         result = await _api(
+            sms_wire,
             httpx2.MockTransport(
                 lambda request: httpx2.Response(
                     200,
                     json={"ok": False, "error_code": 429, "description": "Too Many Requests"},
                     request=request,
                 )
-            )
+            ),
         ).get_me()
 
         assert result.success is False
@@ -417,7 +444,12 @@ class TestErrorShape:
         assert result.metadata["description"] == "Too Many Requests"
 
     async def test_a_transport_error_never_exposes_the_token_url(self) -> None:
-        result = await _api(_ConnectionFailure()).get_me()
+        async with failed_endpoint("refused") as url:
+            api = TelegramBotAPI(_config(api_base_url=url))
+            try:
+                result = await api.get_me()
+            finally:
+                await api.close()
 
         assert result.success is False
         assert result.error == "ConnectError"

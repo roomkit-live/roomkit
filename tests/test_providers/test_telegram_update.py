@@ -4,6 +4,9 @@ an inline-button press carries."""
 from __future__ import annotations
 
 from roomkit.providers.telegram import parse_telegram_callback, parse_telegram_update
+from tests.test_providers.sms_wire import requires_sms as requires_native
+
+pytestmark = requires_native
 
 
 class TestUpdateForms:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from importlib.util import find_spec
 from typing import Any
 
 import pytest
@@ -19,8 +20,8 @@ from roomkit.channels import TelegramChannel, WhatsAppPersonalChannel
 from roomkit.channels.ai import AIChannel
 from roomkit.models.delivery import SYSTEM_SENDER_ID
 from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.providers.telegram import parse_telegram_webhook
 from roomkit.providers.telegram.mock import MockTelegramProvider
-from roomkit.providers.telegram.webhook import parse_telegram_webhook
 from roomkit.providers.whatsapp.mock import MockWhatsAppProvider
 
 ALICE, BOB = 1001, 1002
@@ -33,6 +34,25 @@ async def _eventually(predicate: Callable[[], Any], timeout: float = 2.0) -> Non
         if asyncio.get_running_loop().time() > deadline:
             raise AssertionError("condition not met in time")
         await asyncio.sleep(0.01)
+
+
+def _inbound(update: dict[str, Any]) -> InboundMessage:
+    """Exercise the webhook path with the extra and routing alone in the core suite."""
+    if find_spec("roomkit_providers") is not None:
+        [message] = parse_telegram_webhook(update, channel_id="tg")
+        return message
+    item = update["message"]
+    chat_id = str(item["chat"]["id"])
+    identity = f"{chat_id}:{item['message_id']}"
+    return InboundMessage(
+        channel_id="tg",
+        sender_id=str(item.get("from", {}).get("id", "")),
+        content=TextContent(body=item["text"]),
+        metadata={"chat_id": chat_id},
+        external_id=identity,
+        idempotency_key=identity,
+        provider_message_id=str(item["message_id"]),
+    )
 
 
 class _Bot:
@@ -64,7 +84,7 @@ class _Bot:
             },
         }
         sent = len(self.telegram.sent)
-        [message] = parse_telegram_webhook(update, channel_id="tg")
+        message = _inbound(update)
         result = await self.kit.process_inbound(message)
         assert result.event is not None
         await _eventually(lambda: len(self.telegram.sent) > sent)
@@ -186,11 +206,11 @@ async def test_a_post_with_no_author_is_its_chat_s() -> None:
     rooms = set()
     for number in (1, 2):
         update["update_id"] = number
-        for message in parse_telegram_webhook(update, "tg"):
-            assert message.sender_id == ""
-            result = await bot.kit.process_inbound(message)
-            assert result.event is not None
-            rooms.add(result.event.room_id)
+        message = _inbound(update)
+        assert message.sender_id == ""
+        result = await bot.kit.process_inbound(message)
+        assert result.event is not None
+        rooms.add(result.event.room_id)
 
     binding = await bot.kit.store.get_binding(rooms.copy().pop(), "tg")
     await bot.kit.close()

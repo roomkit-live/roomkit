@@ -15,7 +15,7 @@ from roomkit.models.event import TextContent
 from roomkit.providers.http.webhook import parse_http_webhook
 from roomkit.providers.messenger import parse_messenger_webhook
 from roomkit.providers.teams.webhook import parse_teams_webhook
-from roomkit.providers.telegram.webhook import parse_telegram_webhook
+from roomkit.providers.telegram import parse_telegram_webhook
 from roomkit.providers.twilio import parse_twilio_rcs_webhook
 from tests.test_providers.sms_wire import requires_sms
 
@@ -52,6 +52,7 @@ class TestParsersPreserveThePayload:
         message = parse_http_webhook(payload, "http1")
         assert message.raw_payload["custom_field"] == {"nested": True}
 
+    @requires_sms
     def test_telegram_keeps_the_update_envelope(self) -> None:
         """The message object alone would drop ``update_id``, which places the
         message in Telegram's own sequence."""

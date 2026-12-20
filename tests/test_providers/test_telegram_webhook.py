@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from roomkit.models.event import LocationContent, TextContent
 from roomkit.providers.telegram import parse_telegram_message, parse_telegram_webhook
+from tests.test_providers.sms_wire import requires_sms as requires_native
+
+pytestmark = requires_native
 
 
 class TestParseTelegramWebhook:

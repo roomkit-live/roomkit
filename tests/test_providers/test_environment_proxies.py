@@ -68,6 +68,7 @@ from roomkit.providers.openrouter import (
     OpenRouterImageProvider,
 )
 from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
+from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
 from roomkit.providers.telnyx import TelnyxRCSConfig, TelnyxRCSProvider
 from roomkit.providers.twilio import (
     TwilioConfig,
@@ -136,6 +137,16 @@ async def _openai_generates(vendor: str) -> None:
         await provider.generate(AIContext(messages=[AIMessage(role="user", content="hi")]))
     finally:
         await provider.close()
+
+
+async def _telegram_sends(vendor: str) -> None:
+    pytest.importorskip("roomkit_providers")
+    provider = TelegramBotProvider(TelegramConfig(bot_token="t", api_base_url=vendor))
+    try:
+        result = await provider.send(make_event(body="hi"), to="123")
+    finally:
+        await provider.close()
+    assert result.success, result.error
 
 
 async def _messenger_sends(vendor: str) -> None:
@@ -232,6 +243,11 @@ async def _grok_synthesizes(vendor: str) -> None:
 # A provider driven through its public API, the request line the vendor must
 # see, and the body the vendor (and the proxy) answers.
 _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
+    "telegram": (
+        _telegram_sends,
+        "POST /bott/sendMessage",
+        b'{"ok":true,"result":{"message_id":7}}',
+    ),
     "messenger": (_messenger_sends, "POST /v21.0/me/messages", b'{"message_id":"mid"}'),
     "openai": (_openai_generates, "POST /v1/chat/completions", _COMPLETION),
     "twilio-rcs": (_twilio_rcs_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
@@ -457,7 +473,7 @@ _REFUSALS = [
         )
         if case not in _SAME_BUILD
     ),
-    ("telegram", "refused-scheme"),
+    ("webhook-http", "refused-scheme"),
 ]
 
 

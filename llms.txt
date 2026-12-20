@@ -59,7 +59,7 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 - [SMS Providers](docs/api/providers-sms.md): SMSProvider ABC, TwilioSMSProvider, TelnyxSMSProvider, SinchSMSProvider, VoiceMeUpSMSProvider - webhook parsing, signature verification, MMS support
 - [RCS Providers](docs/api/providers-rcs.md): RCSProvider ABC, Twilio and Telnyx implementations - rich cards, carousels, suggested replies
 - [Email Providers](docs/api/providers-email.md): EmailProvider ABC, Elastic Email and SendGrid via roomkit-providers
-- [Telegram Providers](docs/api/providers-telegram.md): TelegramProvider ABC, TelegramBotProvider (Telegram Bot API)
+- [Telegram Providers](docs/api/providers-telegram.md): TelegramBot in roomkit-providers, SDK adapters and webhook parsing
 - [iMessage Providers](docs/api/providers-imessage.md): IMessageProvider ABC, MockIMessageProvider - implement it for your iMessage service
 - [Discord Providers](docs/api/providers-discord.md): DiscordProvider ABC, DiscordBotProvider (Discord Bot API)
 - [Buzz Providers](docs/api/providers-buzz.md): BuzzRelayProvider ABC, BuzzProvider - Buzz (Nostr relay) workspace messaging via buzzkit

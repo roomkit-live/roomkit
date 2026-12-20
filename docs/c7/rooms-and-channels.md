@@ -524,7 +524,7 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBotProvider`, `BotFrameworkTeamsProvider` and
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeamsProvider` and
 `WhatsAppPersonalProvider`, false on the mocks).
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
@@ -561,9 +561,9 @@ false.
 from roomkit import EventType, TextContent
 from roomkit.channels import TelegramChannel
 from roomkit.models import DeleteContent, EditContent
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
+from roomkit_providers.telegram.botapi import TelegramBot, TelegramConfig
 
-telegram = TelegramChannel("tg", provider=TelegramBotProvider(TelegramConfig(bot_token="...")))
+telegram = TelegramChannel("tg", provider=TelegramBot(TelegramConfig(bot_token="...")))
 kit.register_channel(telegram)
 await kit.attach_channel("r1", "tg", metadata={telegram.recipient_key: "123456"})
 

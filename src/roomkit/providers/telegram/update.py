@@ -14,8 +14,11 @@ The message forms hand back the raw ``message`` object, which is what
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
+
+from roomkit.providers.telegram.api import _telegram
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,24 @@ class TelegramUpdate:
     callback: TelegramCallback | None
 
 
+def _callback(original: dict[str, Any], parsed: Any) -> TelegramCallback:
+    # The 0.2.0 binding can lose integer precision crossing the JSON boundary.
+    fields = vars(parsed).copy()
+    msg = original.get("message")
+    if isinstance(msg, dict):
+        if type(msg.get("message_id")) is int:
+            fields["message_id"] = msg["message_id"]
+        chat = msg.get("chat")
+        if isinstance(chat, dict) and type(chat.get("id")) is int:
+            fields["chat_id"] = str(chat["id"])
+    sender = original.get("from")
+    if isinstance(sender, dict) and type(sender.get("id")) is int and sender["id"]:
+        fields["sender_id"] = str(sender["id"])
+    if type(original.get("id")) is int and original["id"]:
+        fields["id"] = str(original["id"])
+    return TelegramCallback(**fields)
+
+
 def parse_telegram_callback(cq: dict[str, Any]) -> TelegramCallback:
     """Read a Telegram ``callback_query`` into its parts.
 
@@ -74,27 +95,7 @@ def parse_telegram_callback(cq: dict[str, Any]) -> TelegramCallback:
     Returns:
         The press, with nothing decided about who was allowed to make it.
     """
-    message = cq.get("message")
-    sender = cq.get("from")
-    message = message if isinstance(message, dict) else {}
-    sender = sender if isinstance(sender, dict) else {}
-    chat = message.get("chat")
-    chat = chat if isinstance(chat, dict) else {}
-    chat_id = chat.get("id")
-    message_id = message.get("message_id")
-    message_text = message.get("text")
-    return TelegramCallback(
-        id=str(cq.get("id") or ""),
-        data=str(cq.get("data") or ""),
-        sender_id=str(sender.get("id") or ""),
-        chat_id=str(chat_id) if chat_id is not None else "",
-        message_id=(
-            message_id
-            if isinstance(message_id, int) and not isinstance(message_id, bool)
-            else None
-        ),
-        message_text=message_text if isinstance(message_text, str) else "",
-    )
+    return _callback(cq, _telegram().parse_telegram_callback(cq))
 
 
 def parse_telegram_update(payload: dict[str, Any]) -> TelegramUpdate | None:
@@ -108,12 +109,10 @@ def parse_telegram_update(payload: dict[str, Any]) -> TelegramUpdate | None:
         poll answer, an inline query. Those are kinds a webhook only receives
         when its ``allowed_updates`` asked for them.
     """
-    if not isinstance(payload, dict):
+    update = _telegram().parse_telegram_update(payload)
+    if update is None:
         return None
-    if isinstance(message := payload.get("message"), dict):
-        return TelegramUpdate(message=message, edited=False, callback=None)
-    if isinstance(edited := payload.get("edited_message"), dict):
-        return TelegramUpdate(message=edited, edited=True, callback=None)
-    if isinstance(cq := payload.get("callback_query"), dict):
-        return TelegramUpdate(message=None, edited=False, callback=parse_telegram_callback(cq))
-    return None
+    if update.callback is not None:
+        return TelegramUpdate(None, False, _callback(payload["callback_query"], update.callback))
+    source = "edited_message" if update.edited else "message"
+    return TelegramUpdate(deepcopy(payload[source]), update.edited, None)

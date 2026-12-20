@@ -46,7 +46,6 @@ from roomkit.providers.qwen.ai import QwenAIProvider
 from roomkit.providers.qwen.config import QwenConfig
 from roomkit.providers.sendgrid import SendGridConfig
 from roomkit.providers.sinch.config import SinchConfig
-from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.telnyx.config import TelnyxConfig
 from roomkit.providers.telnyx.rcs import TelnyxRCSConfig
@@ -94,11 +93,6 @@ async def _openai_sdk_timeout(provider: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Builders: one per client construction site in ``providers/``
 # ---------------------------------------------------------------------------
-
-
-async def _telegram() -> Any:
-    cfg = TelegramConfig(bot_token="t", **_TIMEOUTS)
-    return await read_and_close(TelegramBotAPI(cfg)._client)
 
 
 async def _webhook_http() -> Any:
@@ -210,7 +204,6 @@ async def _xai_image() -> Any:
 
 
 CASES: dict[str, Builder] = {
-    "telegram": _telegram,
     "webhook-http": _webhook_http,
     "openrouter-image": _openrouter_image,
     "openai": _openai,

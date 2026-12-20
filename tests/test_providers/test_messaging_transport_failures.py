@@ -1,10 +1,7 @@
 """A messaging provider's request that gets no answer is a result, never an exception.
 
-The httpx2 Telegram and webhook providers turn a request
-that timed out, or a connection that failed, into the ``ProviderResult`` a
-channel reads, and the reads beside a send into ``False`` or ``None``. Each
-catches the errors of the package its client runs on, httpx2: an ``except``
-left on httpx lets the failure out of the call (RMK-2376).
+The webhook transport uses httpx2. Native messaging clients exercise these
+failures over loopback in their compatibility tests.
 
 A request the vendor answered with a refusal declares whether a retry may
 succeed: a rate limit or a server error may, any other refusal is final
@@ -35,7 +32,6 @@ _FAILURES: dict[str, Callable[[httpx2.Request], Exception]] = {
 }
 
 _RECIPIENTS = {
-    "telegram": "12345",
     "webhook-http": "user-1",
 }
 
@@ -46,35 +42,9 @@ def _send(case: str) -> Call:
     return lambda provider: provider.send(make_event(body="hi"), _RECIPIENTS.get(case, NUMBER))
 
 
-# A send reports a timeout as such, and a failed connection in the failure's
-# own words, or by its type where it has none; Telegram by its type alone, as
-# its text holds the bot token.
 _SENT = {"read-timeout": "timeout", "connect-error": _REFUSED, "reset": "ReadError"}
-_SENT_TO_TELEGRAM = {
-    "read-timeout": "timeout",
-    "connect-error": "ConnectError",
-    "reset": "ReadError",
-}
-
-# Each call: the provider it is made on, the call, and what it answers on
-# each failure (a send's error, another call's return value).
 _CALLS: dict[str, tuple[str, Call, dict[str, object]]] = {
-    **{
-        f"{case}.send": (case, _send(case), _SENT)
-        for case in MESSAGING_PROVIDERS
-        if case != "telegram"
-    },
-    "telegram.send": ("telegram", _send("telegram"), _SENT_TO_TELEGRAM),
-    "telegram.get_file": (
-        "telegram",
-        lambda provider: provider.get_file("file-1"),
-        dict.fromkeys(_FAILURES),
-    ),
-    "telegram.download_file": (
-        "telegram",
-        lambda provider: provider.download_file("photos/file_1.jpg"),
-        dict.fromkeys(_FAILURES),
-    ),
+    f"{case}.send": (case, _send(case), _SENT) for case in MESSAGING_PROVIDERS
 }
 
 

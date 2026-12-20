@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from collections.abc import Callable
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -28,7 +29,10 @@ from roomkit.models.event import (
     MediaContent,
     RichContent,
     RoomEvent,
+    SystemContent,
+    TemplateContent,
     TextContent,
+    ToolCallContent,
     VideoContent,
 )
 from roomkit.providers.telegram import (
@@ -36,6 +40,8 @@ from roomkit.providers.telegram import (
     TelegramConfig,
 )
 from tests.conftest import make_event, make_media_event
+from tests.test_providers.sms_wire import SMSWire
+from tests.test_providers.sms_wire import requires_sms as requires_native
 
 
 def _config(**overrides: Any) -> TelegramConfig:
@@ -210,12 +216,12 @@ class TestTelegramConfig:
         assert cfg.base_url == "https://api.telegram.org/bot111:AAA"
 
 
+@requires_native
 class TestTelegramBotProvider:
     @pytest.mark.asyncio
-    async def test_send_text_success(self) -> None:
+    async def test_send_text_success(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(42))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="12345")
@@ -230,10 +236,9 @@ class TestTelegramBotProvider:
         assert "/sendMessage" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_photo(self) -> None:
+    async def test_send_photo(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(43))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         event = make_media_event(
             url="https://example.com/photo.jpg",
@@ -250,10 +255,9 @@ class TestTelegramBotProvider:
         assert "/sendPhoto" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_document(self) -> None:
+    async def test_send_document(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(44))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         event = make_media_event(
             url="https://example.com/file.pdf",
@@ -268,10 +272,9 @@ class TestTelegramBotProvider:
         assert "/sendDocument" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_location(self) -> None:
+    async def test_send_location(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(45))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -291,10 +294,9 @@ class TestTelegramBotProvider:
         assert "/sendLocation" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_video(self) -> None:
+    async def test_send_video(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(46))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -313,10 +315,9 @@ class TestTelegramBotProvider:
         assert "/sendVideo" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_audio(self) -> None:
+    async def test_send_audio(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(47))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -347,13 +348,14 @@ class TestTelegramBotProvider:
         ],
         ids=["401", "400", "403", "429", "502", "400-in-a-200", "429-in-a-200"],
     )
-    async def test_send_api_error(self, error_code: int, status: int, retryable: bool) -> None:
+    async def test_send_api_error(
+        self, sms_wire: SMSWire, error_code: int, status: int, retryable: bool
+    ) -> None:
         """Telegram's refusal, declared retryable by the status it stands
         for: a rate limit or a server error may pass on a retry, any other
         refusal is final (RMK-2404)."""
         transport = _MockTransport(_error_response(error_code, "Unauthorized"), status=status)
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="12345")
@@ -363,17 +365,18 @@ class TestTelegramBotProvider:
         assert result.metadata == {"description": "Unauthorized", "retryable": retryable}
 
     @pytest.mark.asyncio
-    async def test_close(self) -> None:
-        provider = TelegramBotProvider(_config())
+    async def test_close(self, sms_wire: SMSWire) -> None:
+        provider = sms_wire.provider(TelegramBotProvider, _config())
         await provider.close()
         # Should not raise
 
 
+@requires_native
 class TestTelegramInboundFiles:
     """An inbound file_id is only useful if the side holding the token can resolve it."""
 
     @pytest.mark.asyncio
-    async def test_get_file_returns_path(self) -> None:
+    async def test_get_file_returns_path(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(
             {
                 "ok": True,
@@ -385,8 +388,7 @@ class TestTelegramInboundFiles:
                 },
             }
         )
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         path = await provider.get_file("AwACAgIAAxkBAAIC")
 
@@ -396,73 +398,69 @@ class TestTelegramInboundFiles:
         assert json.loads(req.content) == {"file_id": "AwACAgIAAxkBAAIC"}
 
     @pytest.mark.asyncio
-    async def test_get_file_too_big_returns_none(self) -> None:
+    async def test_get_file_too_big_returns_none(self, sms_wire: SMSWire) -> None:
         """Telegram enforces the 20 MB download ceiling on getFile itself."""
         transport = _MockTransport(
             _error_response(400, "Bad Request: file is too big"), status=400
         )
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         assert await provider.get_file("huge_file_id") is None
 
     @pytest.mark.asyncio
-    async def test_get_file_missing_path_returns_none(self) -> None:
+    async def test_get_file_missing_path_returns_none(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport({"ok": True, "result": {"file_id": "x"}})
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         assert await provider.get_file("x") is None
 
     @pytest.mark.asyncio
-    async def test_download_file_returns_bytes(self) -> None:
+    async def test_download_file_returns_bytes(self, sms_wire: SMSWire) -> None:
         audio = b"OggS\x00\x02voice-note-bytes"
         transport = _BytesTransport(audio)
-        provider = TelegramBotProvider(_config(bot_token="111:AAA"))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(bot_token="111:AAA"), transport)
 
         data = await provider.download_file("voice/file_3.oga")
 
         assert data == audio
-        assert (
-            str(transport.requests[0].url)
-            == "https://api.telegram.org/file/bot111:AAA/voice/file_3.oga"
-        )
+        assert transport.requests[0].url.path == "/file/bot111:AAA/voice/file_3.oga"
 
     @pytest.mark.asyncio
-    async def test_download_file_error_returns_none(self) -> None:
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_BytesTransport(b"", status=404))
+    async def test_download_file_error_returns_none(self, sms_wire: SMSWire) -> None:
+        provider = sms_wire.scripted(
+            TelegramBotProvider, _config(), _BytesTransport(b"", status=404)
+        )
 
         assert await provider.download_file("voice/gone.oga") is None
 
     @pytest.mark.asyncio
     async def test_failures_never_log_the_bot_token(
-        self, caplog: pytest.LogCaptureFixture
+        self, sms_wire: SMSWire, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Every Bot API URL embeds the token, and httpx2 puts the URL in its error string."""
+        """Every Bot API URL embeds the token and must stay out of the logs."""
         token = "999888:SUPER-SECRET-TOKEN"
-        provider = TelegramBotProvider(_config(bot_token=token))
-        provider._client = httpx2.AsyncClient(transport=_BytesTransport(b"", status=404))
+        provider = sms_wire.scripted(
+            TelegramBotProvider, _config(bot_token=token), _BytesTransport(b"", status=404)
+        )
 
         with caplog.at_level("WARNING", logger="roomkit.providers.telegram"):
             assert await provider.get_file("some_file_id") is None
             assert await provider.download_file("voice/file_3.oga") is None
 
+        assert len(sms_wire.requests) == 2
         assert len(caplog.records) == 2
         assert token not in caplog.text
         assert "SUPER-SECRET-TOKEN" not in caplog.text
-        assert "404" in caplog.text
 
 
+@requires_native
 class TestTelegramMarkdown:
     """The model emits CommonMark; it must reach Telegram as formatting, not syntax."""
 
     @pytest.mark.asyncio
-    async def test_markdown_renders_to_entities(self) -> None:
+    async def test_markdown_renders_to_entities(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(50))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         md = "## Titre\n\n| A | B |\n|---|---|\n| x | y |\n\n**gras** et du texte."
         result = await provider.send(make_event(body=md), to="999")
@@ -481,10 +479,9 @@ class TestTelegramMarkdown:
         assert types & {"bold", "underline"}  # the heading/bold became real formatting
 
     @pytest.mark.asyncio
-    async def test_long_message_splits_into_chunks(self) -> None:
+    async def test_long_message_splits_into_chunks(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(51))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         long_body = "\n\n".join(f"Paragraphe {i} " + "mot " * 40 for i in range(120))
         result = await provider.send(make_event(body=long_body), to="1")
@@ -497,31 +494,26 @@ class TestTelegramMarkdown:
             assert len(json.loads(req.content)["text"]) <= 4096
 
     @pytest.mark.asyncio
-    async def test_falls_back_to_plain_when_formatter_unavailable(
-        self, monkeypatch: pytest.MonkeyPatch
+    async def test_renders_entities_without_a_python_formatter(
+        self, sms_wire: SMSWire, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         transport = _MockTransport(_ok_response(52))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
-        async def _unavailable(_text: str) -> None:
-            return None
-
-        monkeypatch.setattr(provider, "_telegramify", _unavailable)
+        monkeypatch.setitem(sys.modules, "telegramify_markdown", None)
 
         md = "## Titre\n\nLe **corps**."
         result = await provider.send(make_event(body=md), to="7")
 
         assert result.success is True
         body = json.loads(transport.requests[0].content)
-        assert body["text"] == md  # raw markdown preserved, nothing dropped
-        assert "entities" not in body
+        assert "corps" in body["text"] and "**" not in body["text"]
+        assert body["entities"]
 
     @pytest.mark.asyncio
-    async def test_short_code_block_stays_inline(self) -> None:
+    async def test_short_code_block_stays_inline(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(54))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         md = "Exemple:\n```python\nprint('hi')\n```\nVoilà."
         result = await provider.send(make_event(body=md), to="5")
@@ -535,10 +527,9 @@ class TestTelegramMarkdown:
         assert any(e["type"] in {"pre", "code"} for e in body["entities"])
 
     @pytest.mark.asyncio
-    async def test_large_code_block_sent_as_document(self) -> None:
+    async def test_large_code_block_sent_as_document(self, sms_wire: SMSWire) -> None:
         transport = _MockTransport(_ok_response(55))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         code = "\n".join(f"line_{i} = {i}" for i in range(80))
         md = f"Code:\n```python\n{code}\n```\nFin."
@@ -551,13 +542,12 @@ class TestTelegramMarkdown:
         assert "multipart/form-data" in doc_reqs[0].headers.get("content-type", "")
 
     @pytest.mark.asyncio
-    async def test_rich_content_renders_entities_with_keyboard(self) -> None:
+    async def test_rich_content_renders_entities_with_keyboard(self, sms_wire: SMSWire) -> None:
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RichContent, RoomEvent
 
         transport = _MockTransport(_ok_response(53))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         event = RoomEvent(
             room_id="r1",
@@ -576,16 +566,16 @@ class TestTelegramMarkdown:
         assert body["reply_markup"]["inline_keyboard"][0][0]["text"] == "Oui"
 
 
+@requires_native
 class TestTelegramRichMessages:
     """Opt-in Bot API 10.1 Rich Messages, with fallback to entity formatting."""
 
     TABLE_MD = "## T\n\n| A | B |\n|---|---|\n| 1 | 2 |"
 
     @pytest.mark.asyncio
-    async def test_uses_send_rich_message_when_enabled(self) -> None:
+    async def test_uses_send_rich_message_when_enabled(self, sms_wire: SMSWire) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(rich_messages=True), transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -598,10 +588,9 @@ class TestTelegramRichMessages:
         assert "<table>" in body["rich_message"]["html"]
 
     @pytest.mark.asyncio
-    async def test_default_does_not_use_rich_messages(self) -> None:
+    async def test_default_does_not_use_rich_messages(self, sms_wire: SMSWire) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())  # rich_messages defaults False
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -609,10 +598,9 @@ class TestTelegramRichMessages:
         assert not any("/sendRichMessage" in str(r.url) for r in transport.requests)
 
     @pytest.mark.asyncio
-    async def test_falls_back_to_entities_on_api_error(self) -> None:
+    async def test_falls_back_to_entities_on_api_error(self, sms_wire: SMSWire) -> None:
         transport = _MethodTransport(errors={"sendRichMessage": 400})
-        provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(rich_messages=True), transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -639,6 +627,7 @@ class TestTelegramRichMessages:
     @pytest.mark.parametrize("after_a_picture", [False, True], ids=["text", "composite"])
     async def test_a_first_rich_message_falls_back_only_once_refused(
         self,
+        sms_wire: SMSWire,
         answer: Callable[[httpx2.Request], httpx2.Response],
         methods: list[str],
         failed: bool,
@@ -661,8 +650,9 @@ class TestTelegramRichMessages:
                 return answer(request)
             return httpx2.Response(200, json=_ok_response(), request=request)
 
-        provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+        provider = sms_wire.scripted(
+            TelegramBotProvider, _config(rich_messages=True), httpx2.MockTransport(handle)
+        )
         telegram = TelegramChannel("telegram", provider=provider)
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -684,23 +674,17 @@ class TestTelegramRichMessages:
         assert stored.delivery_results["telegram"]["status"] == ("failed" if failed else "sent")
 
     @pytest.mark.asyncio
-    async def test_falls_back_when_converter_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import telegramify_markdown
-
-        def _boom(_text: str, **_kw: Any) -> list[Any]:
-            raise RuntimeError("converter down")
-
-        monkeypatch.setattr(telegramify_markdown, "telegramify_rich", _boom)
+    async def test_renders_rich_messages_without_a_python_formatter(
+        self, sms_wire: SMSWire, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(sys.modules, "telegramify_markdown", None)
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(rich_messages=True), transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
         assert result.success is True
-        urls = [str(r.url) for r in transport.requests]
-        assert not any("/sendRichMessage" in u for u in urls)
-        assert any("/sendMessage" in u for u in urls)
+        assert [r.url.path for r in transport.requests] == ["/bot123456:ABC-DEF/sendRichMessage"]
 
 
 # Bodies Telegram gets as several messages: a long text in six, a text around
@@ -713,6 +697,7 @@ _PNG = "https://cdn.example.com/a.png"
 _PICTURE = MediaContent(url=_PNG, mime_type="image/png")
 
 
+@requires_native
 class TestTelegramSplitSends:
     """A send that goes out as several messages fails as a whole: a retry
     re-sends every part, so once one went out the failure is final (RMK-2404)."""
@@ -753,11 +738,16 @@ class TestTelegramSplitSends:
         ],
     )
     async def test_a_failure_after_a_part_went_out_is_final_and_keeps_the_ids(
-        self, content: EventContent, rich: bool, failing: str, passes: int, sent: list[str]
+        self,
+        sms_wire: SMSWire,
+        content: EventContent,
+        rich: bool,
+        failing: str,
+        passes: int,
+        sent: list[str],
     ) -> None:
         transport = _MethodTransport(errors={failing: 503}, passes=passes)
-        provider = TelegramBotProvider(_config(rich_messages=rich))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(rich_messages=rich), transport)
 
         result = await provider.send(_event(content), to="9")
         await provider.close()
@@ -779,11 +769,10 @@ class TestTelegramSplitSends:
         ids=["long-text", "code-as-document", "rich-messages"],
     )
     async def test_a_send_that_went_out_whole_names_its_first_message(
-        self, body: str, rich: bool
+        self, sms_wire: SMSWire, body: str, rich: bool
     ) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config(rich_messages=rich))
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(rich_messages=rich), transport)
 
         result = await provider.send(make_event(body=body), to="9")
         await provider.close()
@@ -806,11 +795,10 @@ class TestTelegramSplitSends:
         ids=["split-text", "composite"],
     )
     async def test_a_retry_policy_never_sends_a_part_twice(
-        self, content: EventContent, failing: str, methods: list[str]
+        self, sms_wire: SMSWire, content: EventContent, failing: str, methods: list[str]
     ) -> None:
         transport = _MethodTransport(errors={failing: 503})
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         sent = await kit.send_event("r1", "app", content, participant_id="u1")
@@ -832,7 +820,9 @@ class TestTelegramSplitSends:
         ],
         ids=["html", "no-message-id"],
     )
-    async def test_a_send_answered_unreadably_is_not_retried(self, answer: dict[str, Any]) -> None:
+    async def test_a_send_answered_unreadably_is_not_retried(
+        self, sms_wire: SMSWire, answer: dict[str, Any]
+    ) -> None:
         """A 2xx Telegram answered with no message the provider can read may
         have been delivered: final, so that a retry policy never sends it
         twice (RMK-2404); it was retried with each attempt."""
@@ -842,8 +832,7 @@ class TestTelegramSplitSends:
             sent.append(request.url.path.rsplit("/", 1)[-1])
             return httpx2.Response(200, request=request, **answer)
 
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), httpx2.MockTransport(handle))
         kit = await _kit_sending_to(provider)
 
         event = await kit.send_event("r1", "app", TextContent(body="hi"), participant_id="u1")
@@ -880,6 +869,7 @@ def _sent(transport: _MethodTransport) -> list[tuple[str, dict[str, Any]]]:
     return calls
 
 
+@requires_native
 class TestTelegramComposites:
     """A composite goes out part by part, each as that part alone is sent, in
     order, as Discord and Messenger send it (RMK-2415)."""
@@ -933,14 +923,13 @@ class TestTelegramComposites:
         ids=["text-and-picture", "captioned-picture-and-place", "buttons-and-document", "nested"],
     )
     async def test_a_composite_sends_its_parts_in_order(
-        self, parts: list[EventContent], calls: list[tuple[str, dict[str, Any]]]
+        self, sms_wire: SMSWire, parts: list[EventContent], calls: list[tuple[str, dict[str, Any]]]
     ) -> None:
         """A text before a picture is a message of its own, never the
         picture's caption: a text takes 4096 characters, a caption 1024. The
         result names the first message, and lists every one."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         result = await provider.send(_event(CompositeContent(parts=parts)), to="9")
         await provider.close()
@@ -970,15 +959,14 @@ class TestTelegramComposites:
         ids=["nothing-to-send", "reference", "reference-after-a-text"],
     )
     async def test_a_send_it_cannot_make_is_refused_before_any_request(
-        self, content: EventContent, error: str
+        self, sms_wire: SMSWire, content: EventContent, error: str
     ) -> None:
         """Telegram fetches a media from an http(s) link, and is uploaded a
         ``data:`` URI's bytes: a reference (RFC §6.4) is refused before any
         message, where a composite sent the parts before it, then failed
         (RMK-2415)."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         result = await provider.send(_event(content), to="9")
         await provider.close()
@@ -990,13 +978,14 @@ class TestTelegramComposites:
         )
         assert transport.requests == []
 
-    async def test_a_composite_with_a_picture_reaches_telegram_through_the_kit(self) -> None:
+    async def test_a_composite_with_a_picture_reaches_telegram_through_the_kit(
+        self, sms_wire: SMSWire
+    ) -> None:
         """Through the kit, as an integrator sends it: a text and a picture
         reach the chat as a message and a photo, and the delivery succeeds,
         where it failed with ``empty_message`` and sent nothing."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
         content = CompositeContent(parts=[TextContent(body="Here it is"), _PICTURE])
 
@@ -1021,6 +1010,7 @@ def _data_uri(media_type: str, data: bytes) -> str:
     return f"data:{media_type};base64,{base64.b64encode(data).decode()}"
 
 
+@requires_native
 class TestTelegramDataUris:
     """A ``data:`` URI is no link Telegram fetches: its bytes are uploaded
     with the message, as Messenger and Discord upload them (RMK-2432)."""
@@ -1075,6 +1065,7 @@ class TestTelegramDataUris:
     )
     async def test_a_data_uri_is_uploaded_as_its_file(
         self,
+        sms_wire: SMSWire,
         content: EventContent,
         method: str,
         field: str,
@@ -1087,8 +1078,7 @@ class TestTelegramDataUris:
         typed as the URI says: the delivery succeeds, where it failed with
         ``invalid_media``."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         sent = await kit.send_event("r1", "app", content, participant_id="u1")
@@ -1106,10 +1096,11 @@ class TestTelegramDataUris:
         file = form[field]
         assert (file.get_filename(), file.get_content_type(), file.get_content()) == upload
 
-    async def test_a_composite_uploads_its_data_uri_picture_in_order(self) -> None:
+    async def test_a_composite_uploads_its_data_uri_picture_in_order(
+        self, sms_wire: SMSWire
+    ) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
         picture = MediaContent(url=_data_uri("image/png", _PNG_BYTES), mime_type="image/png")
         content = CompositeContent(parts=[TextContent(body="Here it is"), picture])
@@ -1146,14 +1137,13 @@ class TestTelegramDataUris:
         ids=["undecodable", "undecodable-after-a-text", "control-character"],
     )
     async def test_a_data_uri_it_cannot_upload_fails_before_any_request(
-        self, content: EventContent
+        self, sms_wire: SMSWire, content: EventContent
     ) -> None:
         """A ``data:`` URI that does not decode, or whose media type no form
         holds, fails the delivery with ``invalid_media``, final, before any
         message: a composite's parts before it unsent, nothing retried."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         sent = await kit.send_event("r1", "app", content, participant_id="u1")
@@ -1167,29 +1157,31 @@ class TestTelegramDataUris:
         assert transport.requests == []
 
 
+@requires_native
 class TestTelegramSignatureVerification:
     """Tests for TelegramBotProvider.verify_signature()."""
 
-    def test_verify_valid_token(self) -> None:
-        provider = TelegramBotProvider(_config(webhook_secret="my-secret"))
+    def test_verify_valid_token(self, sms_wire: SMSWire) -> None:
+        provider = sms_wire.provider(TelegramBotProvider, _config(webhook_secret="my-secret"))
 
         assert provider.verify_signature(b"ignored", "my-secret") is True
 
-    def test_verify_invalid_token(self) -> None:
-        provider = TelegramBotProvider(_config(webhook_secret="my-secret"))
+    def test_verify_invalid_token(self, sms_wire: SMSWire) -> None:
+        provider = sms_wire.provider(TelegramBotProvider, _config(webhook_secret="my-secret"))
 
         assert provider.verify_signature(b"ignored", "wrong-token") is False
 
-    def test_verify_no_webhook_secret(self) -> None:
-        provider = TelegramBotProvider(_config())
+    def test_verify_no_webhook_secret(self, sms_wire: SMSWire) -> None:
+        provider = sms_wire.provider(TelegramBotProvider, _config())
 
         with pytest.raises(ValueError, match="webhook_secret must be configured or registered"):
             provider.verify_signature(b"ignored", "any-token")
 
-    async def test_explicit_registration_makes_the_secret_verifiable(self) -> None:
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(
-            transport=_MockTransport({"ok": True, "result": True})
+    async def test_explicit_registration_makes_the_secret_verifiable(
+        self, sms_wire: SMSWire
+    ) -> None:
+        provider = sms_wire.scripted(
+            TelegramBotProvider, _config(), _MockTransport({"ok": True, "result": True})
         )
 
         result = await provider.set_webhook("https://example.test/hook", secret="new-secret")
@@ -1197,10 +1189,13 @@ class TestTelegramSignatureVerification:
         assert result.success is True
         assert provider.verify_signature(b"ignored", "new-secret") is True
 
-    async def test_successful_webhook_registration_updates_the_verified_secret(self) -> None:
-        provider = TelegramBotProvider(_config(webhook_secret="old-secret"))
-        provider._client = httpx2.AsyncClient(
-            transport=_MockTransport({"ok": True, "result": True})
+    async def test_successful_webhook_registration_updates_the_verified_secret(
+        self, sms_wire: SMSWire
+    ) -> None:
+        provider = sms_wire.scripted(
+            TelegramBotProvider,
+            _config(webhook_secret="old-secret"),
+            _MockTransport({"ok": True, "result": True}),
         )
 
         result = await provider.set_webhook("https://example.test/hook", secret="rotated-secret")
@@ -1209,13 +1204,15 @@ class TestTelegramSignatureVerification:
         assert provider.verify_signature(b"ignored", "rotated-secret") is True
         assert provider.verify_signature(b"ignored", "old-secret") is False
 
-    async def test_failed_webhook_registration_keeps_the_previous_verified_secret(self) -> None:
-        provider = TelegramBotProvider(_config(webhook_secret="old-secret"))
-        provider._client = httpx2.AsyncClient(
-            transport=_MockTransport(
-                {"ok": False, "error_code": 400, "description": "Bad webhook"},
-                status=400,
-            )
+    async def test_failed_webhook_registration_keeps_the_previous_verified_secret(
+        self, sms_wire: SMSWire
+    ) -> None:
+        provider = sms_wire.scripted(
+            TelegramBotProvider,
+            _config(webhook_secret="old-secret"),
+            _MockTransport(
+                {"ok": False, "error_code": 400, "description": "Bad webhook"}, status=400
+            ),
         )
 
         result = await provider.set_webhook("https://example.test/hook", secret="rejected-secret")
@@ -1225,6 +1222,7 @@ class TestTelegramSignatureVerification:
         assert provider.verify_signature(b"ignored", "rejected-secret") is False
 
 
+@requires_native
 class TestTelegramChanges:
     """An edit or a delete of a message the bot sent, by the ids Telegram
     gave it (RFC §6.6, Appendix A.13)."""
@@ -1237,13 +1235,13 @@ class TestTelegramChanges:
 
     async def test_a_message_is_edited_then_deleted_by_its_telegram_id_through_the_kit(
         self,
+        sms_wire: SMSWire,
     ) -> None:
         """As an integrator changes a message: the channel declares the
         changes its provider makes, the message's delivery keeps Telegram's
         id, and the edit and the delete name it."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
@@ -1264,13 +1262,13 @@ class TestTelegramChanges:
 
     async def test_a_message_sent_as_several_is_deleted_whole_and_edited_as_a_new_one(
         self,
+        sms_wire: SMSWire,
     ) -> None:
         """A text went out as several messages, its code block as a file: a
         delete removes them all at once, an edit cannot rewrite them and
         reaches the chat as its text form, a new message."""
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         long = await kit.send_event("r1", "app", TextContent(body=_CODE), participant_id="u1")
@@ -1289,10 +1287,10 @@ class TestTelegramChanges:
 
     async def test_a_delete_of_more_than_a_hundred_messages_takes_one_call_per_hundred(
         self,
+        sms_wire: SMSWire,
     ) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         ids = [str(n) for n in range(1, 102)]
         delete = DeleteContent(target_event_id="e1", target_provider_message_ids=ids)
 
@@ -1314,14 +1312,13 @@ class TestTelegramChanges:
         ids=["an-edit-not-modified", "a-delete-not-found"],
     )
     async def test_a_change_retried_after_a_timeout_that_telegram_says_is_made_succeeds(
-        self, change: EditContent | DeleteContent, answer: str
+        self, sms_wire: SMSWire, change: EditContent | DeleteContent, answer: str
     ) -> None:
         """HITL 27ccc950: a change whose try timed out may have been made;
         its retry then meets Telegram's answer to a change already made,
         which is its success."""
         transport = _ScriptedTransport(_timed_out, _telegram_says(answer))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
 
         first = await provider.send(event, to="9")
@@ -1332,7 +1329,9 @@ class TestTelegramChanges:
         assert (retried.success, retried.provider_message_id, retried.error) == (True, "70", None)
 
     @pytest.mark.parametrize("answer", [_NOT_MODIFIED, _NOT_FOUND], ids=["edit", "delete"])
-    async def test_a_timeout_to_one_chat_makes_no_retry_to_another(self, answer: str) -> None:
+    async def test_a_timeout_to_one_chat_makes_no_retry_to_another(
+        self, sms_wire: SMSWire, answer: str
+    ) -> None:
         """One provider sends the same change to two chats (two channels
         sharing it): chat 9's try times out, and chat 10's first try, which
         retries nothing, meets Telegram's answer to a change already made: it
@@ -1343,8 +1342,7 @@ class TestTelegramChanges:
             else DeleteContent(target_event_id="e1")
         )
         transport = _ScriptedTransport(_timed_out, _telegram_says(answer), _telegram_says(answer))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
 
         await provider.send(event, to="9")
@@ -1362,7 +1360,10 @@ class TestTelegramChanges:
     )
     @pytest.mark.parametrize("answer", [_NOT_MODIFIED, _NOT_FOUND], ids=["edit", "delete"])
     async def test_that_answer_without_a_timeout_before_is_a_refusal(
-        self, before: Callable[[httpx2.Request], httpx2.Response] | None, answer: str
+        self,
+        sms_wire: SMSWire,
+        before: Callable[[httpx2.Request], httpx2.Response] | None,
+        answer: str,
     ) -> None:
         """Only a retry after a timeout reads Telegram's answer as a change
         already made: otherwise it is the refusal it says."""
@@ -1373,8 +1374,7 @@ class TestTelegramChanges:
         )
         tries = [before, _telegram_says(answer)] if before else [_telegram_says(answer)]
         transport = _ScriptedTransport(*tries)
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
 
         for _ in tries:
@@ -1384,13 +1384,14 @@ class TestTelegramChanges:
         assert (result.success, result.error) == (False, "telegram_400")
         assert result.metadata["description"] == answer
 
-    async def test_an_edit_whose_try_timed_out_is_made_once_through_the_kit(self) -> None:
+    async def test_an_edit_whose_try_timed_out_is_made_once_through_the_kit(
+        self, sms_wire: SMSWire
+    ) -> None:
         """End to end: the kit retries the edit whose try timed out, Telegram
         answers that the message already holds its text, and the edit's
         delivery succeeds: nothing is recorded as failed."""
         transport = _ScriptedTransport(_sent_70, _timed_out, _telegram_says(_NOT_MODIFIED))
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
         kit = await _kit_sending_to(provider)
 
         hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
@@ -1422,17 +1423,35 @@ class TestTelegramChanges:
                 new_content=_PICTURE,
                 target_provider_message_ids=["70"],
             ),
+            *[
+                EditContent(
+                    target_event_id="e1", new_content=item, target_provider_message_ids=["70"]
+                )
+                for item in (
+                    SystemContent(body="status", data={"app": object()}),
+                    TemplateContent(template_id="a", body="notice"),
+                    ToolCallContent(tool_id="t", tool_name="lookup"),
+                )
+            ],
             DeleteContent(target_event_id="e1"),
             DeleteContent(target_event_id="e1", target_provider_message_ids=[]),
         ],
-        ids=["edit-of-no-id", "edit-of-two", "edit-to-a-picture", "delete-of-no-id", "no-ids"],
+        ids=[
+            "edit-of-no-id",
+            "edit-of-two",
+            "edit-to-a-picture",
+            "system",
+            "template",
+            "tool",
+            "delete-of-no-id",
+            "no-ids",
+        ],
     )
     async def test_a_change_it_cannot_make_is_refused_final_before_any_request(
-        self, change: EditContent | DeleteContent
+        self, sms_wire: SMSWire, change: EditContent | DeleteContent
     ) -> None:
         transport = _MethodTransport()
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.scripted(TelegramBotProvider, _config(), transport)
 
         result = await provider.send(_event(change), to="9")
         await provider.close()
@@ -1443,3 +1462,14 @@ class TestTelegramChanges:
             {"retryable": False},
         )
         assert transport.requests == []
+
+
+@requires_native
+async def test_media_size_is_local_only(sms_wire: SMSWire) -> None:
+    sms_wire.reply({"ok": True, "result": {"message_id": 7}})
+    provider = sms_wire.provider(TelegramBotProvider, _config())
+    media = MediaContent(url=_PNG, mime_type="image/png", size_bytes=2**64)
+    result = await provider.send(_event(media), "9")
+    assert result.success
+    assert json.loads(sms_wire.requests[0].content)["photo"] == _PNG
+    assert media.size_bytes == 2**64

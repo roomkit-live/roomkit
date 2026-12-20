@@ -134,8 +134,8 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 
 ```bash
 # Generic HTTP webhooks still use the built-in httpx2 client.
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid
-pip install roomkit[telegram]          # Telegram Bot API
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
 pip install roomkit[websocket]         # WebSocket source
@@ -152,7 +152,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -1035,7 +1035,7 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBotProvider`, `BotFrameworkTeamsProvider` and
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeamsProvider` and
 `WhatsAppPersonalProvider`, false on the mocks).
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
@@ -1072,9 +1072,9 @@ false.
 from roomkit import EventType, TextContent
 from roomkit.channels import TelegramChannel
 from roomkit.models import DeleteContent, EditContent
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
+from roomkit_providers.telegram.botapi import TelegramBot, TelegramConfig
 
-telegram = TelegramChannel("tg", provider=TelegramBotProvider(TelegramConfig(bot_token="...")))
+telegram = TelegramChannel("tg", provider=TelegramBot(TelegramConfig(bot_token="...")))
 kit.register_channel(telegram)
 await kit.attach_channel("r1", "tg", metadata={telegram.recipient_key: "123456"})
 
@@ -7522,11 +7522,16 @@ binding; set it yourself to attach an existing conversation.
 
 ## Telegram
 
+Install `roomkit-providers>=0.2.0` or use `pip install "roomkit[telegram]"`.
+The SDK keeps the channel and mock. Existing applications can keep importing
+`TelegramBotProvider`, `TelegramBotAPI` and the readers from
+`roomkit.providers.telegram`. Create a new client when rotating the token.
+
 ```python
 from roomkit import TelegramChannel
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
+from roomkit_providers.telegram.botapi import TelegramBot, TelegramConfig
 
-telegram = TelegramChannel("telegram", provider=TelegramBotProvider(TelegramConfig(
+telegram = TelegramChannel("telegram", provider=TelegramBot(TelegramConfig(
     bot_token="123456:ABC-DEF...",
 )))
 ```
@@ -7539,11 +7544,11 @@ coordinates are rejected at the webhook boundary.
 
 - Inbound media (`photo`, `voice`, `audio`, `video_note`, `video`, `document`) parses to a `TextContent` whose body is the caption — empty when there is none, as on a voice note — plus `metadata["file_id"]` and `metadata["media_type"]`, and whichever of `duration`, `mime_type`, `file_name`, `file_size` Telegram sent.
 - `parse_telegram_message(msg)` is the layer below: it reads a Telegram `message` into `TelegramMessageParts` (content, metadata, `message_id`, `sender_id`) and attributes nothing. `parse_telegram_webhook` is that function plus the ordinary attribution — the sender is `message.from.id`. Use the lower one when your identity model is not Telegram's (a one-bot-per-user deployment attributes a DM to the bot's owner), so that reading a `file_id` never costs you your identity model.
-- Resolving that `file_id` to bytes belongs to the provider, which holds the bot token: `path = await provider.get_file(file_id)` then `data = await provider.download_file(path)`. Both return `None` on failure and log a warning that never carries the URL (every Bot API URL embeds the token). Telegram caps Bot API downloads at 20 MB and refuses larger files at the `getFile` step; `metadata["file_size"]` tells you before you spend the call.
+- Resolving that `file_id` to bytes belongs to the provider, which holds the bot token: `path = await provider.get_file(file_id)` then `data = await provider.download_file(path)`. Both return `None` on failure. The SDK adapter logs a warning without the URL, which embeds the token. Telegram caps Bot API downloads at 20 MB and refuses larger files at the `getFile` step; `metadata["file_size"]` tells you before you spend the call.
 - RoomKit stops at the bytes — transcription and storage are the application's call.
 - `parse_telegram_message` also gives `entities` (a caption's markup comes from `caption_entities`), `reply_to_message_id` and `media_group_id`. None of them reach the `InboundMessage` — `parse_telegram_webhook`'s metadata is unchanged.
 
-`TelegramBotProvider` is `TelegramBotAPI` plus the rendering of a `RoomEvent`. The API half is the Bot API surface an application needs around its sends, so it never writes a second HTTP client for the same token:
+`TelegramBot` (also available through the SDK adapter `TelegramBotProvider`) is `TelegramBotAPI` plus the rendering of a `RoomEvent`. The API half is the Bot API surface an application needs around its sends, so it never writes a second HTTP client for the same token:
 
 ```python
 me = await provider.get_me()                       # metadata["result"] = the bot object
@@ -9020,7 +9025,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `RealtimeVoiceChannel` | Speech-to-speech AI channel |
 | `SMSChannel` | SMS transport channel factory |
 | `TeamsChannel` | Microsoft Teams transport channel factory |
-| `TelegramChannel` | Telegram Bot transport channel factory |
+| `TelegramChannel` | Telegram Bot transport channel factory. Install `roomkit[telegram]` for Bot API access. |
 | `TransportChannel` | Generic transport channel wrapper; takes its type's addressing unless given `addressing=` |
 | `ChannelAddressing` | A channel's addressing declaration: `addressing`, `recipient_key`, `chat_key`, `replies_to_sender` (RFC §5.7) |
 | `Addressing` | How a channel's addresses are written: PHONE_NUMBER (E.164), EMAIL_ADDRESS, CHAT, AS_WRITTEN |

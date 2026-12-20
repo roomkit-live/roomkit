@@ -248,11 +248,16 @@ binding; set it yourself to attach an existing conversation.
 
 ## Telegram
 
+Install `roomkit-providers>=0.2.0` or use `pip install "roomkit[telegram]"`.
+The SDK keeps the channel and mock. Existing applications can keep importing
+`TelegramBotProvider`, `TelegramBotAPI` and the readers from
+`roomkit.providers.telegram`. Create a new client when rotating the token.
+
 ```python
 from roomkit import TelegramChannel
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
+from roomkit_providers.telegram.botapi import TelegramBot, TelegramConfig
 
-telegram = TelegramChannel("telegram", provider=TelegramBotProvider(TelegramConfig(
+telegram = TelegramChannel("telegram", provider=TelegramBot(TelegramConfig(
     bot_token="123456:ABC-DEF...",
 )))
 ```
@@ -265,11 +270,11 @@ coordinates are rejected at the webhook boundary.
 
 - Inbound media (`photo`, `voice`, `audio`, `video_note`, `video`, `document`) parses to a `TextContent` whose body is the caption — empty when there is none, as on a voice note — plus `metadata["file_id"]` and `metadata["media_type"]`, and whichever of `duration`, `mime_type`, `file_name`, `file_size` Telegram sent.
 - `parse_telegram_message(msg)` is the layer below: it reads a Telegram `message` into `TelegramMessageParts` (content, metadata, `message_id`, `sender_id`) and attributes nothing. `parse_telegram_webhook` is that function plus the ordinary attribution — the sender is `message.from.id`. Use the lower one when your identity model is not Telegram's (a one-bot-per-user deployment attributes a DM to the bot's owner), so that reading a `file_id` never costs you your identity model.
-- Resolving that `file_id` to bytes belongs to the provider, which holds the bot token: `path = await provider.get_file(file_id)` then `data = await provider.download_file(path)`. Both return `None` on failure and log a warning that never carries the URL (every Bot API URL embeds the token). Telegram caps Bot API downloads at 20 MB and refuses larger files at the `getFile` step; `metadata["file_size"]` tells you before you spend the call.
+- Resolving that `file_id` to bytes belongs to the provider, which holds the bot token: `path = await provider.get_file(file_id)` then `data = await provider.download_file(path)`. Both return `None` on failure. The SDK adapter logs a warning without the URL, which embeds the token. Telegram caps Bot API downloads at 20 MB and refuses larger files at the `getFile` step; `metadata["file_size"]` tells you before you spend the call.
 - RoomKit stops at the bytes — transcription and storage are the application's call.
 - `parse_telegram_message` also gives `entities` (a caption's markup comes from `caption_entities`), `reply_to_message_id` and `media_group_id`. None of them reach the `InboundMessage` — `parse_telegram_webhook`'s metadata is unchanged.
 
-`TelegramBotProvider` is `TelegramBotAPI` plus the rendering of a `RoomEvent`. The API half is the Bot API surface an application needs around its sends, so it never writes a second HTTP client for the same token:
+`TelegramBot` (also available through the SDK adapter `TelegramBotProvider`) is `TelegramBotAPI` plus the rendering of a `RoomEvent`. The API half is the Bot API surface an application needs around its sends, so it never writes a second HTTP client for the same token:
 
 ```python
 me = await provider.get_me()                       # metadata["result"] = the bot object

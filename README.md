@@ -130,9 +130,9 @@ pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
 # Messaging (generic HTTP webhooks need no extra)
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[teams]             # Microsoft Teams
-pip install roomkit[telegram]          # Telegram
+pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
 # Infrastructure

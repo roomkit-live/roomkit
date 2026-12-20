@@ -231,7 +231,9 @@ jobs:
           tests/test_providers/test_{api_base_url,environment_proxies}.py
           tests/test_providers/test_messenger.py
           tests/test_providers/test_messenger_compat.py
+          tests/test_providers/test_telegram_{api,bot,compat,entities,update,webhook}.py
           tests/test_raw_payload_preservation.py
+          tests/test_chat_conversations.py
 
       # The suite with the kit's turns in its own process runs only here
       # (the integration job's Redis pass carries them across Redis): the

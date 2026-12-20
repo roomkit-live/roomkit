@@ -70,7 +70,7 @@ def _delivery_content(content: EventContent) -> EventContent:
             return TextContent(body="")
 
 
-def delivery_event(event: RoomEvent) -> RoomEvent:
+def delivery_event(event: RoomEvent, *, content: EventContent | None = None) -> RoomEvent:
     """Keep local objects and optional routing identifiers out of the native payload."""
     return RoomEvent(
         id=event.id,
@@ -81,5 +81,5 @@ def delivery_event(event: RoomEvent) -> RoomEvent:
             channel_type=event.source.channel_type,
             direction=event.source.direction,
         ),
-        content=_delivery_content(event.content),
+        content=_delivery_content(event.content) if content is None else content,
     )

@@ -6,6 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 from roomkit.providers.telegram import entity_text, mentions_bot
+from tests.test_providers.sms_wire import requires_sms as requires_native
+
+pytestmark = requires_native
 
 BOT = "demo_bot"
 BOT_ID = 42

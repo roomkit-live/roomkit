@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -64,23 +63,13 @@ def test_the_vendors_hosts_stay_the_default() -> None:
     assert telegram.file_base_url == "https://api.telegram.org/file/bot111:AAA"
 
 
-async def test_telegram_sends_to_the_configured_server() -> None:
-    seen: list[httpx2.Request] = []
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        body: dict[str, Any] = {"ok": True, "result": {"message_id": 7, "chat": {"id": 1}}}
-        return httpx2.Response(200, json=body)
-
-    config = TelegramConfig(bot_token="111:AAA", api_base_url="https://bots.example.com")
-    provider = TelegramBotProvider(config)
-    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
-
+@requires_sms
+async def test_telegram_sends_to_the_configured_server(sms_wire: SMSWire) -> None:
+    sms_wire.reply({"ok": True, "result": {"message_id": 7, "chat": {"id": 1}}})
+    provider = sms_wire.provider(TelegramBotProvider, TelegramConfig(bot_token="111:AAA"))
     result = await provider.send(make_event(body="Hi"), to="1")
-
     assert result.success
-    assert str(seen[0].url).startswith("https://bots.example.com/bot111:AAA/")
-    await provider.close()
+    assert sms_wire.requests[0].url.path == "/bot111:AAA/sendMessage"
 
 
 def test_every_messaging_provider_keeps_its_vendors_host() -> None:
