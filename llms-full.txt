@@ -7706,7 +7706,8 @@ Existing imports from `roomkit.providers.http` remain available.
 
 ```python
 from roomkit import HTTPChannel
-from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP, parse_http_webhook
+from roomkit.providers.http import parse_http_webhook
+from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP
 
 config = HTTPProviderConfig(webhook_url="https://api.example.com/messages")
 http = HTTPChannel("webhook", provider=WebhookHTTP(config))
@@ -7715,8 +7716,9 @@ http = HTTPChannel("webhook", provider=WebhookHTTP(config))
 Attach the channel with `metadata={"recipient_id": "user-123"}`. Authenticate
 incoming requests in your application before calling
 `parse_http_webhook(payload, channel_id="webhook")`. The parser does not
-authenticate the sender. Recreate the provider after changing its endpoint
-or credentials.
+authenticate the sender. Use the SDK reader with the 0.2.0 wheel to keep
+large integers exact in metadata and the original request. Recreate the
+provider after changing its endpoint or credentials.
 
 The configuration rejects private, loopback, link-local, reserved and
 multicast addresses. DNS can change after validation. To check the address

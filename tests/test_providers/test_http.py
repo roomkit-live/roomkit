@@ -12,7 +12,9 @@ from urllib.parse import urlsplit
 import httpx
 import httpx2
 import pytest
+from pydantic import ValidationError
 
+from roomkit import HTTPChannel, InboundMessage, RoomKit, WebSocketChannel
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.providers.http.config import HTTPProviderConfig
@@ -233,8 +235,8 @@ class TestParseHTTPWebhook:
     def test_refuse_invalid_fields(self) -> None:
         with pytest.raises(KeyError, match="sender_id"):
             parse_http_webhook({}, "web")
-        for wrong in ({"metadata": []}, {"body": 42}, {"external_id": []}):
-            with pytest.raises(ValueError):
+        for wrong in ({"metadata": []}, {"body": 42}, {"external_id": []}, {"sender_id": None}):
+            with pytest.raises(ValidationError):
                 parse_http_webhook({"sender_id": "user", **wrong}, "web")
 
     def test_parse_webhook(self) -> None:
@@ -279,8 +281,6 @@ class TestParseHTTPWebhook:
 
 @requires_native
 async def test_room_delivers_one_signed_reply_to_the_bound_recipient(endpoint: SMSWire) -> None:
-    from roomkit import HTTPChannel, InboundMessage, RoomKit, WebSocketChannel
-
     config = HTTPProviderConfig(webhook_url="https://93.184.216.34/hook", secret="test-key")
     provider = WebhookHTTPProvider(config)
     endpoint.reply({"message_id": "reply"})

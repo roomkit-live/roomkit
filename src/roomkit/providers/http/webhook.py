@@ -5,8 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from pydantic import TypeAdapter
+
 from roomkit.models.delivery import InboundMessage
 from roomkit.providers._native_delivery import delivery_module
+
+_TEXT = TypeAdapter(str)
 
 
 def parse_http_webhook(
@@ -26,10 +30,13 @@ def parse_http_webhook(
     """
     # Leave opaque JSON out of the 0.2.0 wheel's numeric conversion.
     # Indexing sender_id also keeps the SDK's KeyError when it is missing.
-    envelope = {"sender_id": payload["sender_id"]}
-    for key in ("body", "external_id"):
-        if key in payload:
-            envelope[key] = payload[key]
+    # Validate before dispatch so callers can still catch ValidationError.
+    envelope = {
+        "sender_id": _TEXT.validate_python(payload["sender_id"]),
+        "body": _TEXT.validate_python(payload.get("body", "")),
+    }
+    if payload.get("external_id") is not None:
+        envelope["external_id"] = _TEXT.validate_python(payload["external_id"])
     provider = delivery_module("http", "webhook", "HTTP webhook parsing")
     parsed = provider.parse_http_webhook(envelope, channel_id)
     return InboundMessage(

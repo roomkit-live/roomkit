@@ -535,6 +535,23 @@ async def test_an_unreadable_proxy_is_refused_without_its_password(
     assert type(refused.value) in classes
     assert str(refused.value) == refusal
     _assert_no_password(refused.value, caplog)
+    if case == "webhook-http":
+        _assert_sdk_frames_are_clean(refused.value)
+
+
+def _assert_sdk_frames_are_clean(exc: BaseException) -> None:
+    trace = traceback.TracebackException.from_exception(exc, capture_locals=True)
+    for frame in trace.stack:
+        if "/roomkit/providers/" in frame.filename.replace("\\", "/"):
+            assert "s3c" not in repr(frame.locals)
+
+
+def test_invalid_proxy_does_not_expose_another_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_proxy_environment(monkeypatch, all_proxy="http://user:s3cret@proxy.example:8080")
+    monkeypatch.setenv("HTTPS_PROXY", "socks4://proxy.invalid:1001")
+    with pytest.raises(ValueError, match="Unknown scheme") as refused:
+        MESSAGING_PROVIDERS["webhook-http"]()
+    _assert_sdk_frames_are_clean(refused.value)
 
 
 _CONTEXT = AIContext(messages=[AIMessage(role="user", content="hi")])
