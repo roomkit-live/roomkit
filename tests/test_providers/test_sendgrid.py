@@ -13,11 +13,13 @@ from roomkit import RoomKit
 from roomkit.channels import EmailChannel, WebSocketChannel
 from roomkit.models.event import (
     CompositeContent,
+    EditContent,
     EventContent,
     EventSource,
     MediaContent,
     RichContent,
     RoomEvent,
+    SystemContent,
     TemplateContent,
     TextContent,
     ToolCallContent,
@@ -79,6 +81,33 @@ class TestSendGridProvider:
         assert body["from"] == {"email": "noreply@example.com"}
         assert body["subject"] == "Hi"
         assert body["content"] == [{"type": "text/plain", "value": "Hello!"}]
+
+    async def test_only_mail_fields_cross_the_native_boundary(self, mailbox: Mailbox) -> None:
+        marker = object()
+        system = SystemContent(body="Hello", data={"binary": b"\xff"})
+        rich = RichContent(
+            body="<b>World</b>",
+            plain_text="World",
+            buttons=[{"action": marker}],
+            cards=[{"x": marker}],
+        )
+        tool = ToolCallContent(tool_name="local", tool_id="1", result=marker)
+        event = _event(CompositeContent(parts=[system, CompositeContent(parts=[rich, tool])]))
+        result = await mailbox.provider().send(event, to="user@example.com")
+
+        assert result.success
+        assert _mail(mailbox) == {"content": _bodies("Hello\nWorld", "<p>Hello</p>\n<b>World</b>")}
+        assert system.data["binary"] == b"\xff"
+        assert rich.buttons[0]["action"] is marker
+        assert rich.cards[0]["x"] is marker
+        assert tool.result is marker
+
+    async def test_ignores_empty_source_participant(self, mailbox: Mailbox) -> None:
+        event = make_event(body="Hello", participant_id="")
+        result = await mailbox.provider().send(event, to="user@example.com")
+        assert result.success
+        assert _mail(mailbox) == {"content": _bodies("Hello", None)}
+        assert event.source.participant_id == ""
 
     async def test_send_bearer_auth(self, mailbox: Mailbox) -> None:
         provider = mailbox.provider()
@@ -378,8 +407,12 @@ class TestSendGridMedia:
         [
             TemplateContent(template_id="code"),
             CompositeContent(parts=[ToolCallContent(tool_name="t", tool_id="1")]),
+            EditContent(
+                target_event_id="before",
+                new_content=SystemContent(body="Not a new message", data={"local": object()}),
+            ),
         ],
-        ids=["template-without-a-body", "tool-call-alone"],
+        ids=["template-without-a-body", "tool-call-alone", "edit"],
     )
     async def test_nothing_to_send_is_refused_before_any_request(
         self, mailbox: Mailbox, content: EventContent

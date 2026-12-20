@@ -22,6 +22,7 @@ from roomkit.models.event import (
     MediaContent,
     RichContent,
     RoomEvent,
+    SystemContent,
     TemplateContent,
     TextContent,
 )
@@ -91,7 +92,9 @@ class TestElasticEmailProvider:
     @pytest.mark.asyncio
     async def test_send_ignores_private_event_data(self, mailbox: Mailbox) -> None:
         marker = object()
-        event = make_event(body="Hello!", metadata={"trace": marker})
+        event = make_event(participant_id="", metadata={"trace": marker})
+        system = SystemContent(body="Hello!", data={"local": marker})
+        event.content = CompositeContent(parts=[system])
         event.source.raw_payload["bytes"] = b"\xff"
         event.delivery_results["other"] = marker
         event.channel_data.extra["local"] = marker
@@ -101,6 +104,7 @@ class TestElasticEmailProvider:
         assert result.success is True
         fields, _ = _form(mailbox.requests[0])
         assert fields["bodyText"] == "Hello!"
+        assert system.data["local"] is marker
         assert event.metadata["trace"] is marker
         assert event.source.raw_payload == {"bytes": b"\xff"}
         assert event.delivery_results["other"] is marker

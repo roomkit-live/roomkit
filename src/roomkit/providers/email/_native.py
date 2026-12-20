@@ -6,7 +6,17 @@ from importlib import import_module
 from types import ModuleType
 
 from roomkit.models.delivery import ProviderResult
-from roomkit.models.event import ChannelData, RoomEvent
+from roomkit.models.event import (
+    CompositeContent,
+    EventContent,
+    EventSource,
+    MediaContent,
+    RichContent,
+    RoomEvent,
+    SystemContent,
+    TemplateContent,
+    TextContent,
+)
 from roomkit.providers.email.base import EmailProvider
 
 
@@ -26,6 +36,21 @@ def email_module(vendor: str, label: str) -> ModuleType:
         ) from exc
 
 
+def _mail_content(content: EventContent) -> EventContent:
+    """Keep only the fields used in an email, including inside composites."""
+    if isinstance(content, CompositeContent):
+        return CompositeContent(parts=[_mail_content(part) for part in content.parts])
+    if isinstance(content, RichContent):
+        return RichContent(body=content.body, format=content.format, plain_text=content.plain_text)
+    if isinstance(content, MediaContent):
+        return content.model_copy(update={"size_bytes": None})
+    if isinstance(content, (TextContent, SystemContent, TemplateContent)):
+        return TextContent(body=content.body or "")
+    # Unsupported parts contribute nothing. An entirely empty message is
+    # refused by the native provider before it makes a request.
+    return TextContent(body="")
+
+
 class NativeEmailProvider(EmailProvider):
     """Delegate delivery and cleanup without exposing the native package at import time."""
 
@@ -40,15 +65,18 @@ class NativeEmailProvider(EmailProvider):
     ) -> ProviderResult:
         """Deliver one event with the channel's current telemetry provider."""
         self._delegate._telemetry = self._telemetry
-        # The binding serializes a whole event. Only its content is rendered.
-        # Direct callers may attach arbitrary Python objects or raw bytes.
-        message = event.model_copy(
-            update={
-                "source": event.source.model_copy(update={"raw_payload": {}}),
-                "metadata": {},
-                "channel_data": ChannelData(),
-                "delivery_results": {},
-            }
+        # The binding serializes a whole event. Keep local Python objects
+        # and optional routing identifiers out of the delivery payload.
+        message = RoomEvent(
+            id=event.id,
+            room_id=event.room_id,
+            created_at=event.created_at,
+            source=EventSource(
+                channel_id=event.source.channel_id,
+                channel_type=event.source.channel_type,
+                direction=event.source.direction,
+            ),
+            content=_mail_content(event.content),
         )
         return await self._delegate.send(message, to, from_, subject)
 
