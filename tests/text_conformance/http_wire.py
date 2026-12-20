@@ -137,14 +137,19 @@ def _openai(build: Callable[[], AIProvider]) -> Callable[[Callable[[Any], Any]],
     return provider
 
 
-def _openai_wires() -> list[HttpWire]:
+def _openai_wires(managed: openai_wire.LlamaCppWire | None) -> list[HttpWire]:
     # The in-stream form, as OpenRouter and the OpenAI-compatible servers
     # write it: the error object on a data line, the HTTP status 200.
     event = sse([{"error": {"message": OVERLOAD, "type": "server_error", "code": 503}}])
+
+    def llama(handler: Callable[[Any], Any]) -> AIProvider:
+        assert managed is not None
+        return managed.build(handler)
+
     return [
         HttpWire(
             label=wire.label,
-            build=_openai(wire._build),
+            build=llama if isinstance(wire, openai_wire.LlamaCppWire) else _openai(wire._build),
             status_body=lambda s: {
                 "error": {"message": f"status {s}", "type": "server_error", "code": None}
             },
@@ -232,7 +237,9 @@ def _polargrid(handler: Callable[[Any], Any]) -> AIProvider:
     return provider
 
 
-def http_wires(server: ChatServer | None = None) -> list[HttpWire]:
+def http_wires(
+    server: ChatServer | None = None, managed: openai_wire.LlamaCppWire | None = None
+) -> list[HttpWire]:
     """Every text AI provider's wire, the OpenAI family's eleven included."""
 
     def mistral(handler: Callable[[Any], Any]) -> AIProvider:
@@ -246,7 +253,7 @@ def http_wires(server: ChatServer | None = None) -> list[HttpWire]:
         return OllamaAIProvider(OllamaConfig(model="qwen3:8b", host=server.url))
 
     return [
-        *_openai_wires(),
+        *_openai_wires(managed),
         HttpWire(
             label="anthropic",
             build=_anthropic,

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import functools
 import ssl
-from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -22,24 +21,12 @@ import pytest
 from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
 from tests.text_conformance import openai_wire
 from tests.text_conformance.http_wire import OVERLOAD, HttpWire, http_wires
-from tests.text_conformance.loopback import chat_server
 
 WIRES = http_wires()
 BY_WIRE = pytest.mark.parametrize("wire", [item.label for item in WIRES], indirect=True)
 CONTEXT = AIContext(messages=[AIMessage(role="user", content="go")])
 OPENAI_LABELS = {wire.label for wire in openai_wire.wires()}
 _TLS_CONTEXT = functools.cache(ssl.create_default_context)
-
-
-@pytest.fixture
-async def wire(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[HttpWire]:
-    if request.param not in {"mistral", "ollama"}:
-        yield next(item for item in WIRES if item.label == request.param)
-        return
-    async with chat_server(monkeypatch) as server:
-        yield next(item for item in http_wires(server) if item.label == request.param)
 
 
 @pytest.fixture(autouse=True)
@@ -134,8 +121,8 @@ async def test_an_error_in_a_stream_that_names_no_status_is_final(wire: HttpWire
 
 @pytest.mark.parametrize(
     "wire",
-    [wire for wire in WIRES if wire.label in OPENAI_LABELS],
-    ids=sorted(OPENAI_LABELS),
+    sorted(OPENAI_LABELS),
+    indirect=True,
 )
 async def test_a_200_json_error_object_reads_as_its_status(wire: HttpWire) -> None:
     """A gateway answers a completion with 200 and an error object."""
@@ -150,8 +137,8 @@ async def test_a_200_json_error_object_reads_as_its_status(wire: HttpWire) -> No
 @pytest.mark.parametrize("mode", ["generate", "stream"])
 @pytest.mark.parametrize(
     "wire",
-    [wire for wire in WIRES if wire.label in OPENAI_LABELS],
-    ids=sorted(OPENAI_LABELS),
+    sorted(OPENAI_LABELS),
+    indirect=True,
 )
 async def test_a_status_error_says_what_the_server_answered(wire: HttpWire, mode: str) -> None:
     """The openai SDK's own text holds ``error.message`` alone (3.57.0, where

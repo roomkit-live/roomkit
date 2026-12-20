@@ -1,4 +1,4 @@
-.PHONY: audit install lint format typecheck security test test-changed api-snapshot coverage stress llms-full check-models update-llamacpp all clean docs docs-imports docs-serve llms-sync llms-check conformance-sync conformance-check deploy deploy-status release
+.PHONY: audit install lint format typecheck security test test-changed api-snapshot coverage stress llms-full check-models all clean docs docs-imports docs-serve llms-sync llms-check conformance-sync conformance-check deploy deploy-status release
 
 install:
 	uv sync --extra dev
@@ -80,13 +80,6 @@ llms-full:
 # `make release` runs this before changing the version.
 check-models:
 	uv run python scripts/check_models.py
-
-# Pin llama.cpp's latest stable release for the llamacpp provider (archives and
-# SHA-256 from the GitHub release). Pass a tag to pin another: BUILD=v0.8.0 (a
-# stable release) or BUILD=b11960 (a nightly build).
-update-llamacpp:
-	uv run python scripts/update_llamacpp_build.py $(BUILD)
-	uv run ruff format src/roomkit/providers/llamacpp/_builds.py
 
 all: conformance-check lint typecheck security test
 

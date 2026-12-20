@@ -1,4 +1,4 @@
-"""The AI and image providers whose HTTP client RoomKit builds on httpx2, each
+"""The HTTP and managed providers used by the proxy tests, each
 built as an integrator builds it and its client opened, for the tests that
 walk all of them (RMK-2376).
 
@@ -30,7 +30,6 @@ from roomkit.providers.gemini import (
     GeminiVertexProvider,
 )
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
-from roomkit.providers.llamacpp import server as llama_server
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from roomkit.video.vision import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.voice.stt import (
@@ -61,19 +60,18 @@ async def _first_call(provider: Any) -> Any:
 
 async def _started_on_an_exiting_server(provider: Any, failure: type[Exception]) -> Any:
     """*provider* once its start polled ``false`` until it exited."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(llama_server, "_HEALTH_POLL_S", 0.001)
-        with pytest.raises(failure, match="llama-server exited with code 1"):
-            await provider.start()
+    with pytest.raises(failure, match="llama-server exited.*exit status: 1"):
+        await provider.start()
     return provider
 
 
 def llama_config(**fields: Any) -> LlamaCppConfig:
     """A config that starts ``false`` in place of ``llama-server``."""
+    pytest.importorskip("roomkit_providers")
     return LlamaCppConfig(model=LLAMA_MODEL, binary="false", **fields)
 
 
-AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
+HTTPX2_AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
     "openrouter-image": lambda: _built(
         OpenRouterImageProvider(OpenRouterImageConfig(api_key="k", model="m"))
     ),
@@ -93,6 +91,11 @@ AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
         GeminiTranscribeProvider(GeminiTranscribeConfig(api_key="k"))
     ),
     "gemini-vision": lambda: _first_call(GeminiVisionProvider(GeminiVisionConfig(api_key="k"))),
+}
+
+
+AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
+    **HTTPX2_AI_IMAGE_PROVIDERS,
     "llamacpp": lambda: _started_on_an_exiting_server(
         LlamaCppAIProvider(llama_config()), ProviderError
     ),

@@ -7,13 +7,12 @@ import httpx
 import pytest
 
 from roomkit.providers.ai.base import AIContext, AIMessage
-from tests.text_conformance.http_wire import HttpWire, http_wires, sse
+from tests.text_conformance.http_wire import HttpWire, sse
 from tests.text_conformance.openai_wire import wires
 
 REFUSAL = "I cannot help with that."
 CONTEXT = AIContext(messages=[AIMessage(role="user", content="go")])
 LABELS = {wire.label for wire in wires()}
-OPENAI = [wire for wire in http_wires() if wire.label in LABELS]
 
 
 def _completion(refusal: object = REFUSAL) -> dict[str, object]:
@@ -37,7 +36,7 @@ def _chunk(delta: dict[str, object], finish: str | None = None) -> dict[str, obj
     }
 
 
-@pytest.mark.parametrize("wire", OPENAI, ids=[wire.label for wire in OPENAI])
+@pytest.mark.parametrize("wire", sorted(LABELS), indirect=True)
 @pytest.mark.parametrize("mode", ["generate", "stream"])
 async def test_a_refusal_reads_the_same_streamed_or_not(wire: HttpWire, mode: str) -> None:
     if mode == "generate":
@@ -60,7 +59,7 @@ async def test_a_refusal_reads_the_same_streamed_or_not(wire: HttpWire, mode: st
     assert metadata.get("refusal") == REFUSAL
 
 
-@pytest.mark.parametrize("wire", OPENAI, ids=[wire.label for wire in OPENAI])
+@pytest.mark.parametrize("wire", sorted(LABELS), indirect=True)
 async def test_a_refusal_that_is_not_text_is_not_reported(wire: HttpWire) -> None:
     """A server that sends something else than text under ``refusal`` sends
     no refusal, as the stream reads it."""

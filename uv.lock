@@ -5917,7 +5917,7 @@ livekit = [
     { name = "livekit-api" },
 ]
 llamacpp = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 local-audio = [
     { name = "numpy" },
@@ -6207,7 +6207,6 @@ requires-dist = [
     { name = "openai", marker = "extra == 'dev'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'kimi'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'litellm'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'llamacpp'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'meta'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'minimax'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3,<4" },
@@ -6268,6 +6267,7 @@ requires-dist = [
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
+    { name = "roomkit-providers", marker = "extra == 'llamacpp'", specifier = ">=0.3.1" },
     { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.3.1" },
     { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.3.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },

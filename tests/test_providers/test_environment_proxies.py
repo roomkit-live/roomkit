@@ -29,7 +29,6 @@ import base64
 import json
 import logging
 import sys
-import tempfile
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
@@ -52,8 +51,6 @@ from roomkit.providers.azure import (
 from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig, GeminiLiveProvider
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
-from roomkit.providers.llamacpp import binary as llama_binary
-from roomkit.providers.llamacpp import server as llama_server
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.meta import MetaImageConfig, MetaImageProvider
 from roomkit.providers.mistral import MistralAIProvider, MistralConfig
@@ -301,7 +298,7 @@ async def test_llama_cpp_polls_its_own_server_directly(
     server = tmp_path / "llama-server"
     server.write_text(_LLAMA_SERVER.format(python=sys.executable))
     server.chmod(0o755)
-    monkeypatch.setattr(llama_server, "_HEALTH_POLL_S", 0.001)
+    pytest.importorskip("roomkit_providers")
     provider = LlamaCppAIProvider(LlamaCppConfig(model=LLAMA_MODEL, binary=str(server)))
     async with loopback_server(PROXY_HOST, b"{}") as proxy:
         set_proxy_environment(monkeypatch, all_proxy=proxy.url, no_proxy=no_proxy)
@@ -347,15 +344,8 @@ async def _deepgram_built() -> Any:
     return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
 
 
-async def _llama_cpp_downloads_its_build() -> Any:
-    """Unreached through the providers, which build their client first."""
-    with tempfile.TemporaryDirectory() as cache:
-        return llama_binary.resolve_binary(binary=None, variant="linux-x64-cpu", cache_dir=cache)
-
-
-# The other classes that build an HTTP client, each through the SDK it is
-# built on but for llama.cpp's download of its build: one per place a client
-# is built. The OpenAI derivatives that build none of their own (DeepSeek,
+# The other classes that build an HTTP client through their SDK.
+# The OpenAI derivatives that build none of their own (DeepSeek,
 # vLLM, xAI's and Meta's chat...) build OpenAIAIProvider's. Walked only
 # under a proxy the client refuses: none is built, so none is closed.
 _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
@@ -386,7 +376,6 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "elevenlabs-realtime": _elevenlabs_lists_voices,
     "elevenlabs-realtime-connect": _elevenlabs_connects,
     "deepgram-stt": _deepgram_built,
-    "llamacpp-download": _llama_cpp_downloads_its_build,
 }
 
 
@@ -438,9 +427,7 @@ _UNREADABLE_PROXIES: dict[str, tuple[str, str, str, tuple[type[Exception], ...]]
     ),
 }
 
-# Classes that build their client where another case's class does: the
-# Gemini classes where GeminiAIProvider does, llama.cpp's classifier where
-# LlamaCppAIProvider does.
+# These Gemini classes build their client where GeminiAIProvider does.
 _SAME_BUILD = {
     "gemini-image",
     "gemini-vertex",
@@ -450,7 +437,6 @@ _SAME_BUILD = {
     "gemini-stt",
     "gemini-transcribe",
     "gemini-vision",
-    "llamacpp-classifier",
 }
 
 # Each place a client is built under a password cut short; each refusal the

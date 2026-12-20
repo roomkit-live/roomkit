@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Chat without separate vendor SDKs.** With `roomkit-providers>=0.3.0`,
-  17 existing chat constructors can use the native clients. An installed
+  16 existing chat constructors can use the native clients. An installed
   vendor SDK still handles its existing imports. Custom transports,
   application subclasses and PolarGrid's connected-region query continue
   to require their SDK. The provider package remains optional.
@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Neither Gradio nor Pillow is a core dependency.
 
 ### Changed
+
+- **Managed llama.cpp chat and System One classification use
+  `roomkit-providers>=0.3.1`.** Install `roomkit[llamacpp]` explicitly when
+  upgrading from `roomkit[providers]`, `roomkit[all]` or `roomkit[typesafe]`.
+  Keep the existing imports for `LlamaCppAIProvider`, `LlamaCppConfig` and
+  `LlamaCppClassifier`. The native runtime owns the pinned build, checksums
+  and server lifecycle. The child inherits a limited environment and startup
+  errors omit raw server output. For an existing System One endpoint,
+  `SystemOneClassifier` still uses `roomkit[typesafe]`.
 
 - **Mistral chat now uses `roomkit-providers>=0.3.1`.** Install
   `roomkit[mistral]` explicitly when upgrading from `roomkit[providers]` or

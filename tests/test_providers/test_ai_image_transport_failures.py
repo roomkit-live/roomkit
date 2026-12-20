@@ -3,28 +3,21 @@
 ``OpenRouterImageProvider`` turns a request that failed in transport into a
 ``ProviderError``, retryable only when the request never left (RFC §25.2).
 llama.cpp's start reads a health poll with no answer as a server not
-listening yet, and polls again until the server answers or exits. Each
-catches the errors of the package its client runs on, httpx2 (RMK-2376).
-With an ``except`` left on httpx, OpenRouter's catch-all would still raise a
-``ProviderError``, but one never retryable, a request that never left
-included; llama.cpp's start would end at the first poll without an answer.
-
-The Gemini classes catch no error of their HTTP client themselves.
+listening yet, and polls again until the server answers or exits.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import httpx2
 import pytest
 
-from roomkit.classifiers import ClassifierError, LlamaCppClassifier
+from roomkit.classifiers import LlamaCppClassifier
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
-from roomkit.providers.llamacpp import server as llama_server
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from tests.ai_image_providers import LLAMA_MODEL
 
@@ -65,38 +58,39 @@ async def test_an_image_request_without_an_answer_is_a_provider_error(failure: s
     assert caught.value.provider == "openrouter"
 
 
-# A llama-server that answers nothing, then exits.
-_EXITS_SOON = "#!/bin/sh\nsleep 0.02\nexit 1\n"
+_HEALTH_SERVER = """#!{python}
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
-_STARTS: dict[str, tuple[Callable[[LlamaCppConfig], Any], type[Exception]]] = {
-    "llamacpp": (LlamaCppAIProvider, ProviderError),
-    "llamacpp-classifier": (LlamaCppClassifier, ClassifierError),
-}
+polls = Path(__file__).with_name("polls")
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        with polls.open("a") as file:
+            print(self.path, file=file)
+        if len(polls.read_text().splitlines()) == 1:
+            return  # Drop the connection without a response.
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{{"status":"ok"}}')
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
 
 
-@pytest.mark.parametrize("failure", ["read-timeout", "connect-error"])
-@pytest.mark.parametrize("case", list(_STARTS))
-async def test_a_health_poll_without_an_answer_is_polled_again(
-    case: str, failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.parametrize("case", ["llamacpp", "llamacpp-classifier"])
+async def test_a_health_poll_without_an_answer_is_polled_again(case: str, tmp_path: Path) -> None:
+    pytest.importorskip("roomkit_providers")
     server = tmp_path / "llama-server"
-    server.write_text(_EXITS_SOON)
+    server.write_text(_HEALTH_SERVER.format(python=sys.executable))
     server.chmod(0o755)
-    build, error = _STARTS[case]
-    provider = build(LlamaCppConfig(model=LLAMA_MODEL, binary=str(server)))
-    polls: list[str] = []
-
-    class Failing(httpx2.AsyncClient):
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(transport=_failing(failure, polls), **kwargs)
-
-    monkeypatch.setattr(httpx2, "AsyncClient", Failing)
-    monkeypatch.setattr(llama_server, "_HEALTH_POLL_S", 0.001)
+    build = LlamaCppAIProvider if case == "llamacpp" else LlamaCppClassifier
+    provider = build(LlamaCppConfig(model=LLAMA_MODEL, binary=str(server), startup_timeout=5))
     try:
-        with pytest.raises(error, match="llama-server exited with code 1"):
-            await provider.start()
+        await provider.start()
     finally:
         await provider.close()
 
-    assert polls
-    assert set(polls) == {"/health"}
+    assert (tmp_path / "polls").read_text().splitlines() == ["/health", "/health"]

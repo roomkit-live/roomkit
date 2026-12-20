@@ -226,14 +226,17 @@ jobs:
           --with roomkit-providers==0.3.1 --with pytest --with pytest-asyncio
           python -m pytest -q tests/test_providers/test_chat_compat.py
 
-      - name: Test Mistral and Ollama chat over the native clients
+      - name: Test managed llama.cpp, Mistral and Ollama with native clients
         env:
           PYTHONPATH: src
         run: >-
-          uv run --isolated --frozen --extra dev --extra ollama --extra mistral
+          uv run --isolated --frozen --extra dev --extra ollama --extra mistral --extra llamacpp
           python -m pytest -q tests/test_providers/test_ollama.py
           tests/test_providers/test_mistral.py tests/text_conformance
-          tests/test_providers/test_environment_proxies.py -k "ollama or mistral"
+          tests/test_providers/test_llamacpp.py tests/test_classifier_llamacpp.py
+          tests/test_providers/test_ai_image_transport_failures.py
+          tests/test_providers/test_environment_proxies.py
+          -k "ollama or mistral or llamacpp or llama_cpp"
 
       - name: Test messaging and email compatibility with the published providers
         if: matrix.python-version == '3.12'

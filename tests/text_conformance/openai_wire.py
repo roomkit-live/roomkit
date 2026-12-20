@@ -1,18 +1,23 @@
 """The OpenAI Chat Completions wire: OpenAI and the ten providers built on it.
 
-Each provider keeps a real ``openai`` client whose HTTP transport answers the
+The SDK providers keep a real ``openai`` client whose HTTP transport answers the
 script as the vendor's server writes it, server-sent events when streamed, so
 the SDK itself builds every object the provider reads. A request is recorded as
-the JSON body the SDK put on the wire.
+the JSON body the SDK put on the wire. The managed llama.cpp provider uses
+a local process to serve the same wire to its native client.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 import httpx2
 import openai
 
@@ -57,6 +62,7 @@ from tests.text_conformance.driver import (
     Driver,
     ReasoningConvention,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Call, Item, Script, Usage
 
 _CANNOT = {
@@ -237,22 +243,67 @@ def _client(script: Script, vendor: _Vendor, requests: list[Any]) -> openai.Asyn
     )
 
 
-class _StartedServer:
-    """A ``llama-server`` already running: nothing to download or start."""
-
-    base_url = "http://127.0.0.1:1/v1"
-
-    async def start(self) -> None:
-        return None
-
-    async def stop(self) -> None:
-        return None
+# A managed process must bind the chosen port itself. Forward only chat
+# requests to the test's loopback server so the driver sees the actual JSON.
+_LLAMA_SERVER = """#!{python}
+import sys
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-def _llamacpp() -> AIProvider:
-    provider = LlamaCppAIProvider(LlamaCppConfig(model="unsloth/Qwen3-4B-GGUF:Q4_K_M"))
-    provider._server = _StartedServer()  # type: ignore[assignment]
-    return provider
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{{"status":"ok"}}')
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        conn = HTTPConnection("127.0.0.1", {port}, timeout=5)
+        conn.request("POST", self.path, body)
+        reply = conn.getresponse()
+        self.send_response(reply.status)
+        self.send_header("Content-Type", reply.getheader("Content-Type"))
+        self.end_headers()
+        self.wfile.write(reply.read())
+        conn.close()
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
+
+
+class LlamaCppWire(ChatDriver):
+    label = "llamacpp"
+    covers = (LlamaCppAIProvider,)
+    cannot = _CANNOT
+    accepted_names = ("lookup", "files.read")
+    endpoint: ChatServer
+    binary: Path
+
+    def install_server(self, directory: Path) -> None:
+        self.binary = directory / "llama-server"
+        port = urlsplit(self.endpoint.url).port
+        self.binary.write_text(_LLAMA_SERVER.format(python=sys.executable, port=port))
+        self.binary.chmod(0o700)
+
+    def provider(self, script: Script) -> AIProvider:
+        def answer(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            self.requests.append(body)
+            if body.get("stream"):
+                headers = {"content-type": "text/event-stream"}
+                return httpx.Response(200, headers=headers, content=_stream(script, _Vendor()))
+            return httpx.Response(200, json=_response(script, _Vendor()))
+
+        return self.build(answer)
+
+    def build(self, handler: Callable[[httpx.Request], httpx.Response]) -> AIProvider:
+        self.endpoint.answer = handler
+        config = LlamaCppConfig(model="org/repo:Q4", binary=str(self.binary), startup_timeout=5)
+        provider = LlamaCppAIProvider(config)
+        self.endpoint.clients.append(provider)
+        return provider
 
 
 class OpenAIWire(ChatDriver):
@@ -343,7 +394,7 @@ def wires() -> list[Driver]:
             label="litellm",
             cannot=_LITELLM_CANNOT,
         ),
-        OpenAIWire(LlamaCppAIProvider, _llamacpp, label="llamacpp"),
+        LlamaCppWire(),
         OpenAIWire(
             MetaAIProvider,
             lambda: MetaAIProvider(MetaConfig(api_key="k", model="muse-spark")),

@@ -51,7 +51,7 @@ def covered() -> set[type[AIProvider]]:
 
 EXEMPT: dict[type[AIProvider], str] = {
     ChatProvider: "abstract stream adapter, exercised by the six wire families above",
-    NativeChatProvider: "abstract delegate, exercised by Mistral and Ollama",
+    NativeChatProvider: "abstract delegate, exercised by Mistral, Ollama and llama.cpp",
     MockAIProvider: "a test double: it hands back what the test scripted, on no wire",
 }
 """Providers no driver stands for, each with its reason."""

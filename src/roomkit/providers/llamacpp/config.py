@@ -4,7 +4,23 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator
 
-from roomkit.providers.llamacpp._builds import ASSETS
+# Keep validation available without installing the native runtime.
+_VARIANTS = frozenset(
+    [
+        "linux-arm64-cpu",
+        "linux-arm64-cuda-13",
+        "linux-x64-cpu",
+        "linux-x64-cuda-12",
+        "linux-x64-cuda-13",
+        "linux-x64-vulkan",
+        "macos-arm64",
+        "macos-x64",
+        "windows-arm64-cpu",
+        "windows-x64-cpu",
+        "windows-x64-cuda-12",
+        "windows-x64-cuda-13",
+    ]
+)
 
 
 class LlamaCppConfig(BaseModel):
@@ -67,6 +83,6 @@ class LlamaCppConfig(BaseModel):
     @field_validator("variant")
     @classmethod
     def _known_variant(cls, value: str | None) -> str | None:
-        if value is not None and value not in ASSETS:
-            raise ValueError(f"unknown variant {value!r}; one of {sorted(ASSETS)}")
+        if value is not None and value not in _VARIANTS:
+            raise ValueError(f"unknown variant {value!r}; one of {sorted(_VARIANTS)}")
         return value

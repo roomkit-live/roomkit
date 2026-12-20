@@ -51,7 +51,6 @@ _CLIENTS = {
     "GeminiAIProvider": ("google.genai", "gemini", "Gemini"),
     "KimiAIProvider": ("openai", "kimi", "Kimi"),
     "LiteLLMAIProvider": ("openai", "litellm", "LiteLLM"),
-    "LlamaCppAIProvider": ("openai", "llamacpp", "LlamaCpp"),
     "MetaAIProvider": ("openai", "meta", "Meta"),
     "MiniMaxAIProvider": ("openai", "minimax", "MiniMax"),
     "OpenAIAIProvider": ("openai", "openai", "OpenAI"),

@@ -1,25 +1,25 @@
-"""A decision model RoomKit runs itself through llama.cpp, as a classifier (RFC §6.8).
+"""Managed System One classification with llama.cpp (RFC §6.8).
 
-The first question (or :meth:`LlamaCppClassifier.start`) downloads the pinned
-llama.cpp build for this machine and the model, starts ``llama-server`` on a
-free local port, and asks its System One API (:class:`SystemOneClassifier`);
-:meth:`LlamaCppClassifier.close` stops it. It is what
-:class:`~roomkit.providers.llamacpp.LlamaCppAIProvider` does for a chat model.
-
-Requires the ``typesafe`` extra::
-
-    pip install roomkit[typesafe]
+Install ``roomkit[llamacpp]`` to run a model through roomkit-providers.
+The first question or :meth:`LlamaCppClassifier.start` loads the model.
+Call :meth:`LlamaCppClassifier.close` to stop the local server.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from importlib import import_module
+from typing import Protocol
 
-from roomkit.classifiers.base import Answers, Classifier, ClassifierError, Question, State
-from roomkit.classifiers.system_one import SystemOneClassifier
-from roomkit.providers.ai.base import ProviderError
+from roomkit.classifiers.base import Answers, Classifier, Question, State
+from roomkit.providers._url_refusal import validate_environment_proxies
 from roomkit.providers.llamacpp.config import LlamaCppConfig
-from roomkit.providers.llamacpp.server import LlamaServer
+
+
+class _ManagedClassifier(Protocol):
+    async def start(self) -> None: ...
+    async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers: ...
+    async def close(self) -> None: ...
 
 
 class LlamaCppClassifier(Classifier):
@@ -46,28 +46,27 @@ class LlamaCppClassifier(Classifier):
     """
 
     def __init__(self, config: LlamaCppConfig, *, timeout: float = 30.0) -> None:
-        self._server = LlamaServer(config)
-        self._classifier = SystemOneClassifier(
-            self._server.base_url.removesuffix("/v1"), model=config.model, timeout=timeout
-        )
+        validate_environment_proxies()
+        path = "roomkit_providers.classifiers.llamacpp"
+        try:
+            module = import_module(path)
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"roomkit_providers", "roomkit_providers.classifiers", path}:
+                raise
+            raise ImportError(
+                "LlamaCppClassifier requires roomkit-providers. "
+                "Install it with pip install roomkit[llamacpp]"
+            ) from exc
+        self._classifier: _ManagedClassifier = module.LlamaCppClassifier(config, timeout=timeout)
 
     async def start(self) -> None:
-        """Download what is missing and start the server now, not on the first question.
-
-        Safe to call more than once.
-        """
-        try:
-            await self._server.start()
-        except (ProviderError, OSError) as exc:
-            raise ClassifierError(str(exc)) from exc
+        """Load the model before the first question. Safe to call more than once."""
+        validate_environment_proxies()
+        await self._classifier.start()
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
-        await self.start()
         return await self._classifier.classify(state, questions)
 
     async def close(self) -> None:
-        """Close the HTTP client and stop ``llama-server``."""
-        try:
-            await self._classifier.close()
-        finally:
-            await self._server.stop()
+        """Stop the managed server."""
+        await self._classifier.close()

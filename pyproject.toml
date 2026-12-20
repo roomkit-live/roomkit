@@ -50,9 +50,8 @@ anthropic = ["anthropic>=1.8,<2"]
 openai = ["openai>=3,<4"]
 azure = ["openai>=3,<4"]
 vllm = ["openai>=3,<4"]
-# A local GGUF model RoomKit runs itself: the provider downloads a pinned
-# llama.cpp build (SHA-256 checked) and talks to it over the OpenAI API.
-llamacpp = ["openai>=3,<4"]
+# Managed GGUF chat and System One classification share the native runtime.
+llamacpp = ["roomkit-providers>=0.3.1"]
 openrouter = ["openai>=3,<4"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
@@ -218,7 +217,6 @@ providers = [
     "roomkit[anthropic]",
     "roomkit[openai]",
     "roomkit[vllm]",
-    "roomkit[llamacpp]",
     "roomkit[openrouter]",
     "roomkit[litellm]",
     "roomkit[xai]",

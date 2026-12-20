@@ -14,9 +14,8 @@ import pytest
 
 from roomkit import ClassifierError, LlamaCppClassifier, ScoreQuestion, YesNoQuestion
 from roomkit.providers.llamacpp import LlamaCppConfig
-from roomkit.providers.llamacpp import server as server_mod
 
-pytest.importorskip("typesafe_sdk")
+pytest.importorskip("roomkit_providers")
 
 _FAKE_SERVER = textwrap.dedent(
     """\
@@ -26,9 +25,9 @@ _FAKE_SERVER = textwrap.dedent(
 
     args = sys.argv[1:]
     port = int(args[args.index("--port") + 1])
-    with open(os.environ["FAKE_LOG"], "a") as f:
+    with open(os.path.join(os.path.dirname(__file__), "log.jsonl"), "a") as f:
         f.write(json.dumps({{"start": args}}) + "\\n")
-    if os.environ.get("FAKE_FAIL"):
+    if os.path.exists(os.path.join(os.path.dirname(__file__), "fail")):
         print("error: unknown model architecture: 'lfm2-d9'", flush=True)
         sys.exit(1)
 
@@ -49,7 +48,7 @@ _FAKE_SERVER = textwrap.dedent(
 
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            with open(os.environ["FAKE_LOG"], "a") as f:
+            with open(os.path.join(os.path.dirname(__file__), "log.jsonl"), "a") as f:
                 f.write(json.dumps({{"path": self.path, "request": request}}) + "\\n")
             # As llama.cpp b11954 answered: the score is the likeliest level.
             self._json({{"model": "d1", "usage": {{"input_tokens": 9, "output_tokens": 0}},
@@ -71,17 +70,11 @@ QUESTIONS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _quick_health_poll(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(server_mod, "_HEALTH_POLL_S", 0.01)
-
-
 @pytest.fixture
-def fake_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def fake_server(tmp_path: Path) -> Path:
     path = tmp_path / "llama-server"
     path.write_text(_FAKE_SERVER.format(python=sys.executable))
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log.jsonl"))
     return path
 
 
@@ -114,13 +107,13 @@ async def test_it_starts_the_server_once_and_asks_its_system_one_api(fake_server
 
 @pytest.mark.parametrize(
     ("failure", "message"),
-    [("exits", "unknown model architecture"), ("not-executable", "Permission denied")],
+    [("exits", "exit status: 1"), ("not-executable", "Permission denied")],
 )
 async def test_a_server_that_does_not_start_is_a_classifier_error(
-    fake_server: Path, monkeypatch: pytest.MonkeyPatch, failure: str, message: str
+    fake_server: Path, failure: str, message: str
 ) -> None:
     if failure == "exits":
-        monkeypatch.setenv("FAKE_FAIL", "1")
+        (fake_server.parent / "fail").touch()
     else:
         fake_server.chmod(0o644)
     classifier = LlamaCppClassifier(LlamaCppConfig(model="x/y-GGUF:Q8_0", binary=str(fake_server)))

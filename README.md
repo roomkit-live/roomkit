@@ -157,6 +157,11 @@ The existing `MistralAIProvider` and `OllamaAIProvider` imports use the same
 native clients as `roomkit_providers.llm.mistral.Mistral` and
 `roomkit_providers.llm.ollama.Ollama`. Both offline catalogs work with just `roomkit`.
 
+Install `roomkit[llamacpp]` for local GGUF chat and System One classification.
+`LlamaCppAIProvider` and `LlamaCppClassifier` use the managed server in
+`roomkit-providers>=0.3.1`. Call `await provider.close()` when finished.
+These three extras are separate from `roomkit[providers]` and `roomkit[all]`.
+
 The other [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
 also use the native implementation when their vendor SDK is absent. They
 keep an installed vendor SDK. Keep that SDK for custom HTTP transports and
