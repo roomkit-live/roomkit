@@ -1484,19 +1484,6 @@ wheels = [
 ]
 
 [[package]]
-name = "discord-py"
-version = "2.7.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "aiohttp" },
-    { name = "audioop-lts", marker = "python_full_version >= '3.13' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-neutts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ef/57/9a2d9abdabdc9db8ef28ce0cf4129669e1c8717ba28d607b5ba357c4de3b/discord_py-2.7.1.tar.gz", hash = "sha256:24d5e6a45535152e4b98148a9dd6b550d25dc2c9fb41b6d670319411641249da", size = 1106326, upload-time = "2026-03-03T18:40:46.24Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f7/a7/17208c3b3f92319e7fad259f1c6d5a5baf8fd0654c54846ced329f83c3eb/discord_py-2.7.1-py3-none-any.whl", hash = "sha256:849dca2c63b171146f3a7f3f8acc04248098e9e6203412ce3cf2745f284f7439", size = 1227550, upload-time = "2026-03-03T18:40:44.492Z" },
-]
-
-[[package]]
 name = "distlib"
 version = "0.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -5726,7 +5713,6 @@ all = [
     { name = "av" },
     { name = "cryptography" },
     { name = "deepgram-sdk" },
-    { name = "discord-py" },
     { name = "elevenlabs" },
     { name = "fastapi" },
     { name = "google-genai" },
@@ -5797,7 +5783,6 @@ dev = [
     { name = "anthropic" },
     { name = "asyncpg" },
     { name = "bandit" },
-    { name = "discord-py" },
     { name = "elevenlabs" },
     { name = "google-genai" },
     { name = "gradium" },
@@ -5835,7 +5820,7 @@ dev = [
     { name = "websockets" },
 ]
 discord = [
-    { name = "discord-py" },
+    { name = "roomkit-providers" },
 ]
 docs = [
     { name = "mkdocs" },
@@ -5944,7 +5929,6 @@ postgres = [
 ]
 providers = [
     { name = "anthropic" },
-    { name = "discord-py" },
     { name = "elevenlabs" },
     { name = "google-genai" },
     { name = "gradium" },
@@ -6110,10 +6094,6 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'fastrtc'", specifier = "<51" },
     { name = "deepgram-sdk", marker = "extra == 'all'", specifier = ">=6.0.0" },
     { name = "deepgram-sdk", marker = "extra == 'deepgram'", specifier = ">=6.0.0" },
-    { name = "discord-py", marker = "extra == 'all'", specifier = ">=2.4" },
-    { name = "discord-py", marker = "extra == 'dev'", specifier = ">=2.4" },
-    { name = "discord-py", marker = "extra == 'discord'", specifier = ">=2.4" },
-    { name = "discord-py", marker = "extra == 'providers'", specifier = ">=2.4" },
     { name = "elevenlabs", marker = "extra == 'all'", specifier = ">=2.40,<2.72" },
     { name = "elevenlabs", marker = "extra == 'dev'", specifier = ">=2.40,<2.72" },
     { name = "elevenlabs", marker = "extra == 'elevenlabs'", specifier = ">=2.40,<2.72" },
@@ -6240,6 +6220,7 @@ requires-dist = [
     { name = "rich", marker = "extra == 'all'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
+    { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },

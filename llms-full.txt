@@ -134,7 +134,7 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 
 ```bash
 # Generic HTTP webhooks still use the built-in httpx2 client.
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
@@ -152,7 +152,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Teams, Twilio WhatsApp, Elastic Email and SendGrid.
+The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -7569,27 +7569,34 @@ Update reading is two levels. `parse_telegram_update(payload)` says which form a
 
 ## Discord
 
-Discord has no webhook parser — it is a source + provider pair sharing one persistent gateway connection. `DiscordGatewaySource` owns the `discord.Client` (inbound); `DiscordBotProvider` reuses that client for outbound sends.
+`DiscordGateway` receives messages over a persistent WebSocket. `DiscordBot`
+uses the same session to send replies and reactions over the REST API.
+Install `roomkit[discord]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+
+Existing imports of `DiscordGatewaySource` and `DiscordBotProvider` remain available.
+The SDK source's `client` property exposes the native gateway while active.
+Migrate direct calls on `discord.Client` to `provider.send(event, to=channel_id)`
+and `provider.send_reaction(channel_id, message_id, emoji)`. Custom parsers receive
+a `DiscordMessage` view with the message fields the default parser uses.
 
 ```python
 from roomkit import DiscordChannel, RoomKit
-from roomkit.providers.discord import DiscordBotProvider, DiscordConfig
-from roomkit.sources import DiscordGatewaySource
+from roomkit_providers.discord.bot import DiscordBot, DiscordConfig, DiscordGateway
 
 config = DiscordConfig(
     bot_token="...",               # SecretStr
     intents_message_content=True,  # privileged intent — enable in the Developer Portal
     ignore_bots=True,              # drop inbound messages authored by other bots
 )
-source = DiscordGatewaySource(config, channel_id="discord-main")
-provider = DiscordBotProvider(source)  # sends through the source's client
+source = DiscordGateway(config, channel_id="discord-main")
+provider = DiscordBot(source)
 
 kit = RoomKit()
 kit.register_channel(DiscordChannel("discord-main", provider=provider))
 await kit.attach_source("discord-main", source, auto_restart=True)  # connects the gateway
 ```
 
-Requires `pip install roomkit[discord]` (discord.py). The Message Content intent is privileged: enable it under Bot > Privileged Gateway Intents in the Discord Developer Portal, or every inbound `message.content` arrives empty.
+The Message Content intent is privileged: enable it under Bot > Privileged Gateway Intents in the Discord Developer Portal, or every inbound `message.content` arrives empty.
 
 - Recipient key `discord_channel_id` resolves the target Discord channel snowflake at delivery time.
 - Capabilities: text + rich + media, `max_length=2000`, threading and reactions. `RichContent` is sent as an embed; `MediaContent` with an http(s) URL rides in the message content after its caption (Discord auto-embeds), the caption cut with `...` so that caption, newline and URL fit Discord's 2000 characters, and left out where the URL leaves no room; a URL that alone passes 2000 characters is a failed result, `media_url_too_long`. A `data:` URI is decoded and uploaded as a file, its caption as the text. A `CompositeContent` is sent part by part, a message each, in order, each part as it is sent alone; the result names the first message, a reply (`channel_data.thread_id`) is the first message's, and a part Discord refuses ends the send with its failure. A composite whose media is `invalid_media` or `media_url_too_long` fails before any of its parts is sent.
