@@ -214,7 +214,7 @@ class TestElasticEmailProvider:
         async with await asyncio.start_server(no_reply, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
             mailbox.url = f"http://127.0.0.1:{port}/send"
-            provider = mailbox.provider(timeout=0.25 if stall else 2)
+            provider = mailbox.provider(timeout=0.04 if stall else 2)
             async with asyncio.timeout(5):
                 result = await provider.send(make_event(body="Hello"), to="user@example.com")
         assert result.success is False
