@@ -129,8 +129,8 @@ pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
-# Messaging (generic HTTP webhooks need no extra)
-pip install "roomkit-providers>=0.2.0" # SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+# Messaging
+pip install "roomkit-providers>=0.2.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[teams]"           # Microsoft Teams
 pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
@@ -332,7 +332,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | Discord | text, rich, media | Discord Bot API |
 | Buzz | text | Nostr relays (buzzkit) |
 | WebSocket | text, rich, media | Built-in |
-| HTTP | text, rich | Generic webhook |
+| HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.2.0`) |
 | CLI | text | Built-in terminal |
 | Voice | audio ↔ text | STT/TTS pipeline |
 | Realtime Voice | audio (S2S) | Gemini Live, OpenAI Realtime |

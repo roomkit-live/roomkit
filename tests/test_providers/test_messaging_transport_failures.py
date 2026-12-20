@@ -1,6 +1,6 @@
 """A messaging provider's request that gets no answer is a result, never an exception.
 
-The webhook transport uses httpx2. Native messaging clients exercise these
+An injected webhook transport uses httpx2. Native messaging clients exercise these
 failures over loopback in their compatibility tests.
 
 A request the vendor answered with a refusal declares whether a retry may
@@ -64,9 +64,7 @@ async def test_a_request_without_an_answer_is_a_result(call: str, failure: str) 
     def fail(request: httpx2.Request) -> httpx2.Response:
         raise _FAILURES[failure](request)
 
-    provider = MESSAGING_PROVIDERS[case]()
-    await provider._client.aclose()  # noqa: SLF001
-    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(fail))  # noqa: SLF001
+    provider = MESSAGING_PROVIDERS[case](transport=httpx2.MockTransport(fail))
     try:
         result = await make_call(provider)
     finally:
@@ -82,10 +80,8 @@ async def test_a_request_without_an_answer_is_a_result(call: str, failure: str) 
 async def test_a_refusal_declares_whether_a_retry_may_mend_it(
     case: str, status: int, retryable: bool
 ) -> None:
-    provider = MESSAGING_PROVIDERS[case]()
-    await provider._client.aclose()  # noqa: SLF001
     refusing = httpx2.MockTransport(lambda request: httpx2.Response(status, json={}))
-    provider._client = httpx2.AsyncClient(transport=refusing)  # noqa: SLF001
+    provider = MESSAGING_PROVIDERS[case](transport=refusing)
     try:
         result = await _send(case)(provider)
     finally:
@@ -103,9 +99,7 @@ async def test_an_event_with_nothing_to_send_is_refused_final(case: str) -> None
         requests.append(request)
         return httpx2.Response(200, json={})
 
-    provider = MESSAGING_PROVIDERS[case]()
-    await provider._client.aclose()  # noqa: SLF001
-    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))  # noqa: SLF001
+    provider = MESSAGING_PROVIDERS[case](transport=httpx2.MockTransport(answer))
     try:
         result = await provider.send(make_event(body=""), _RECIPIENTS.get(case, NUMBER))
     finally:

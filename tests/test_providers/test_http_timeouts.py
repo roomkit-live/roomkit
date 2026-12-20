@@ -96,8 +96,11 @@ async def _openai_sdk_timeout(provider: Any) -> Any:
 
 
 async def _webhook_http() -> Any:
-    cfg = HTTPProviderConfig(webhook_url="https://example.com/hook", **_TIMEOUTS)
-    return await read_and_close(WebhookHTTPProvider(cfg)._client)
+    cfg = HTTPProviderConfig(webhook_url="https://93.184.216.34/hook", **_TIMEOUTS)
+    transport = httpx2.MockTransport(lambda _: httpx2.Response(200))
+    client = WebhookHTTPProvider(cfg, transport=transport)._client
+    assert client is not None
+    return await read_and_close(client)
 
 
 async def _openrouter_image() -> Any:
@@ -296,7 +299,7 @@ CONFIGS: list[tuple[type[Any], dict[str, Any]]] = [
     (VoiceMeUpConfig, {"username": "u", "auth_token": "t", "from_number": _NUMBER}),
     (TelegramConfig, {"bot_token": "t"}),
     (MessengerConfig, {"page_access_token": "t"}),
-    (HTTPProviderConfig, {"webhook_url": "https://example.com/hook"}),
+    (HTTPProviderConfig, {"webhook_url": "https://93.184.216.34/hook"}),
     (SendGridConfig, {"api_key": "k", "from_email": "a@example.com"}),
     (ElasticEmailConfig, {"api_key": "k", "from_email": "a@example.com"}),
 ]

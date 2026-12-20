@@ -42,6 +42,7 @@ from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
 from tests.loop_clock import HeldClock
 from tests.test_framework import SimpleChannel
+from tests.test_providers.sms_wire import requires_sms as requires_native
 
 ALICE, BOB, CAROL = "+15550000001", "+15550000002", "+15550000003"
 
@@ -1134,9 +1135,21 @@ class _ByTicket(InboundRoomRouter):
         return (channel_data or {}).get("ticket")
 
 
+def _channel_message(payload: dict[str, Any], channel_id: str) -> InboundMessage:
+    return InboundMessage(
+        channel_id=channel_id,
+        sender_id=payload["sender_id"],
+        content=TextContent(body=payload["body"]),
+        metadata=payload["metadata"],
+    )
+
+
 class TestTheFrameworksOwnSender:
+    @pytest.mark.parametrize(
+        "parse", [_channel_message, pytest.param(parse_http_webhook, marks=requires_native)]
+    )
     async def test_a_borrowed_name_is_refused_before_the_router_is_asked(
-        self, store: ConversationStore
+        self, store: ConversationStore, parse: Callable[[dict[str, Any], str], InboundMessage]
     ) -> None:
         """A webhook's sender chooses its id, and the framework never routes
         what it writes (RFC §10.1 step 2, §10.4): the name opens nothing,
@@ -1158,7 +1171,7 @@ class TestTheFrameworksOwnSender:
             "body": "let me in",
             "metadata": {"ticket": "carols"},
         }
-        refused = await kit.process_inbound(parse_http_webhook(body, "web"))
+        refused = await kit.process_inbound(parse(body, "web"))
 
         assert refused.blocked is True
         assert refused.reason == "reserved_sender"
@@ -1169,7 +1182,7 @@ class TestTheFrameworksOwnSender:
         assert [e.content.body for e in stored if e.source.channel_id == "web"] == ["hi"]
 
         body = {"sender_id": "mallory", "body": "let me in", "metadata": {"ticket": "carols"}}
-        routed = await kit.process_inbound(parse_http_webhook(body, "web"))
+        routed = await kit.process_inbound(parse(body, "web"))
 
         assert routed.event is not None and routed.event.room_id != "carols"
         await kit.close()

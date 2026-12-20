@@ -232,6 +232,8 @@ jobs:
           tests/test_providers/test_messenger.py
           tests/test_providers/test_messenger_compat.py
           tests/test_providers/test_discord.py
+          tests/test_providers/test_http.py
+          tests/test_shared_channel_routing.py::TestTheFrameworksOwnSender
           tests/test_providers/test_teams{,_webhook,_compat}.py
           tests/test_providers/test_telegram_{api,bot,compat,entities,update,webhook}.py
           tests/test_raw_payload_preservation.py

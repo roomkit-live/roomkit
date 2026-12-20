@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.event import TextContent
+from roomkit.providers._native_delivery import delivery_module
 
 
 def parse_http_webhook(
@@ -23,15 +24,21 @@ def parse_http_webhook(
             "metadata": {}              // optional
         }
     """
+    # Leave opaque JSON out of the 0.2.0 wheel's numeric conversion.
+    # Indexing sender_id also keeps the SDK's KeyError when it is missing.
+    envelope = {"sender_id": payload["sender_id"]}
+    for key in ("body", "external_id"):
+        if key in payload:
+            envelope[key] = payload[key]
+    provider = delivery_module("http", "webhook", "HTTP webhook parsing")
+    parsed = provider.parse_http_webhook(envelope, channel_id)
     return InboundMessage(
-        channel_id=channel_id,
-        sender_id=payload["sender_id"],
-        content=TextContent(body=payload.get("body", "")),
-        external_id=payload.get("external_id"),
-        provider_message_id=payload.get("external_id"),
-        idempotency_key=payload.get("external_id"),
-        metadata=payload.get("metadata", {}),
-        # RFC §5.2 — the caller's body verbatim, including any field this
-        # generic parser does not model.
-        raw_payload=dict(payload),
+        channel_id=parsed.channel_id,
+        sender_id=parsed.sender_id,
+        content=parsed.content,
+        external_id=parsed.external_id,
+        provider_message_id=parsed.provider_message_id,
+        idempotency_key=parsed.idempotency_key,
+        metadata=deepcopy(payload.get("metadata", {})),
+        raw_payload=deepcopy(payload),
     )

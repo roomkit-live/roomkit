@@ -92,12 +92,16 @@ sys.modules['httpx'] = None
 os.environ.pop('GOOGLE_GENAI_HTTP_CLIENT', None)
 
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS
+import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 
 
 async def build_and_close_all():
-    providers = [build() for build in MESSAGING_PROVIDERS.values()]
+    providers = [
+        build(transport=httpx2.MockTransport(lambda _: httpx2.Response(200)))
+        for build in MESSAGING_PROVIDERS.values()
+    ]
     providers += [await build() for build in AI_IMAGE_PROVIDERS.values()]
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
     for provider in providers:

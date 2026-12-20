@@ -47,6 +47,7 @@ class TestParsersPreserveThePayload:
         payload["Body"] = "tampered"
         assert message.raw_payload["Body"] == "hi"
 
+    @requires_sms
     def test_http_keeps_the_whole_body(self) -> None:
         payload = {"sender_id": "u1", "body": "hello", "custom_field": {"nested": True}}
         message = parse_http_webhook(payload, "http1")

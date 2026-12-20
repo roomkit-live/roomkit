@@ -402,6 +402,7 @@ async def _built_and_opened(case: str) -> Any:
     """The provider of *case*, its client opened: a messaging provider builds
     it when it is built."""
     if case in MESSAGING_PROVIDERS:
+        pytest.importorskip("roomkit_providers")
         return MESSAGING_PROVIDERS[case]()
     if case in AI_IMAGE_PROVIDERS:
         return await AI_IMAGE_PROVIDERS[case]()

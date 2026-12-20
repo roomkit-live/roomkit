@@ -63,7 +63,7 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 - [iMessage Providers](docs/api/providers-imessage.md): IMessageProvider ABC, MockIMessageProvider - implement it for your iMessage service
 - [Discord Providers](docs/api/providers-discord.md): DiscordProvider ABC, DiscordBotProvider (native DiscordBot and DiscordGateway via roomkit-providers)
 - [Buzz Providers](docs/api/providers-buzz.md): BuzzRelayProvider ABC, BuzzProvider - Buzz (Nostr relay) workspace messaging via buzzkit
-- [HTTP Providers](docs/api/providers-http.md): HTTPProvider ABC, WebhookHTTPProvider - generic webhook integration
+- [HTTP Providers](docs/api/providers-http.md): HTTPProvider ABC, WebhookHTTP via roomkit-providers, WebhookHTTPProvider for custom transports
 - [Messenger Providers](docs/api/providers-messenger.md): MessengerProvider ABC, FacebookMessengerProvider
 - [Teams Providers](docs/api/providers-teams.md): TeamsProvider ABC, BotFrameworkTeamsProvider, ConversationReferenceStore, parse_teams_activity, is_bot_added - Native Bot Framework integration via roomkit-providers with proactive messaging, bot mention detection, lifecycle events
 - [Voice Providers](docs/api/providers-voice.md): VoiceBackend, STTProvider (Deepgram), TTSProvider (ElevenLabs), FastRTCVoiceBackend
