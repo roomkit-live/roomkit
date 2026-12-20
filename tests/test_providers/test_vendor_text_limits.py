@@ -41,6 +41,7 @@ from roomkit.providers.twilio import (
     TwilioSMSProvider,
     TwilioWhatsAppProvider,
 )
+from tests.test_providers.sms_wire import SMSWire
 
 NUMBER = "+15145551234"
 EMOJI = "\N{GRINNING FACE}"
@@ -73,13 +74,12 @@ class _Wire:
     """A vendor's Messages API: it keeps each text it is sent, and refuses
     one its vendor's rule refuses as the vendor does (400)."""
 
-    def __init__(self, takes: Callable[[str, bool], bool], *, form: bool) -> None:
+    def __init__(self, server: SMSWire, takes: Callable[[str, bool], bool], *, form: bool) -> None:
         self.texts: list[str] = []
+        self.url = server.url
+        server.handler = self._answer
         self._takes = takes
         self._form = form
-
-    def transport(self) -> httpx2.MockTransport:
-        return httpx2.MockTransport(self._answer)
 
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
         if self._form:
@@ -101,35 +101,38 @@ class _Wire:
 
 def _twilio_sms(wire: _Wire) -> TransportChannel:
     provider = TwilioSMSProvider(
-        TwilioConfig(account_sid="AC1", auth_token="t", from_number=NUMBER)
+        TwilioConfig(api_base_url=wire.url, account_sid="AC1", auth_token="t", from_number=NUMBER)
     )
-    provider._client = httpx2.AsyncClient(transport=wire.transport())
     return SMSChannel("vendor", provider=provider)
 
 
 def _twilio_whatsapp(wire: _Wire) -> TransportChannel:
-    config = TwilioConfig(account_sid="AC1", auth_token="t", from_number=NUMBER)
+    config = TwilioConfig(
+        api_base_url=wire.url, account_sid="AC1", auth_token="t", from_number=NUMBER
+    )
     provider = TwilioWhatsAppProvider(config)
-    provider._messages._client = httpx2.AsyncClient(transport=wire.transport())
     return WhatsAppChannel("vendor", provider=provider)
 
 
 def _twilio_rcs(wire: _Wire) -> TransportChannel:
-    config = TwilioRCSConfig(account_sid="AC1", auth_token="t", messaging_service_sid="MG1")
+    config = TwilioRCSConfig(
+        api_base_url=wire.url, account_sid="AC1", auth_token="t", messaging_service_sid="MG1"
+    )
     provider = TwilioRCSProvider(config)
-    provider._client = httpx2.AsyncClient(transport=wire.transport())
     return RCSChannel("vendor", provider=provider)
 
 
 def _telnyx_sms(wire: _Wire) -> TransportChannel:
-    provider = TelnyxSMSProvider(TelnyxConfig(api_key="k", from_number=NUMBER))
-    provider._client = httpx2.AsyncClient(transport=wire.transport())
+    provider = TelnyxSMSProvider(
+        TelnyxConfig(api_base_url=wire.url, api_key="k", from_number=NUMBER)
+    )
     return SMSChannel("vendor", provider=provider)
 
 
 def _telnyx_rcs(wire: _Wire) -> TransportChannel:
-    provider = TelnyxRCSProvider(TelnyxRCSConfig(api_key="k", agent_id="agent"))
-    provider._client = httpx2.AsyncClient(transport=wire.transport())
+    provider = TelnyxRCSProvider(
+        TelnyxRCSConfig(api_base_url=wire.url, api_key="k", agent_id="agent")
+    )
     return RCSChannel("vendor", provider=provider)
 
 
@@ -234,16 +237,16 @@ CASES = [
 
 @pytest.mark.parametrize(("vendor", "text", "sent"), CASES)
 async def test_a_text_reaches_the_vendor_cut_to_what_it_takes(
-    vendor: str, text: str, sent: str
+    vendor: str, text: str, sent: str, sms_wire: SMSWire
 ) -> None:
     """Sent through the kit as an integrator sends it, a text the channel
     lets through reaches the vendor within the vendor's own limit: whole
     when it fits, cut by RFC §6.6's rule (``...``) when it does not."""
-    assert await _sent(vendor, TextContent(body=text)) == [sent]
+    assert await _sent(sms_wire, vendor, TextContent(body=text)) == [sent]
 
 
 @pytest.mark.parametrize("vendor", ["twilio-sms", "telnyx-sms"])
-async def test_an_mms_text_is_not_cut_as_an_sms(vendor: str) -> None:
+async def test_an_mms_text_is_not_cut_as_an_sms(vendor: str, sms_wire: SMSWire) -> None:
     """An MMS (a picture and its caption) is no SMS: Twilio takes 1600
     characters of its body and does not segment it, Telnyx documents no
     limit for it. Its text reaches the vendor as the channel cut it, past
@@ -251,14 +254,16 @@ async def test_an_mms_text_is_not_cut_as_an_sms(vendor: str) -> None:
     # 900 characters, 1800 UTF-16 units: past what an SMS in UCS-2 takes.
     caption = EMOJI * 900
     picture = MediaContent(url="https://cdn.test/a.jpg", mime_type="image/jpeg", caption=caption)
-    assert await _sent(vendor, picture) == [caption]
+    assert await _sent(sms_wire, vendor, picture) == [caption]
 
 
-async def _sent(vendor: str, content: EventContent) -> list[str]:
+async def _sent(server: SMSWire, vendor: str, content: EventContent) -> list[str]:
     """The texts the vendor's wire got of *content*, sent through the kit;
     the delivery succeeded."""
     build, takes, form = VENDORS[vendor]
-    wire = _Wire(takes, form=form)
+    if not vendor.endswith("-rcs"):
+        pytest.importorskip("roomkit_providers")
+    wire = _Wire(server, takes, form=form)
     channel = build(wire)
     kit = RoomKit()
     kit.register_channel(WebSocketChannel("app"))

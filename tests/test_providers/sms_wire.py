@@ -1,0 +1,63 @@
+"""Exercise SMS transports against a local vendor on a fresh port per test."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from email.parser import BytesParser
+from http import HTTPStatus
+from importlib.util import find_spec
+from typing import Any
+
+import httpx2
+import pytest
+
+requires_sms = pytest.mark.skipif(
+    find_spec("roomkit_providers") is None, reason="requires roomkit-providers"
+)
+
+
+class SMSWire:
+    """Capture the actual HTTP request and respond as the vendor would."""
+
+    def __init__(self) -> None:
+        self.url: str
+        self.requests: list[httpx2.Request] = []
+        self.handler: Callable[[httpx2.Request], httpx2.Response]
+        self.providers: list[Any] = []
+
+    def reply(self, data: dict[str, Any] | list[dict[str, Any]], status_code: int = 200) -> None:
+        replies = list(data) if isinstance(data, list) else [data]
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            body = replies.pop(0) if len(replies) > 1 else replies[0]
+            return httpx2.Response(status_code, json=body)
+
+        self.handler = answer
+
+    def provider(self, build: Callable[..., Any], config: Any) -> Any:
+        provider = build(config.model_copy(update={"api_base_url": self.url}))
+        self.providers.append(provider)
+        return provider
+
+    async def receive(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            method, path, _ = (await reader.readline()).decode().split()
+            headers = BytesParser().parsebytes(await reader.readuntil(b"\r\n\r\n"))
+            body = await reader.readexactly(int(headers["Content-Length"]))
+            request = httpx2.Request(
+                method, self.url + path, headers=headers.items(), content=body
+            )
+            self.requests.append(request)
+            response = self.handler(request)
+            status = HTTPStatus(response.status_code)
+            writer.write(
+                f"HTTP/1.1 {status.value} {status.phrase}\r\n"
+                "Content-Type: application/json\r\nConnection: close\r\n"
+                f"Content-Length: {len(response.content)}\r\n\r\n".encode()
+                + response.content
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()

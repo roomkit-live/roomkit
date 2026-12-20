@@ -4,13 +4,25 @@ Transport providers handle sending and receiving messages over external protocol
 
 ## SMS
 
+Install `pip install "roomkit-providers>=0.2.0"` for SMS and MMS delivery,
+webhook parsing and verification. The SDK alone provides `SMSChannel`,
+`SMSProvider`, `MockSMSProvider`, phone utilities and configuration validation.
+RCS still uses the SDK providers. Twilio WhatsApp shares Twilio's SMS client
+and needs the same optional package.
+
+Existing imports such as `roomkit.providers.twilio.TwilioSMSProvider` and
+`roomkit.providers.sms.extract_sms_meta` continue to work with the package
+installed. A provider reads its settings at construction. Recreate it after
+rotating credentials. The direct imports below serialize the entire event
+to JSON. Keep application objects and binary metadata outside those events.
+
 ### Twilio
 
 ```python
 from roomkit import RoomKit, SMSChannel
-from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
+from roomkit_providers.sms.twilio import TwilioConfig, TwilioSMS
 
-sms = SMSChannel("sms-twilio", provider=TwilioSMSProvider(TwilioConfig(
+sms = SMSChannel("sms-twilio", provider=TwilioSMS(TwilioConfig(
     account_sid="AC...",
     auth_token="...",
     from_number="+15551234567",
@@ -23,9 +35,9 @@ kit.register_channel(sms)
 ### Telnyx
 
 ```python
-from roomkit.providers.telnyx import TelnyxConfig, TelnyxSMSProvider
+from roomkit_providers.sms.telnyx import TelnyxConfig, TelnyxSMS
 
-sms = SMSChannel("sms-telnyx", provider=TelnyxSMSProvider(TelnyxConfig(
+sms = SMSChannel("sms-telnyx", provider=TelnyxSMS(TelnyxConfig(
     api_key="KEY...",
     from_number="+15551234567",
 )))
@@ -34,9 +46,9 @@ sms = SMSChannel("sms-telnyx", provider=TelnyxSMSProvider(TelnyxConfig(
 ### Sinch
 
 ```python
-from roomkit.providers.sinch import SinchConfig, SinchSMSProvider
+from roomkit_providers.sms.sinch import SinchConfig, SinchSMS
 
-sms = SMSChannel("sms-sinch", provider=SinchSMSProvider(SinchConfig(
+sms = SMSChannel("sms-sinch", provider=SinchSMS(SinchConfig(
     service_plan_id="...",
     api_token="...",
     from_number="+15551234567",
@@ -46,9 +58,9 @@ sms = SMSChannel("sms-sinch", provider=SinchSMSProvider(SinchConfig(
 ### VoiceMeUp
 
 ```python
-from roomkit.providers.voicemeup import VoiceMeUpConfig, VoiceMeUpSMSProvider
+from roomkit_providers.sms.voicemeup import VoiceMeUpConfig, VoiceMeUpSMS
 
-sms = SMSChannel("sms-vmu", provider=VoiceMeUpSMSProvider(VoiceMeUpConfig(
+sms = SMSChannel("sms-vmu", provider=VoiceMeUpSMS(VoiceMeUpConfig(
     username="...",
     auth_token="...",
     from_number="+15551234567",
@@ -61,25 +73,28 @@ sms = SMSChannel("sms-vmu", provider=VoiceMeUpSMSProvider(VoiceMeUpConfig(
 
 | Provider | GSM-7 text | Other text |
 |----------|------------|------------|
-| `TwilioSMSProvider` | 1600 septets | 1600 UTF-16 units |
-| `TelnyxSMSProvider` | 1530 septets | 670 UTF-16 units |
+| `TwilioSMS` | 1600 septets | 1600 UTF-16 units |
+| `TelnyxSMS` | 1530 septets | 670 UTF-16 units |
 
-A cut to the units' limit that keeps only GSM-7 characters goes out in septets, so the text is cut to the septets' limit instead, before its first character outside GSM-7: `"a" * 1000 + "ê"` reaches Telnyx as `"a" * 1000 + "..."`. Twilio's API refuses a body past 1600 characters (`21617`), and `TwilioSMSProvider` cuts an SMS in UCS-2 to 1600 units, as the API takes it; a carrier may still refuse a long UCS-2 SMS, which Twilio reports later (`30019`), once the send has succeeded. Telnyx refuses an SMS past the segments its destination takes (ten by default, up to 25 with some aggregators) unless its messaging profile turns on `auto_chunk_long_messages`, which splits it into several messages; `TelnyxSMSProvider` sees neither, and cuts to ten segments all the same. An MMS (a message with media) is no SMS: `TwilioSMSProvider` cuts its text to the 1600 characters Twilio takes, unsegmented, and `TelnyxSMSProvider` sends it as the channel cut it, Telnyx documenting no limit for it.
+A cut to the units' limit that keeps only GSM-7 characters goes out in septets, so the text is cut to the septets' limit instead, before its first character outside GSM-7: `"a" * 1000 + "ê"` reaches Telnyx as `"a" * 1000 + "..."`. Twilio's API refuses a body past 1600 characters (`21617`), and `TwilioSMS` cuts an SMS in UCS-2 to 1600 units, as the API takes it; a carrier may still refuse a long UCS-2 SMS, which Twilio reports later (`30019`), once the send has succeeded. Telnyx refuses an SMS past the segments its destination takes (ten by default, up to 25 with some aggregators) unless its messaging profile turns on `auto_chunk_long_messages`, which splits it into several messages; `TelnyxSMS` sees neither, and cuts to ten segments all the same. An MMS (a message with media) is no SMS: `TwilioSMS` cuts its text to the 1600 characters Twilio takes, unsegmented, and `TelnyxSMS` sends it as the channel cut it, Telnyx documenting no limit for it.
 
 Sinch and VoiceMeUp send the text as the channel cut it.
 
 ### Webhook Parsing
 
-Each SMS provider has a webhook parser:
+After verifying a webhook, parse it with the provider or use a common metadata reader.
 
 ```python
-from roomkit.providers.twilio import parse_twilio_webhook
-from roomkit.providers.telnyx import parse_telnyx_webhook
-from roomkit.providers.sinch import parse_sinch_webhook
-from roomkit.providers.voicemeup import VoiceMeUpSMSProvider  # use provider.parse_inbound()
+from roomkit_providers.sms.twilio import parse_twilio_webhook
+from roomkit_providers.sms.telnyx import parse_telnyx_webhook
+from roomkit_providers.sms.sinch import parse_sinch_webhook
+from roomkit_providers.sms.voicemeup import VoiceMeUpSMS  # use provider.parse_inbound()
 
-# Or use the universal webhook parser
-message = await kit.process_webhook(meta=request_data, channel_id="sms-twilio")
+# The generic reader takes a decoded payload and the provider name.
+from roomkit_providers.sms import extract_sms_meta
+
+meta = extract_sms_meta("twilio", payload)
+await kit.process_webhook(meta, channel_id="sms-twilio")
 ```
 
 ## RCS

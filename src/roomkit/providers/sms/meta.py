@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+
+from roomkit.providers._native_delivery import delivery_module
 
 if TYPE_CHECKING:
     from roomkit.models.delivery import DeliveryStatus, InboundMessage
@@ -244,134 +245,32 @@ class WebhookMeta:
         )
 
 
-def extract_voicemeup_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a VoiceMeUp webhook payload."""
-    timestamp = None
-    if ts := payload.get("datetime_transmission"):
-        with contextlib.suppress(ValueError, AttributeError):
-            timestamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-
-    media_urls: list[dict[str, str | None]] = []
-    # VoiceMeUp uses "attachment" for URL and "attachment_mime_type" for type
-    attachment_url = payload.get("attachment") or payload.get("attachment_url")
-    if attachment_url:
-        media_urls.append(
-            {
-                "url": attachment_url,
-                "mime_type": payload.get("attachment_mime_type") or payload.get("attachment_type"),
-            }
-        )
-
-    return WebhookMeta(
-        provider="voicemeup",
-        sender=payload.get("source_number", ""),
-        recipient=payload.get("destination_number", ""),
-        body=payload.get("message", ""),
-        external_id=payload.get("sms_hash"),
-        timestamp=timestamp,
-        raw=payload,
-        media_urls=media_urls,
-    )
-
-
-def extract_telnyx_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Telnyx webhook payload.
-
-    Note: This extracts metadata from ALL Telnyx webhooks, including outbound
-    status updates. Use ``meta.is_inbound`` to check if it's an inbound message
-    before processing.
-    """
-    event_data = payload.get("data", {})
-    data = event_data.get("payload", {})
-
-    timestamp = None
-    if ts := data.get("received_at"):
-        with contextlib.suppress(ValueError, AttributeError):
-            timestamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-
-    from_data = data.get("from", {})
-    to_list = data.get("to", [])
-
-    media_urls: list[dict[str, str | None]] = []
-    for m in data.get("media", []):
-        if url := m.get("url"):
-            media_urls.append(
-                {
-                    "url": url,
-                    "mime_type": m.get("content_type"),
-                }
-            )
-
-    return WebhookMeta(
-        provider="telnyx",
-        sender=from_data.get("phone_number", ""),
-        recipient=to_list[0].get("phone_number", "") if to_list else "",
-        body=data.get("text", ""),
-        external_id=data.get("id"),
-        timestamp=timestamp,
-        raw=payload,
-        media_urls=media_urls,
-        direction=data.get("direction"),
-        event_type=event_data.get("event_type"),
-    )
-
-
 def extract_twilio_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Twilio webhook payload.
-
-    Note: Twilio sends form-encoded data. Convert to dict first:
-        payload = dict(await request.form())
-    """
-    media_urls: list[dict[str, str | None]] = []
-    num_media = min(int(payload.get("NumMedia", "0")), 20)
-    for i in range(num_media):
-        url = payload.get(f"MediaUrl{i}")
-        if url:
-            media_urls.append(
-                {
-                    "url": url,
-                    "mime_type": payload.get(f"MediaContentType{i}"),
-                }
-            )
-
-    return WebhookMeta(
-        provider="twilio",
-        sender=payload.get("From", ""),
-        recipient=payload.get("To", ""),
-        body=payload.get("Body", ""),
-        external_id=payload.get("MessageSid"),
-        timestamp=None,  # Twilio doesn't include timestamp in webhook
-        raw=payload,
-        media_urls=media_urls,
+    """Extract normalized metadata from a Twilio webhook."""
+    return replace(
+        delivery_module("sms", "twilio", "Twilio").extract_twilio_meta(payload), raw=payload
     )
 
 
 def extract_sinch_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Sinch webhook payload."""
-    timestamp = None
-    if ts := payload.get("received_at"):
-        with contextlib.suppress(ValueError, AttributeError):
-            timestamp = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    """Extract normalized metadata from a Sinch webhook."""
+    return replace(
+        delivery_module("sms", "sinch", "Sinch").extract_sinch_meta(payload), raw=payload
+    )
 
-    media_urls: list[dict[str, str | None]] = []
-    for m in payload.get("media", []):
-        if url := m.get("url"):
-            media_urls.append(
-                {
-                    "url": url,
-                    "mime_type": m.get("mimeType"),
-                }
-            )
 
-    return WebhookMeta(
-        provider="sinch",
-        sender=payload.get("from", ""),
-        recipient=payload.get("to", ""),
-        body=payload.get("body", ""),
-        external_id=payload.get("id"),
-        timestamp=timestamp,
+def extract_telnyx_meta(payload: dict[str, Any]) -> WebhookMeta:
+    """Extract normalized metadata from a Telnyx webhook."""
+    return replace(
+        delivery_module("sms", "telnyx", "Telnyx").extract_telnyx_meta(payload), raw=payload
+    )
+
+
+def extract_voicemeup_meta(payload: dict[str, Any]) -> WebhookMeta:
+    """Extract normalized metadata from a VoiceMeUp webhook."""
+    return replace(
+        delivery_module("sms", "voicemeup", "VoiceMeUp").extract_voicemeup_meta(payload),
         raw=payload,
-        media_urls=media_urls,
     )
 
 

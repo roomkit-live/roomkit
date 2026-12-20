@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx2
 import pytest
 
 from roomkit import RoomKit
@@ -17,6 +16,7 @@ from roomkit.providers.twilio import (
     parse_twilio_webhook,
 )
 from tests.conftest import make_event, make_media_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 
 def _config(**overrides: Any) -> TwilioConfig:
@@ -37,27 +37,6 @@ def _success_response(sid: str = "SM123456") -> dict[str, Any]:
     }
 
 
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Captures requests and returns a canned JSON response."""
-
-    def __init__(
-        self,
-        response_data: dict[str, Any],
-        status_code: int = 200,
-    ) -> None:
-        self._response_data = response_data
-        self._status_code = status_code
-        self.requests: list[httpx2.Request] = []
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        return httpx2.Response(
-            self._status_code,
-            json=self._response_data,
-            request=request,
-        )
-
-
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -69,13 +48,13 @@ class TestTwilioConfig:
         assert cfg.api_url == "https://api.twilio.com/2010-04-01/Accounts/ACtest123/Messages.json"
 
 
+@requires_sms
 class TestTwilioSMSProvider:
     @pytest.mark.asyncio
-    async def test_send_sms_success(self) -> None:
-        transport = _MockTransport(_success_response("SM-42"))
+    async def test_send_sms_success(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("SM-42"))
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -83,33 +62,31 @@ class TestTwilioSMSProvider:
         assert result.success is True
         assert result.provider_message_id == "SM-42"
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         assert "Messages.json" in str(req.url)
         # Check basic auth is used
         assert req.headers.get("authorization") is not None
 
     @pytest.mark.asyncio
-    async def test_send_sms_with_messaging_service(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_send_sms_with_messaging_service(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config(messaging_service_sid="MG123")
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "MessagingServiceSid=MG123" in body
         # Should NOT have From when using MessagingServiceSid
         assert "From=" not in body
 
     @pytest.mark.asyncio
-    async def test_send_sms_auth_error(self) -> None:
-        transport = _MockTransport({"message": "Unauthorized"}, status_code=401)
+    async def test_send_sms_auth_error(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"message": "Unauthorized"}, status_code=401)
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -118,11 +95,10 @@ class TestTwilioSMSProvider:
         assert result.error == "auth_error"
 
     @pytest.mark.asyncio
-    async def test_send_sms_rate_limit(self) -> None:
-        transport = _MockTransport({"message": "Rate limit"}, status_code=429)
+    async def test_send_sms_rate_limit(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"message": "Rate limit"}, status_code=429)
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -131,14 +107,13 @@ class TestTwilioSMSProvider:
         assert result.error == "rate_limit"
 
     @pytest.mark.asyncio
-    async def test_send_sms_invalid_number(self) -> None:
-        transport = _MockTransport(
+    async def test_send_sms_invalid_number(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(
             {"code": 21211, "message": "Invalid phone number"},
             status_code=400,
         )
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="invalid")
@@ -147,26 +122,24 @@ class TestTwilioSMSProvider:
         assert result.error == "twilio_21211"
 
     @pytest.mark.asyncio
-    async def test_from_number_override(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_from_number_override(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999", from_="+15140001111")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         # URL-encoded: + becomes %2B
         assert "From=%2B15140001111" in body or "From=+15140001111" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_with_media(self) -> None:
-        transport = _MockTransport(_success_response("SM-MMS"))
+    async def test_send_mms_with_media(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("SM-MMS"))
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -176,17 +149,16 @@ class TestTwilioSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "MediaUrl0=" in body
         assert "Body=" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_media_only(self) -> None:
-        transport = _MockTransport(_success_response("SM-MMS2"))
+    async def test_send_mms_media_only(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("SM-MMS2"))
         cfg = _config()
-        provider = TwilioSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -195,27 +167,27 @@ class TestTwilioSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "MediaUrl0=" in body
         # No Body param when no caption
         assert "Body=" not in body
 
 
+@requires_sms
 class TestTwilioThroughTheKit:
     @pytest.mark.parametrize(
         ("status", "requests", "retryable"),
         [(400, 1, False), (403, 1, False), (429, 3, True), (503, 3, True)],
     )
     async def test_a_retry_policy_replays_only_a_failure_a_retry_may_mend(
-        self, status: int, requests: int, retryable: bool
+        self, sms_wire: SMSWire, status: int, requests: int, retryable: bool
     ) -> None:
         """A refusal of the message itself is sent once and recorded final; a
         rate limit or a server error is retried, and recorded retryable when
         the retries are spent (RMK-2404)."""
-        transport = _MockTransport({"code": 21211, "message": "no"}, status_code=status)
-        provider = TwilioSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply({"code": 21211, "message": "no"}, status_code=status)
+        provider = sms_wire.provider(TwilioSMSProvider, _config())
         sms = SMSChannel("sms", provider=provider)
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -233,13 +205,14 @@ class TestTwilioThroughTheKit:
         stored = await kit.store.get_event(sent.id)
         await kit.close()
 
-        assert len(transport.requests) == requests
+        assert len(sms_wire.requests) == requests
         assert stored is not None
         failed = stored.delivery_results["sms"]
         assert failed["status"] == "failed"
         assert failed["error"]["retryable"] is retryable
 
 
+@requires_sms
 class TestTwilioSignatureVerification:
     def test_verify_valid_signature(self) -> None:
         cfg = _config(auth_token="12345")
@@ -278,6 +251,7 @@ class TestTwilioSignatureVerification:
         assert provider.verify_signature(b"payload", "signature") is False
 
 
+@requires_sms
 class TestParseTwilioWebhook:
     def test_parse_webhook_inbound(self) -> None:
         payload = {

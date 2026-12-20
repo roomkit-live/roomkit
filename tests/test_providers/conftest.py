@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 
 from roomkit.providers.gemini import sdk as gemini_sdk
+from tests.environment_proxies import set_proxy_environment
+from tests.test_providers.sms_wire import SMSWire
 
 
 @pytest.fixture(autouse=True)
@@ -32,3 +35,16 @@ async def _close_genai_http_clients(monkeypatch: pytest.MonkeyPatch) -> AsyncIte
     for result in built:
         if not result.http.is_closed:
             await result.http.aclose()
+
+
+@pytest.fixture
+async def sms_wire(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[SMSWire]:
+    set_proxy_environment(monkeypatch)
+    wire = SMSWire()
+    async with await asyncio.start_server(wire.receive, "127.0.0.1", 0) as server:
+        wire.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        try:
+            yield wire
+        finally:
+            for provider in wire.providers:
+                await provider.close()

@@ -6,7 +6,6 @@ import base64
 import json
 from typing import Any
 
-import httpx2
 import pytest
 
 from roomkit.models.event import MediaContent, TextContent
@@ -15,8 +14,8 @@ from roomkit.providers.telnyx import (
     TelnyxSMSProvider,
     parse_telnyx_webhook,
 )
-from roomkit.providers.telnyx.sms import _is_telnyx_inbound
 from tests.conftest import make_event, make_media_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 # Check if PyNaCl is available for signature tests
 try:
@@ -47,39 +46,18 @@ def _success_response(message_id: str = "msg-uuid-123") -> dict[str, Any]:
     }
 
 
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Captures requests and returns a canned JSON response."""
-
-    def __init__(
-        self,
-        response_data: dict[str, Any],
-        status_code: int = 200,
-    ) -> None:
-        self._response_data = response_data
-        self._status_code = status_code
-        self.requests: list[httpx2.Request] = []
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        return httpx2.Response(
-            self._status_code,
-            json=self._response_data,
-            request=request,
-        )
-
-
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 
 
+@requires_sms
 class TestTelnyxSMSProvider:
     @pytest.mark.asyncio
-    async def test_send_sms_success(self) -> None:
-        transport = _MockTransport(_success_response("msg-42"))
+    async def test_send_sms_success(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("msg-42"))
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -87,31 +65,29 @@ class TestTelnyxSMSProvider:
         assert result.success is True
         assert result.provider_message_id == "msg-42"
 
-        req = transport.requests[0]
-        assert req.url == "https://api.telnyx.com/v2/messages"
+        req = sms_wire.requests[0]
+        assert req.url == f"{sms_wire.url}/v2/messages"
         assert req.headers["Authorization"] == "Bearer KEY_test123"
         assert "messaging_profile_id" not in json.loads(req.read())  # none unless configured
 
     @pytest.mark.asyncio
-    async def test_send_sms_with_messaging_profile(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_send_sms_with_messaging_profile(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config(messaging_profile_id="profile-abc")
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "profile-abc" in body
 
     @pytest.mark.asyncio
-    async def test_send_sms_auth_error(self) -> None:
-        transport = _MockTransport({"errors": [{"detail": "Unauthorized"}]}, status_code=401)
+    async def test_send_sms_auth_error(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"errors": [{"detail": "Unauthorized"}]}, status_code=401)
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -120,12 +96,11 @@ class TestTelnyxSMSProvider:
         assert result.error == "auth_error"
 
     @pytest.mark.asyncio
-    async def test_send_sms_rate_limit(self) -> None:
+    async def test_send_sms_rate_limit(self, sms_wire: SMSWire) -> None:
         err = {"errors": [{"detail": "Rate limit exceeded"}]}
-        transport = _MockTransport(err, status_code=429)
+        sms_wire.reply(err, status_code=429)
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -134,14 +109,13 @@ class TestTelnyxSMSProvider:
         assert result.error == "rate_limit"
 
     @pytest.mark.asyncio
-    async def test_send_sms_invalid_number(self) -> None:
-        transport = _MockTransport(
+    async def test_send_sms_invalid_number(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(
             {"errors": [{"code": "40003", "detail": "Invalid phone number"}]},
             status_code=400,
         )
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="invalid")
@@ -151,25 +125,23 @@ class TestTelnyxSMSProvider:
         assert result.metadata.get("message") == "Invalid phone number"
 
     @pytest.mark.asyncio
-    async def test_from_number_override(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_from_number_override(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999", from_="+15140001111")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "+15140001111" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_with_media(self) -> None:
-        transport = _MockTransport(_success_response("msg-mms"))
+    async def test_send_mms_with_media(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("msg-mms"))
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -179,17 +151,16 @@ class TestTelnyxSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "media_urls" in body
         assert "https://example.com/image.jpg" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_media_only(self) -> None:
-        transport = _MockTransport(_success_response("msg-mms2"))
+    async def test_send_mms_media_only(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("msg-mms2"))
         cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(TelnyxSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -198,22 +169,28 @@ class TestTelnyxSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "media_urls" in body
         # No text when no caption
         assert '"text"' not in body
 
 
-class TestIsTelnyxInbound:
+@requires_sms
+class TestTelnyxInboundDirection:
     def test_inbound_message(self) -> None:
         payload = {
             "data": {
                 "event_type": "message.received",
-                "payload": {"direction": "inbound"},
+                "payload": {
+                    "direction": "inbound",
+                    "from": {"phone_number": "+15145551111"},
+                    "to": [{"phone_number": "+15145552222"}],
+                    "id": "msg-1",
+                },
             }
         }
-        assert _is_telnyx_inbound(payload) is True
+        assert parse_telnyx_webhook(payload, "sms").channel_id == "sms"
 
     def test_outbound_sent(self) -> None:
         payload = {
@@ -222,7 +199,8 @@ class TestIsTelnyxInbound:
                 "payload": {"direction": "outbound"},
             }
         }
-        assert _is_telnyx_inbound(payload) is False
+        with pytest.raises(ValueError, match="Not an inbound message"):
+            parse_telnyx_webhook(payload, "sms")
 
     def test_outbound_finalized(self) -> None:
         payload = {
@@ -231,7 +209,8 @@ class TestIsTelnyxInbound:
                 "payload": {"direction": "outbound"},
             }
         }
-        assert _is_telnyx_inbound(payload) is False
+        with pytest.raises(ValueError, match="Not an inbound message"):
+            parse_telnyx_webhook(payload, "sms")
 
     def test_received_but_outbound_direction(self) -> None:
         """Edge case: message.received but direction is outbound (unlikely)."""
@@ -241,9 +220,11 @@ class TestIsTelnyxInbound:
                 "payload": {"direction": "outbound"},
             }
         }
-        assert _is_telnyx_inbound(payload) is False
+        with pytest.raises(ValueError, match="Not an inbound message"):
+            parse_telnyx_webhook(payload, "sms")
 
 
+@requires_sms
 class TestParseTelnyxWebhook:
     def test_parse_webhook_inbound(self) -> None:
         payload = {
@@ -367,6 +348,7 @@ class TestParseTelnyxWebhook:
 
 
 @pytest.mark.skipif(not HAS_NACL, reason="PyNaCl not installed")
+@requires_sms
 class TestTelnyxSignatureVerification:
     def _generate_keypair(self) -> tuple[str, str]:
         """Generate a test ED25519 keypair, returns (public_key_b64, private_key)."""

@@ -18,11 +18,16 @@ from roomkit.providers.twilio import (
     parse_twilio_whatsapp_webhook,
 )
 from tests.conftest import make_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
+
+pytestmark = requires_sms
 
 ALICE = "+15550000001"
 
 
-def _provider(requests: list[httpx2.Request], status_code: int = 201, **config: Any):
+def _provider(
+    sms_wire: SMSWire, requests: list[httpx2.Request], status_code: int = 201, **config: Any
+):
     def handle(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if status_code >= 400:
@@ -35,18 +40,17 @@ def _provider(requests: list[httpx2.Request], status_code: int = 201, **config: 
         "from_number": "+15145551234",
         **config,
     }
-    provider = TwilioWhatsAppProvider(TwilioConfig(**settings))
-    provider._messages._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
-    return provider
+    sms_wire.handler = handle
+    return sms_wire.provider(TwilioWhatsAppProvider, TwilioConfig(**settings))
 
 
 def _form(request: httpx2.Request) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(request.content.decode()).items()}
 
 
-async def test_both_addresses_go_out_as_whatsapp() -> None:
+async def test_both_addresses_go_out_as_whatsapp(sms_wire: SMSWire) -> None:
     requests: list[httpx2.Request] = []
-    provider = _provider(requests)
+    provider = _provider(sms_wire, requests)
 
     result = await provider.send(make_event(body="Hello"), to=ALICE)
 
@@ -59,9 +63,9 @@ async def test_both_addresses_go_out_as_whatsapp() -> None:
     await provider.close()
 
 
-async def test_an_address_already_written_for_whatsapp_keeps_one_prefix() -> None:
+async def test_an_address_already_written_for_whatsapp_keeps_one_prefix(sms_wire: SMSWire) -> None:
     requests: list[httpx2.Request] = []
-    provider = _provider(requests, from_number="whatsapp:+15145551234")
+    provider = _provider(sms_wire, requests, from_number="whatsapp:+15145551234")
 
     await provider.send(make_event(body="Hello"), to=f"whatsapp:{ALICE}")
 
@@ -71,9 +75,9 @@ async def test_an_address_already_written_for_whatsapp_keeps_one_prefix() -> Non
     await provider.close()
 
 
-async def test_a_refusal_comes_back_as_a_failed_result() -> None:
+async def test_a_refusal_comes_back_as_a_failed_result(sms_wire: SMSWire) -> None:
     """Outside the 24-hour window Twilio refuses a free-form message."""
-    provider = _provider([], status_code=400)
+    provider = _provider(sms_wire, [], status_code=400)
 
     result = await provider.send(make_event(body="Hello"), to=ALICE)
 
@@ -81,9 +85,9 @@ async def test_a_refusal_comes_back_as_a_failed_result() -> None:
     await provider.close()
 
 
-async def test_a_customer_writing_on_whatsapp_is_answered_on_whatsapp() -> None:
+async def test_a_customer_writing_on_whatsapp_is_answered_on_whatsapp(sms_wire: SMSWire) -> None:
     requests: list[httpx2.Request] = []
-    provider = _provider(requests)
+    provider = _provider(sms_wire, requests)
     kit = RoomKit()
     kit.register_channel(WhatsAppChannel("wa", provider=provider))
     kit.register_channel(AIChannel("ai", provider=MockAIProvider(responses=["Hi Alice"])))

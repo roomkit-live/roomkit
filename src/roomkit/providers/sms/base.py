@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
 
+if TYPE_CHECKING:
+    from roomkit.telemetry.base import TelemetryProvider
+
 
 class SMSProvider(ABC):
     """SMS delivery provider."""
+
+    _telemetry: TelemetryProvider | None = None
 
     @property
     def name(self) -> str:

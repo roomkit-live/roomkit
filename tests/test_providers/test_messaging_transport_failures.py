@@ -1,6 +1,6 @@
 """A messaging provider's request that gets no answer is a result, never an exception.
 
-The SMS, RCS, Messenger, Telegram and webhook providers turn a request
+The httpx2 RCS, Messenger, Telegram and webhook providers turn a request
 that timed out, or a connection that failed, into the ``ProviderResult`` a
 channel reads, and the reads beside a send into ``False`` or ``None``. Each
 catches the errors of the package its client runs on, httpx2: an ``except``

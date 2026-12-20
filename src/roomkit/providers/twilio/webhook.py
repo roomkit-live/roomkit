@@ -1,4 +1,4 @@
-"""Shared Twilio webhook parsing utilities."""
+"""Twilio RCS webhook parsing utilities."""
 
 from __future__ import annotations
 
@@ -16,17 +16,16 @@ def parse_twilio_payload(
 ) -> InboundMessage:
     """Parse a Twilio webhook POST body into an InboundMessage.
 
-    Shared logic for SMS and RCS webhooks. Both use the same body/media
-    extraction and differ only in metadata fields.
+    RCS still reads the form in the SDK. For SMS and WhatsApp use the native
+    webhook reader through the public Twilio provider package.
 
     Args:
         payload: Form-encoded webhook body converted to dict.
         channel_id: RoomKit channel ID.
         extra_metadata: Additional metadata fields specific to the channel type.
 
-    Verify ``X-Twilio-Signature`` with ``TwilioSMSProvider.verify_signature`` /
-    ``TwilioRCSProvider.verify_signature`` before calling this — parsing a
-    forged payload produces a perfectly well-formed impersonation.
+    Verify ``X-Twilio-Signature`` with ``TwilioRCSProvider.verify_signature``
+    before calling this function.
     """
     body = payload.get("Body", "")
 

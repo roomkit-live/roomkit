@@ -16,6 +16,7 @@ from roomkit.models.event import MediaContent, TextContent
 from roomkit.providers.voicemeup import VoiceMeUpConfig, VoiceMeUpSMSProvider
 from tests.conference.test_conference_realtime import until
 from tests.conftest import make_event, make_media_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 
 def _config(**overrides: Any) -> VoiceMeUpConfig:
@@ -54,22 +55,6 @@ def _error_response(code: str, description: str = "") -> dict[str, Any]:
     }
 
 
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Captures requests and returns a canned JSON response."""
-
-    def __init__(self, response_data: dict[str, Any] | list[dict[str, Any]]) -> None:
-        if isinstance(response_data, list):
-            self._responses = list(response_data)
-        else:
-            self._responses = [response_data]
-        self.requests: list[httpx2.Request] = []
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        data = self._responses.pop(0) if len(self._responses) > 1 else self._responses[0]
-        return httpx2.Response(200, json=data, request=request)
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -99,13 +84,13 @@ class TestVoiceMeUpConfig:
         assert cfg.base_url == "https://dev-clients.voicemeup.com/api/v1.1/json/"
 
 
+@requires_sms
 class TestVoiceMeUpSMSProvider:
     @pytest.mark.asyncio
-    async def test_send_sms_success(self) -> None:
-        transport = _MockTransport(_success_response("hash-42"))
+    async def test_send_sms_success(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("hash-42"))
         cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -113,7 +98,7 @@ class TestVoiceMeUpSMSProvider:
         assert result.success is True
         assert result.provider_message_id == "hash-42"
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         assert "queue_sms" in str(req.url)
         # Auth params in URL, message data in POST body
         body_str = req.content.decode()
@@ -121,16 +106,15 @@ class TestVoiceMeUpSMSProvider:
         assert "destination_number=15145559999" in body_str
 
     @pytest.mark.asyncio
-    async def test_send_sms_phone_formatting(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_send_sms_phone_formatting(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config(from_number="+15145551234")
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body_str = req.content.decode()
         assert "source_number=15145551234" in body_str
         assert "destination_number=15145559999" in body_str
@@ -197,7 +181,7 @@ class TestVoiceMeUpSMSProvider:
         ],
     )
     async def test_a_long_text_is_sent_in_parts_that_join_back_to_it(
-        self, body: str, cuts: list[int]
+        self, sms_wire: SMSWire, body: str, cuts: list[int]
     ) -> None:
         """A text past 1000 characters is sent in parts of at most 1000 that
         join back to it, byte for byte: each cut after the last line break,
@@ -205,24 +189,24 @@ class TestVoiceMeUpSMSProvider:
         of them, else at 1000. textwrap turned line breaks into spaces and
         dropped the whitespace at the cuts, and a text of spaces alone
         raised."""
-        transport = _MockTransport(_success_response())
-        provider = VoiceMeUpSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply(_success_response())
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, _config())
 
         result = await provider.send(make_event(body=body), to="+15145559999")
 
         assert result.success is True
-        sent = [_message_of(request) for request in transport.requests]
+        sent = [_message_of(request) for request in sms_wire.requests]
         bounds = [0, *cuts, len(body)]
         assert sent == [body[start:end] for start, end in itertools.pairwise(bounds)]
 
-    async def test_a_text_of_lines_reaches_voicemeup_whole_through_the_kit(self) -> None:
+    async def test_a_text_of_lines_reaches_voicemeup_whole_through_the_kit(
+        self, sms_wire: SMSWire
+    ) -> None:
         """Through the kit, as an integrator sends it: a text of lines past
         1000 characters reaches VoiceMeUp in two parts that join back to it,
         its line breaks kept, and the delivery succeeds."""
-        transport = _MockTransport(_success_response())
-        provider = VoiceMeUpSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply(_success_response())
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, _config())
         sms = SMSChannel("sms", provider=provider, from_number="+15145551234")
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -241,45 +225,42 @@ class TestVoiceMeUpSMSProvider:
         assert stored is not None
         # A delivery set that all succeeded records nothing on the event.
         assert stored.delivery_results == {}
-        parts = [_message_of(request) for request in transport.requests]
+        parts = [_message_of(request) for request in sms_wire.requests]
         assert len(parts) == 2
         assert "".join(parts) == body
 
-    async def test_a_part_voicemeup_refuses_ends_the_send(self) -> None:
+    async def test_a_part_voicemeup_refuses_ends_the_send(self, sms_wire: SMSWire) -> None:
         """The first part VoiceMeUp refuses is the send's result, and the
         parts after it are not sent."""
-        transport = _MockTransport([_error_response("permission_refused"), _success_response()])
-        provider = VoiceMeUpSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply([_error_response("permission_refused"), _success_response()])
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, _config())
 
         result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
 
         assert (result.success, result.error) == (False, "permission_refused")
-        assert len(transport.requests) == 1
+        assert len(sms_wire.requests) == 1
 
-    async def test_a_text_sent_in_parts_answers_with_its_first_part_s_id(self) -> None:
+    async def test_a_text_sent_in_parts_answers_with_its_first_part_s_id(
+        self, sms_wire: SMSWire
+    ) -> None:
         """A text sent whole in parts answers with its first part's id, and
         lists every part's, as a failure after one went out does (RMK-2404)."""
-        transport = _MockTransport(
-            [_success_response("h1"), _success_response("h2"), _success_response("h3")]
-        )
-        provider = VoiceMeUpSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply([_success_response("h1"), _success_response("h2"), _success_response("h3")])
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, _config())
 
         result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
 
-        assert len(transport.requests) == 3
+        assert len(sms_wire.requests) == 3
         assert (result.success, result.provider_message_id) == (True, "h1")
         assert result.metadata == {"sent_message_ids": ["h1", "h2", "h3"]}
 
-    async def test_a_segment_refused_after_others_went_out_is_final(self) -> None:
+    async def test_a_segment_refused_after_others_went_out_is_final(
+        self, sms_wire: SMSWire
+    ) -> None:
         """A retry re-sends every segment, so once one went out the refusal
         is final and names the ones sent (RMK-2404)."""
-        transport = _MockTransport(
-            [_success_response("h1"), _success_response("h2"), _error_response("busy")]
-        )
-        provider = VoiceMeUpSMSProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        sms_wire.reply([_success_response("h1"), _success_response("h2"), _error_response("busy")])
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, _config())
 
         result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
         await provider.close()
@@ -294,11 +275,10 @@ class TestVoiceMeUpSMSProvider:
         }
 
     @pytest.mark.asyncio
-    async def test_send_sms_error_duplicate(self) -> None:
-        transport = _MockTransport(_error_response("duplicate_entry", "SMS already queued"))
+    async def test_send_sms_error_duplicate(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_error_response("duplicate_entry", "SMS already queued"))
         cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_event(body="dup")
         result = await provider.send(event, to="+15145559999")
@@ -307,11 +287,10 @@ class TestVoiceMeUpSMSProvider:
         assert result.error == "duplicate_entry"
 
     @pytest.mark.asyncio
-    async def test_send_sms_error_permission(self) -> None:
-        transport = _MockTransport(_error_response("permission_refused"))
+    async def test_send_sms_error_permission(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_error_response("permission_refused"))
         cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_event(body="nope")
         result = await provider.send(event, to="+15145559999")
@@ -320,12 +299,11 @@ class TestVoiceMeUpSMSProvider:
         assert result.error == "permission_refused"
 
     @pytest.mark.asyncio
-    async def test_send_mms_with_caption(self) -> None:
+    async def test_send_mms_with_caption(self, sms_wire: SMSWire) -> None:
         """VoiceMeUp sends MMS with attachment and message."""
-        transport = _MockTransport(_success_response())
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -335,18 +313,17 @@ class TestVoiceMeUpSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body_str = req.content.decode()
         assert "message=Check" in body_str
         assert "attachment=https" in body_str  # singular, in POST body
 
     @pytest.mark.asyncio
-    async def test_send_mms_no_caption(self) -> None:
+    async def test_send_mms_no_caption(self, sms_wire: SMSWire) -> None:
         """VoiceMeUp sends MMS with attachment only (no message)."""
-        transport = _MockTransport(_success_response())
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(VoiceMeUpSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -355,12 +332,13 @@ class TestVoiceMeUpSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body_str = req.content.decode()
         assert "attachment=https" in body_str
         assert "message=" not in body_str  # No message param when no caption
 
 
+@requires_sms
 class TestParseInbound:
     def test_parse_inbound_sms(self) -> None:
         provider = _make_provider()
@@ -453,6 +431,7 @@ class TestParseInbound:
         assert msg.content.mime_type == "image/jpeg"
 
 
+@requires_sms
 class TestMMSAggregation:
     """Tests for automatic MMS webhook aggregation."""
 
@@ -531,7 +510,9 @@ class TestMMSAggregation:
         result = provider.parse_inbound(payload, channel_id="sms")
 
         assert result is None
-        assert len(provider._mms_buffer) == 1
+        matching = self._make_mms_image_payload()
+        merged = provider.parse_inbound(matching, channel_id="sms")
+        assert merged is not None and merged.content.caption == payload["message"]
 
     def test_mms_merge_text_and_image(self) -> None:
         """Second MMS webhook should merge with buffered text."""
@@ -549,7 +530,8 @@ class TestMMSAggregation:
         assert isinstance(result2.content, MediaContent)
         assert result2.content.url == "https://clients.voicemeup.com/file/249fad7f.mms.jpg"
         assert result2.content.caption == "Look at this photo!"
-        assert len(provider._mms_buffer) == 0  # Cleared after merge
+        late = provider.parse_inbound(self._make_mms_image_payload(), channel_id="sms")
+        assert late is not None and late.content.caption is None
 
     def test_mms_merge_combines_sms_hash(self) -> None:
         """Merged MMS should combine both sms_hash values."""
@@ -580,7 +562,9 @@ class TestMMSAggregation:
         assert result is not None
         assert isinstance(result.content, MediaContent)
         assert result.content.caption is None  # No text merged
-        assert len(provider._mms_buffer) == 1  # First still pending
+        matching = self._make_mms_image_payload(source="14181111111")
+        merged = provider.parse_inbound(matching, channel_id="sms")
+        assert merged is not None and merged.content.caption == "Hello"
 
     def test_mms_different_timestamp_no_merge(self) -> None:
         """MMS with different timestamp should not merge."""
@@ -593,7 +577,9 @@ class TestMMSAggregation:
 
         assert result is not None
         assert result.content.caption is None  # No merge
-        assert len(provider._mms_buffer) == 1
+        matching = self._make_mms_image_payload(timestamp="2026-01-28 13:00:14")
+        merged = provider.parse_inbound(matching, channel_id="sms")
+        assert merged is not None and merged.content.caption == "Hello"
 
     @pytest.mark.asyncio
     async def test_timeout_emits_text_only(self) -> None:
@@ -615,7 +601,8 @@ class TestMMSAggregation:
         assert len(received) == 1
         assert isinstance(received[0].content, TextContent)
         assert received[0].content.body == "Where is my image?"
-        assert len(provider._mms_buffer) == 0
+        late = provider.parse_inbound(self._make_mms_image_payload(), channel_id="sms")
+        assert late is not None and late.content.caption is None
 
     def test_standalone_mms_image_passes_through(self) -> None:
         """MMS image without prior .mms.html should pass through."""

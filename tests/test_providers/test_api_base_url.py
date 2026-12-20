@@ -18,6 +18,7 @@ from roomkit.providers.twilio import TwilioConfig, TwilioRCSConfig
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.voicemeup import VoiceMeUpConfig
 from tests.conftest import make_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 TWILIO = {"account_sid": "AC1", "auth_token": "secret", "from_number": "+15145551234"}
 
@@ -153,20 +154,15 @@ def test_a_refused_host_does_not_repeat_its_password(build: Any) -> None:
     assert "s3" not in str(refused.value)
 
 
-async def test_telnyx_sends_to_the_configured_host() -> None:
-    seen: list[httpx2.Request] = []
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(200, json={"data": {"id": "msg-1"}})
-
+@requires_sms
+async def test_telnyx_sends_to_the_configured_host(sms_wire: SMSWire) -> None:
+    sms_wire.reply({"data": {"id": "msg-1"}})
     provider = TelnyxSMSProvider(
-        TelnyxConfig(api_key="k", from_number="+15145551234", api_base_url="http://127.0.0.1:8405")
+        TelnyxConfig(api_key="k", from_number="+15145551234", api_base_url=sms_wire.url)
     )
-    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
-
-    result = await provider.send(make_event(body="Hi"), to="+15550000001")
-
-    assert result.success
-    assert str(seen[0].url) == "http://127.0.0.1:8405/v2/messages"
-    await provider.close()
+    try:
+        result = await provider.send(make_event(body="Hi"), to="+15550000001")
+        assert result.success
+        assert str(sms_wire.requests[0].url) == f"{sms_wire.url}/v2/messages"
+    finally:
+        await provider.close()

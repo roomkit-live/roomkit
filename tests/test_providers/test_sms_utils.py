@@ -22,6 +22,7 @@ from roomkit.providers.sms.meta import (
     extract_twilio_meta,
     extract_voicemeup_meta,
 )
+from tests.test_providers.sms_wire import requires_sms
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -140,6 +141,7 @@ class TestBuildInboundContent:
 # ---------------------------------------------------------------------------
 
 
+@requires_sms
 class TestExtractVoicemeupMeta:
     def test_extract_full_payload(self) -> None:
         payload = {
@@ -203,6 +205,7 @@ class TestExtractVoicemeupMeta:
         assert meta.media_urls[0]["mime_type"] == "image/jpeg"
 
 
+@requires_sms
 class TestExtractTelnyxMeta:
     def test_extract_full_payload(self) -> None:
         payload = {
@@ -292,6 +295,7 @@ class TestExtractTelnyxMeta:
         assert meta.media_urls[0]["mime_type"] == "image/jpeg"
 
 
+@requires_sms
 class TestExtractTwilioMeta:
     def test_extract_full_payload(self) -> None:
         payload = {
@@ -343,6 +347,7 @@ class TestExtractTwilioMeta:
         assert meta.media_urls[1]["url"] == "https://api.twilio.com/media/img1.png"
 
 
+@requires_sms
 class TestExtractSinchMeta:
     def test_extract_full_payload(self) -> None:
         payload = {
@@ -392,6 +397,7 @@ class TestExtractSinchMeta:
         assert meta.media_urls[0]["mime_type"] == "image/jpeg"
 
 
+@requires_sms
 class TestExtractSmsMeta:
     def test_dispatch_voicemeup(self) -> None:
         payload = {"source_number": "+15145551111", "message": "Hi"}
@@ -439,6 +445,8 @@ class TestExtractSmsMeta:
 
         assert meta.provider == "voicemeup"
 
+
+class TestUnknownVendor:
     def test_unknown_provider(self) -> None:
         with pytest.raises(ValueError, match="Unknown SMS provider: unknown"):
             extract_sms_meta("unknown", {})

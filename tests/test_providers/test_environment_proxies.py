@@ -132,6 +132,7 @@ async def _openai_generates(vendor: str) -> None:
 
 
 async def _twilio_sends(vendor: str) -> None:
+    pytest.importorskip("roomkit_providers")
     config = TwilioConfig(
         account_sid="AC1", auth_token="t", from_number=NUMBER, api_base_url=vendor
     )
@@ -413,7 +414,7 @@ _REFUSALS = [
         )
         if case not in _SAME_BUILD
     ),
-    ("twilio-sms", "refused-scheme"),
+    ("twilio-rcs", "refused-scheme"),
 ]
 
 

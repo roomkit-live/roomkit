@@ -51,22 +51,6 @@ def parse_twilio_error(body: dict[str, Any]) -> ErrorDetail:
     return f"twilio_{code}", {"message": body.get("message", "")}
 
 
-def parse_sinch_error(body: dict[str, Any]) -> ErrorDetail:
-    """Sinch: ``{"code": "invalid_parameter", "text": "..."}``."""
-    code = body.get("code", "invalid_request")
-    return f"sinch_{code}", {"message": body.get("text", "")}
-
-
-def parse_telnyx_error(body: dict[str, Any]) -> ErrorDetail:
-    """Telnyx: ``{"errors": [{"code": "...", "detail": "..."}]}``."""
-    errors = body.get("errors", [])
-    if errors:
-        first = errors[0]
-        code = first.get("code", "invalid_request")
-        return f"telnyx_{code}", {"message": first.get("detail", "")}
-    return "invalid_request", {}
-
-
 def final_refusal[R: ProviderResult](
     error: str,
     metadata: dict[str, Any] | None = None,

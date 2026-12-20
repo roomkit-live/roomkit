@@ -444,9 +444,10 @@ from roomkit.providers.ai import (
 ### SMS Providers
 
 ```python
-from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
-from roomkit.providers.telnyx import TelnyxConfig, TelnyxSMSProvider
-from roomkit.providers.sinch import SinchConfig, SinchSMSProvider
+from roomkit_providers.sms.twilio import TwilioConfig, TwilioSMS
+from roomkit_providers.sms.telnyx import TelnyxConfig, TelnyxSMS
+from roomkit_providers.sms.sinch import SinchConfig, SinchSMS
+from roomkit_providers.sms.voicemeup import VoiceMeUpConfig, VoiceMeUpSMS
 from roomkit.providers.sms import MockSMSProvider
 ```
 

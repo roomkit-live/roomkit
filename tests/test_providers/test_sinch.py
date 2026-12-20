@@ -7,7 +7,6 @@ import hashlib
 import hmac
 from typing import Any
 
-import httpx2
 import pytest
 
 from roomkit.models.event import MediaContent, TextContent
@@ -17,6 +16,7 @@ from roomkit.providers.sinch import (
     parse_sinch_webhook,
 )
 from tests.conftest import make_event, make_media_event
+from tests.test_providers.sms_wire import SMSWire, requires_sms
 
 
 def _config(**overrides: Any) -> SinchConfig:
@@ -37,27 +37,6 @@ def _success_response(batch_id: str = "batch-123") -> dict[str, Any]:
         "canceled": False,
         "body": "Hello",
     }
-
-
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Captures requests and returns a canned JSON response."""
-
-    def __init__(
-        self,
-        response_data: dict[str, Any],
-        status_code: int = 200,
-    ) -> None:
-        self._response_data = response_data
-        self._status_code = status_code
-        self.requests: list[httpx2.Request] = []
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        return httpx2.Response(
-            self._status_code,
-            json=self._response_data,
-            request=request,
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -81,13 +60,13 @@ class TestSinchConfig:
         assert cfg.api_url == "https://eu.sms.api.sinch.com/xms/v1/plan123/batches"
 
 
+@requires_sms
 class TestSinchSMSProvider:
     @pytest.mark.asyncio
-    async def test_send_sms_success(self) -> None:
-        transport = _MockTransport(_success_response("batch-42"))
+    async def test_send_sms_success(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("batch-42"))
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -95,31 +74,29 @@ class TestSinchSMSProvider:
         assert result.success is True
         assert result.provider_message_id == "batch-42"
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         assert "/batches" in str(req.url)
         assert req.headers["authorization"] == "Bearer token123"
 
     @pytest.mark.asyncio
-    async def test_send_sms_to_array(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_send_sms_to_array(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         # Sinch expects 'to' as an array
         assert '["' in body or '["' in body
 
     @pytest.mark.asyncio
-    async def test_send_sms_auth_error(self) -> None:
-        transport = _MockTransport({"message": "Unauthorized"}, status_code=401)
+    async def test_send_sms_auth_error(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"message": "Unauthorized"}, status_code=401)
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -128,11 +105,10 @@ class TestSinchSMSProvider:
         assert result.error == "auth_error"
 
     @pytest.mark.asyncio
-    async def test_send_sms_rate_limit(self) -> None:
-        transport = _MockTransport({"message": "Rate limit"}, status_code=429)
+    async def test_send_sms_rate_limit(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply({"message": "Rate limit"}, status_code=429)
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -141,14 +117,13 @@ class TestSinchSMSProvider:
         assert result.error == "rate_limit"
 
     @pytest.mark.asyncio
-    async def test_send_sms_invalid_request(self) -> None:
-        transport = _MockTransport(
+    async def test_send_sms_invalid_request(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(
             {"code": "invalid_parameter", "text": "Invalid phone number"},
             status_code=400,
         )
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="test")
         result = await provider.send(event, to="invalid")
@@ -157,25 +132,23 @@ class TestSinchSMSProvider:
         assert result.error == "sinch_invalid_parameter"
 
     @pytest.mark.asyncio
-    async def test_from_number_override(self) -> None:
-        transport = _MockTransport(_success_response())
+    async def test_from_number_override(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response())
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999", from_="+15140001111")
 
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert "+15140001111" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_mt_media(self) -> None:
-        transport = _MockTransport(_success_response("batch-mms"))
+    async def test_send_mms_mt_media(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("batch-mms"))
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -185,7 +158,7 @@ class TestSinchSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert '"mt_media"' in body
         assert '"url"' in body
@@ -194,11 +167,10 @@ class TestSinchSMSProvider:
         assert "Check this!" in body
 
     @pytest.mark.asyncio
-    async def test_send_mms_media_only(self) -> None:
-        transport = _MockTransport(_success_response("batch-mms2"))
+    async def test_send_mms_media_only(self, sms_wire: SMSWire) -> None:
+        sms_wire.reply(_success_response("batch-mms2"))
         cfg = _config()
-        provider = SinchSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = sms_wire.provider(SinchSMSProvider, cfg)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -207,13 +179,14 @@ class TestSinchSMSProvider:
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
-        req = transport.requests[0]
+        req = sms_wire.requests[0]
         body = req.read().decode()
         assert '"mt_media"' in body
         # No message key when no caption
         assert '"message"' not in body
 
 
+@requires_sms
 class TestSinchSignatureVerification:
     def test_verify_valid_signature(self) -> None:
         cfg = _config(webhook_secret="secret123")
@@ -241,6 +214,7 @@ class TestSinchSignatureVerification:
             provider.verify_signature(b"payload", "signature")
 
 
+@requires_sms
 class TestParseSinchWebhook:
     def test_parse_webhook_inbound(self) -> None:
         payload = {

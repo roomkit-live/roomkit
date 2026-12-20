@@ -59,7 +59,7 @@ The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 
 | Channel | Factory / Class | Category | Use Case |
 |---------|----------------|----------|----------|
-| SMS | `SMSChannel(id, provider=...)` | TRANSPORT | Text messages via Twilio, Telnyx, Sinch, VoiceMeUp |
+| SMS | `SMSChannel(id, provider=...)` | TRANSPORT | Text messages via Twilio, Telnyx, Sinch, VoiceMeUp (roomkit-providers) |
 | RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Rich messaging via Twilio, Telnyx |
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Elastic Email and SendGrid (roomkit-providers) |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
@@ -92,13 +92,13 @@ Channels are registered globally, then attached to specific rooms:
 
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit, SMSChannel
-from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
+from roomkit_providers.sms.twilio import TwilioConfig, TwilioSMS
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 
 kit = RoomKit()
 
 # Create and register channels
-sms = SMSChannel("sms-main", provider=TwilioSMSProvider(TwilioConfig(
+sms = SMSChannel("sms-main", provider=TwilioSMS(TwilioConfig(
     account_sid="AC...",
     auth_token="...",
     from_number="+1234567890",

@@ -47,19 +47,15 @@ from roomkit.providers.qwen.ai import QwenAIProvider
 from roomkit.providers.qwen.config import QwenConfig
 from roomkit.providers.sendgrid import SendGridConfig
 from roomkit.providers.sinch.config import SinchConfig
-from roomkit.providers.sinch.sms import SinchSMSProvider
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.telnyx.config import TelnyxConfig
 from roomkit.providers.telnyx.rcs import TelnyxRCSConfig, TelnyxRCSProvider
-from roomkit.providers.telnyx.sms import TelnyxSMSProvider
 from roomkit.providers.twilio.config import TwilioConfig
 from roomkit.providers.twilio.rcs import TwilioRCSConfig, TwilioRCSProvider
-from roomkit.providers.twilio.sms import TwilioSMSProvider
 from roomkit.providers.utils import http_timeout, httpx_timeout
 from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
-from roomkit.providers.voicemeup.sms import VoiceMeUpSMSProvider
 from roomkit.providers.xai.ai import XAIAIProvider
 from roomkit.providers.xai.config import XAIConfig, XAIImageConfig
 from roomkit.providers.xai.image import XAIImageProvider
@@ -101,11 +97,6 @@ async def _openai_sdk_timeout(provider: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-async def _twilio_sms() -> Any:
-    cfg = TwilioConfig(account_sid="AC1", auth_token="t", from_number=_NUMBER, **_TIMEOUTS)
-    return await read_and_close(TwilioSMSProvider(cfg)._client)
-
-
 async def _twilio_rcs() -> Any:
     cfg = TwilioRCSConfig(
         account_sid="AC1", auth_token="t", messaging_service_sid="MG1", **_TIMEOUTS
@@ -113,24 +104,9 @@ async def _twilio_rcs() -> Any:
     return await read_and_close(TwilioRCSProvider(cfg)._client)
 
 
-async def _telnyx_sms() -> Any:
-    cfg = TelnyxConfig(api_key="k", from_number=_NUMBER, **_TIMEOUTS)
-    return await read_and_close(TelnyxSMSProvider(cfg)._client)
-
-
 async def _telnyx_rcs() -> Any:
     cfg = TelnyxRCSConfig(api_key="k", agent_id="agent", **_TIMEOUTS)
     return await read_and_close(TelnyxRCSProvider(cfg)._client)
-
-
-async def _sinch_sms() -> Any:
-    cfg = SinchConfig(service_plan_id="sp", api_token="t", from_number=_NUMBER, **_TIMEOUTS)
-    return await read_and_close(SinchSMSProvider(cfg)._client)
-
-
-async def _voicemeup_sms() -> Any:
-    cfg = VoiceMeUpConfig(username="u", auth_token="t", from_number=_NUMBER, **_TIMEOUTS)
-    return await read_and_close(VoiceMeUpSMSProvider(cfg)._client)
 
 
 async def _telegram() -> Any:
@@ -252,12 +228,8 @@ async def _xai_image() -> Any:
 
 
 CASES: dict[str, Builder] = {
-    "twilio-sms": _twilio_sms,
     "twilio-rcs": _twilio_rcs,
-    "telnyx-sms": _telnyx_sms,
     "telnyx-rcs": _telnyx_rcs,
-    "sinch-sms": _sinch_sms,
-    "voicemeup-sms": _voicemeup_sms,
     "telegram": _telegram,
     "messenger": _messenger,
     "webhook-http": _webhook_http,

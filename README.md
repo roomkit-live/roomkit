@@ -81,9 +81,11 @@ That's it. The message flows through the hook pipeline, gets routed to the AI ch
 The same room can bridge any mix of channels — a user on SMS, another on WhatsApp, and an AI assistant all sharing one conversation:
 
 ```python
+from roomkit_providers.sms.twilio import TwilioSMS
+
 kit = RoomKit()
 
-sms = SMSChannel("sms", provider=TwilioSMSProvider(...))
+sms = SMSChannel("sms", provider=TwilioSMS(config))
 wa = WhatsAppChannel("whatsapp", provider=...)
 ai = AIChannel("assistant", provider=...)
 
@@ -127,8 +129,8 @@ pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
-# Messaging (SMS, RCS, Messenger and webhooks need no extra)
-pip install "roomkit-providers>=0.2.0" # Elastic Email and SendGrid
+# Messaging (RCS, Messenger and webhooks need no extra)
+pip install "roomkit-providers>=0.2.0" # SMS, Twilio WhatsApp, Elastic Email and SendGrid
 pip install roomkit[teams]             # Microsoft Teams
 pip install roomkit[telegram]          # Telegram
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
@@ -319,7 +321,8 @@ Hooks support filtering by channel type, channel ID, and direction.
 
 | Channel | Media | Provider examples |
 |---------|-------|-------------------|
-| SMS / RCS | text, MMS, rich cards | Twilio, Telnyx, Sinch |
+| SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.2.0`) |
+| RCS | text, rich cards | Twilio, Telnyx |
 | Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.2.0`) |
 | WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
 | Messenger | text, rich, templates | Facebook Messenger |
