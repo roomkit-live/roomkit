@@ -1,4 +1,4 @@
-"""The legacy Elastic Email entry point needs no native imports until construction."""
+"""The SDK's Elastic Email entry point needs no native imports until construction."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import pytest
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
+from roomkit.providers.elasticemail.config import ElasticEmailConfig as Config
+from roomkit.providers.elasticemail.email import ElasticEmailProvider as Provider
 from roomkit.providers.email import EmailProvider
 from tests.conftest import make_event
 
@@ -23,12 +25,9 @@ def test_sdk_only_install_explains_how_to_enable_delivery(monkeypatch: pytest.Mo
     assert "private" not in str(error.value)
 
 
-async def test_legacy_provider_delegates_the_whole_request_and_lifecycle(
+async def test_sdk_provider_delegates_the_request_and_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from roomkit.providers.elasticemail.config import ElasticEmailConfig as Config
-    from roomkit.providers.elasticemail.email import ElasticEmailProvider as Provider
-
     assert Config is ElasticEmailConfig
     assert Provider is ElasticEmailProvider
     native = AsyncMock(spec=EmailProvider)

@@ -107,6 +107,8 @@ Install the delivery package with `pip install "roomkit-providers>=0.2.0"`.
 Existing code can keep importing `ElasticEmailConfig` and `ElasticEmailProvider` from
 `roomkit.providers.elasticemail`. The SDK validates the configuration on its own
 and loads the provider when you construct `ElasticEmailProvider`.
+The provider reads the configuration once. Create a new provider when rotating
+the API key or changing the sender.
 
 ```python
 from roomkit import EmailChannel
