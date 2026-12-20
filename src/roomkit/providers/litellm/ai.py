@@ -136,6 +136,8 @@ class LiteLLMAIProvider(OpenAIAIProvider):
         they are folded into one :class:`ModelInfo` that promises only what
         every deployment delivers (see :meth:`_merge_deployments`).
         """
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         data = await self._fetch_model_info()
         models: dict[str, ModelInfo] = {}
         for item in data:

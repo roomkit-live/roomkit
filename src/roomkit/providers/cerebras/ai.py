@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 
+from roomkit.providers._native_chat import native_answer, native_events
 from roomkit.providers.ai.base import (
     AIContext,
     AIResponse,
@@ -74,6 +75,8 @@ class CerebrasAIProvider(OpenAIAIProvider):
     beside ``content``, tool rounds included, rather than inline."""
 
     async def generate(self, context: AIContext) -> AIResponse:
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         response = await super().generate(context)
         schemas = {tool.name: tool.parameters for tool in context.tools or []}
         return response.model_copy(
@@ -90,6 +93,11 @@ class CerebrasAIProvider(OpenAIAIProvider):
         )
 
     async def generate_structured_stream(self, context: AIContext) -> AsyncIterator[StreamEvent]:
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         schemas = {tool.name: tool.parameters for tool in context.tools or []}
         stream = super().generate_structured_stream(context)
         try:

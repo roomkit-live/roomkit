@@ -217,6 +217,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
 
+      - name: Test chat constructors without vendor SDKs
+        if: matrix.python-version == '3.12'
+        env:
+          PYTHONPATH: src
+        run: >-
+          uv run --isolated --frozen --no-default-groups
+          --with roomkit-providers==0.2.0 --with pytest --with pytest-asyncio
+          python -m pytest -q tests/test_providers/test_chat_compat.py
+
       - name: Test messaging and email compatibility with the published providers
         if: matrix.python-version == '3.12'
         env:

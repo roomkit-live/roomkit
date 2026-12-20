@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._native_chat import native_answer, native_chat, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
@@ -72,6 +73,10 @@ class MistralAIProvider(AIProvider):
     """
 
     def __init__(self, config: MistralConfig) -> None:
+        self._config = config
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is not None:
+            return
         try:
             from mistralai.client import Mistral as _Mistral
         except ImportError as exc:
@@ -80,7 +85,6 @@ class MistralAIProvider(AIProvider):
                 "Install it with: pip install roomkit[mistral]"
             ) from exc
 
-        self._config = config
         client_kwargs: dict[str, Any] = {
             "api_key": config.api_key.get_secret_value(),
         }
@@ -123,6 +127,8 @@ class MistralAIProvider(AIProvider):
 
     async def list_models(self) -> list[ModelInfo]:
         """List models the Mistral API currently exposes for this key."""
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         resp = await self._client.models.list_async()
         data = getattr(resp, "data", None) or []
         live = [ModelInfo(id=m.id) for m in data if getattr(m, "id", None)]
@@ -227,6 +233,11 @@ class MistralAIProvider(AIProvider):
         and yielded as :class:`StreamToolCall`. A response schema is checked
         before the done event (RFC §6.7).
         """
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         schema_for_generate(
             context,
             supported=self.supports_response_schema,
@@ -324,6 +335,8 @@ class MistralAIProvider(AIProvider):
 
     async def generate(self, context: AIContext) -> AIResponse:
         """Generate by consuming the structured stream."""
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         thinking_parts: list[str] = []
         text_parts: list[str] = []
         tool_calls: list[AIToolCall] = []
@@ -367,4 +380,6 @@ class MistralAIProvider(AIProvider):
         The SDK has no ``close()``: leaving its async context is what closes the
         client it created (RMK-651).
         """
+        if self._native_chat is not None:
+            return await self._native_chat.close()
         await self._client.__aexit__(None, None, None)

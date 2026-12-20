@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import ClassVar, Protocol, cast
 
+from roomkit.providers._native_chat import native_chat
 from roomkit.providers.ai.base import AIContext, AIResponse, ModelInfo, StreamEvent
 from roomkit.providers.ai.response_schema import schema_for_generate
 from roomkit.providers.llamacpp.config import LlamaCppConfig
 from roomkit.providers.llamacpp.server import LlamaServer
 from roomkit.providers.vllm import _openai_config, _VLLMProvider
 from roomkit.providers.vllm.config import VLLMConfig
+
+
+class _ManagedChat(Protocol):
+    @property
+    def base_url(self) -> str: ...
+    async def start(self) -> None: ...
 
 
 class LlamaCppAIProvider(_VLLMProvider):
@@ -34,18 +41,20 @@ class LlamaCppAIProvider(_VLLMProvider):
     _install_extra: ClassVar[str] = "llamacpp"
 
     def __init__(self, config: LlamaCppConfig) -> None:
-        self._server = LlamaServer(config)
-        super().__init__(
-            _openai_config(
-                VLLMConfig(
-                    model=config.model,
-                    base_url=self._server.base_url,
-                    max_tokens=config.max_tokens,
-                    timeout=config.timeout,
-                    enable_thinking=config.enable_thinking,
-                )
-            )
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is None:
+            self._server = LlamaServer(config)
+        settings = VLLMConfig(
+            model=config.model,
+            base_url=self.base_url,
+            max_tokens=config.max_tokens,
+            timeout=config.timeout,
+            enable_thinking=config.enable_thinking,
         )
+        if self._native_chat is not None:
+            self._config = _openai_config(settings)
+            return
+        super().__init__(settings)
 
     @property
     def name(self) -> str:
@@ -58,6 +67,8 @@ class LlamaCppAIProvider(_VLLMProvider):
     @property
     def base_url(self) -> str:
         """The local OpenAI-compatible endpoint of the managed ``llama-server``."""
+        if self._native_chat is not None:
+            return cast(_ManagedChat, self._native_chat).base_url
         return self._server.base_url
 
     async def start(self) -> None:
@@ -66,6 +77,9 @@ class LlamaCppAIProvider(_VLLMProvider):
         Call it at startup so the first user turn does not wait for the model
         to load. Safe to call more than once.
         """
+        if self._native_chat is not None:
+            await cast(_ManagedChat, self._native_chat).start()
+            return
         await self._server.start()
 
     async def generate(self, context: AIContext) -> AIResponse:
@@ -100,4 +114,5 @@ class LlamaCppAIProvider(_VLLMProvider):
         try:
             await super().close()
         finally:
-            await self._server.stop()
+            if self._native_chat is None:
+                await self._server.stop()

@@ -12,6 +12,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._native_chat import native_answer, native_chat, native_events
 from roomkit.providers.ai.base import (
     AIContext,
     AIProvider,
@@ -237,6 +238,9 @@ class GeminiAIProvider(AIProvider):
 
     def __init__(self, config: GeminiConfig) -> None:
         self._config = config
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is not None:
+            return
         # The client carries the connect/read split; see ``build_genai_client``
         # for why it cannot go on the request.
         self._client, self._http, self._types = build_genai_client(
@@ -284,6 +288,8 @@ class GeminiAIProvider(AIProvider):
         listing mixes in models this call cannot serve, which the family and
         embedding checks drop without hiding a model too new to be curated.
         """
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         live: list[ModelInfo] = []
         pager = await self._client.aio.models.list()  # ty: ignore[unresolved-attribute]
         curated_ids = {m.id for m in self.available_models()}
@@ -347,6 +353,11 @@ class GeminiAIProvider(AIProvider):
 
         A response schema is checked before the done event (RFC §6.7).
         """
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         schema_for_generate(
             context,
             supported=self.supports_response_schema,
@@ -474,6 +485,8 @@ class GeminiAIProvider(AIProvider):
 
     async def generate(self, context: AIContext) -> AIResponse:
         """Generate by consuming the structured stream."""
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         text_parts: list[str] = []
         thinking_parts: list[str] = []
         tool_calls: list[AIToolCall] = []
@@ -507,6 +520,8 @@ class GeminiAIProvider(AIProvider):
 
     async def close(self) -> None:
         """Close the SDK and the httpx2 client it was given."""
+        if self._native_chat is not None:
+            return await self._native_chat.close()
         client, self._client = self._client, None
         http, self._http = self._http, None
         await close_genai_client(client, http)

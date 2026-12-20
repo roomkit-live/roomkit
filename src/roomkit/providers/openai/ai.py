@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
+from roomkit.providers._native_chat import native_answer, native_chat, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
@@ -126,6 +127,8 @@ def _whole(value: Any) -> int | None:
 class OpenAIAIProvider(AIProvider):
     """AI provider using the OpenAI Chat Completions API."""
 
+    _native_chat: AIProvider | None = None
+
     _install_extra: ClassVar[str] = "openai"
     """RoomKit extra that installs this provider's SDK, named in the import
     error. Every subclass here runs on the same ``openai`` package but ships
@@ -164,8 +167,11 @@ class OpenAIAIProvider(AIProvider):
         transport owns its connection pool and limits, and environment proxies
         are not read (httpx2 reads none beside a transport). It is closed with
         the provider. ``None`` leaves the SDK its default client."""
-        _openai = import_openai(type(self).__name__, type(self)._install_extra)
         self._config = config
+        self._native_chat = native_chat(self, config, transport=transport)
+        if self._native_chat is not None:
+            return
+        _openai = import_openai(type(self).__name__, type(self)._install_extra)
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
         credential, self._bearer = sdk_credential(
@@ -282,6 +288,8 @@ class OpenAIAIProvider(AIProvider):
         list also includes non-chat models (embeddings, audio); they pass
         through unfiltered since the endpoint reports no capability field.
         """
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         try:
             page = await self._client.models.list()
         except Exception as exc:
@@ -523,6 +531,8 @@ class OpenAIAIProvider(AIProvider):
     # -- Non-streaming ---------------------------------------------------------
 
     async def generate(self, context: AIContext) -> AIResponse:
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         if self._speaks_responses:
             return await self._responses_generate(context)
         self._check_model_serves(context)
@@ -586,6 +596,11 @@ class OpenAIAIProvider(AIProvider):
         chunks and yielded as :class:`StreamToolCall`. A response schema is
         checked before the done event (RFC §6.7).
         """
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         events = (
             self._responses_events(context)
             if self._speaks_responses
@@ -873,4 +888,6 @@ class OpenAIAIProvider(AIProvider):
 
     async def close(self) -> None:
         """Close the underlying HTTP client."""
+        if self._native_chat is not None:
+            return await self._native_chat.close()
         await self._client.close()

@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import SecretStr, field_validator
 
+from roomkit.providers._native_chat import native_chat
 from roomkit.providers.ai.base import AIContext
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
@@ -164,6 +165,9 @@ class GeminiVertexProvider(GeminiAIProvider):
 
     def __init__(self, config: GeminiVertexConfig) -> None:
         self._config = config
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is not None:
+            return
         # The client carries the connect/read split; see ``build_genai_client``
         # for why it cannot go on the request.
         self._client, self._http, self._types = build_vertex_genai_client(

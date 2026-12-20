@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from roomkit.providers._native_chat import native_chat
 from roomkit.providers.ai.base import AIContext, ModelInfo
 from roomkit.providers.ai.reasoning import thinking_switch
 from roomkit.providers.openai.ai import OpenAIAIProvider
@@ -29,6 +30,16 @@ class _VLLMProvider(OpenAIAIProvider):
     """
 
     _install_extra: ClassVar[str] = "vllm"
+
+    def __init__(
+        self, config: VLLMConfig, *, transport: httpx2.AsyncBaseTransport | None = None
+    ) -> None:
+        settings = _openai_config(config)
+        self._native_chat = native_chat(self, config, transport=transport)
+        if self._native_chat is not None:
+            self._config = settings
+            return
+        super().__init__(settings, transport=transport)
 
     @property
     def name(self) -> str:
@@ -114,8 +125,8 @@ def create_vllm_provider(
 
     The returned provider is an :class:`OpenAIAIProvider` subclass: identical
     on the wire, but reporting model metadata for *your* server rather than
-    OpenAI's hosted catalog. The ``openai`` SDK is imported lazily, when the
-    provider is instantiated.
+    OpenAI's hosted catalog. The provider uses an installed ``openai`` SDK
+    or the native vLLM binding. A custom transport requires the SDK.
 
     Note:
         ``available_models()`` is empty by design — nothing offline can know
@@ -130,7 +141,7 @@ def create_vllm_provider(
     Returns:
         A provider configured for the local vLLM server.
     """
-    return _VLLMProvider(_openai_config(config), transport=transport)
+    return _VLLMProvider(config, transport=transport)
 
 
 def _openai_config(config: VLLMConfig) -> OpenAIConfig:

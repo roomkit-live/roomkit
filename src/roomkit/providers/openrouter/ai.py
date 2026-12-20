@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers._native_chat import native_chat
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import AIContext, ModelInfo
 from roomkit.providers.ai.reasoning import thinking_switch, turn_setting
@@ -37,8 +38,11 @@ class OpenRouterAIProvider(OpenAIAIProvider):
         self, config: OpenRouterConfig, *, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
         """*transport* carries every request, as for :class:`OpenAIAIProvider`."""
-        _openai = import_openai("OpenRouterAIProvider", "openrouter")
         self._config = config
+        self._native_chat = native_chat(self, config, transport=transport)
+        if self._native_chat is not None:
+            return
+        _openai = import_openai("OpenRouterAIProvider", "openrouter")
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
         headers = self._merged_headers(config)
@@ -173,6 +177,8 @@ class OpenRouterAIProvider(OpenAIAIProvider):
         and maps id, display name, context window, and vision support directly.
         Curated metadata backfills anything the endpoint leaves blank.
         """
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         data = await self._fetch_models_json()
         live = [self._parse_model(item) for item in data]
         return self._listing(live)

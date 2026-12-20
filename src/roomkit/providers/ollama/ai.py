@@ -18,6 +18,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._native_chat import native_answer, native_chat, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
@@ -98,6 +99,10 @@ class OllamaAIProvider(AIProvider):
     """AI provider using Ollama's native API via the ollama-python SDK."""
 
     def __init__(self, config: OllamaConfig) -> None:
+        self._config = config
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is not None:
+            return
         try:
             # The SDK builds a client of its own when imported, so a proxy
             # variable it cannot read is refused there first.
@@ -107,7 +112,6 @@ class OllamaAIProvider(AIProvider):
                 "ollama is required for OllamaAIProvider. "
                 "Install it with: pip install roomkit[ollama]"
             ) from exc
-        self._config = config
         self._response_error = _ollama.ResponseError
         # The module the client comes from, for the SDK patch (sdk_patch.py).
         self._sdk = _ollama
@@ -179,6 +183,8 @@ class OllamaAIProvider(AIProvider):
         no capabilities for that model (older servers don't ship the field);
         consumers treat empty as "unknown, allow everywhere".
         """
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         resp = await self._client.list()
         installed = self._get_attr(resp, "models", None) or []
         names = [name for m in installed if (name := self._get_attr(m, "model", None))]
@@ -372,6 +378,8 @@ class OllamaAIProvider(AIProvider):
     # -- Non-streaming ------------------------------------------------------
 
     async def generate(self, context: AIContext) -> AIResponse:
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         schema_for_generate(
             context,
             supported=self.supports_response_schema,
@@ -431,6 +439,11 @@ class OllamaAIProvider(AIProvider):
         parsing, no field reordering. A response schema is checked before the
         done event (RFC §6.7).
         """
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         stream = checked_stream(
             self._stream_events(context),
             context,
@@ -550,6 +563,8 @@ class OllamaAIProvider(AIProvider):
         """Release the underlying httpx client."""
         # ollama.AsyncClient owns an httpx.AsyncClient; close it if the
         # SDK version exposes it. Older versions are leak-tolerant.
+        if self._native_chat is not None:
+            return await self._native_chat.close()
         underlying = getattr(self._client, "_client", None)
         if underlying is not None and hasattr(underlying, "aclose"):
             await underlying.aclose()

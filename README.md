@@ -144,6 +144,19 @@ pip install roomkit[mcp]               # Model Context Protocol tools
 pip install roomkit[all]
 ```
 
+For chat on Python 3.12 or later, install `roomkit` and
+`roomkit-providers>=0.2.0`. Import the client directly to select the native
+implementation even when a vendor SDK is also installed.
+
+```python
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+```
+
+Existing [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
+also use the native implementation when their vendor SDK is absent. They
+keep an installed vendor SDK. Keep that SDK for custom HTTP transports and
+provider subclasses. Close the provider after the last channel using it.
+
 For development:
 
 ```bash

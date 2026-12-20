@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._native_chat import native_answer, native_chat, native_events
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
@@ -66,6 +67,10 @@ class AnthropicAIProvider(AIProvider):
     """AI provider using the Anthropic Messages API."""
 
     def __init__(self, config: AnthropicConfig) -> None:
+        self._config = config
+        self._native_chat = native_chat(self, config)
+        if self._native_chat is not None:
+            return
         try:
             import anthropic as _anthropic
         except ImportError as exc:
@@ -73,7 +78,6 @@ class AnthropicAIProvider(AIProvider):
                 "anthropic is required for AnthropicAIProvider. "
                 "Install it with: pip install roomkit[anthropic]"
             ) from exc
-        self._config = config
         self._api_status_error = _anthropic.APIStatusError
         self._api_connection_error = _anthropic.APIConnectionError
         self._anthropic = _anthropic
@@ -221,6 +225,8 @@ class AnthropicAIProvider(AIProvider):
 
     async def list_models(self) -> list[ModelInfo]:
         """List models the Anthropic API currently exposes for this key."""
+        if self._native_chat is not None:
+            return await self._native_chat.list_models()
         page = await self._client.models.list(limit=1000)
         live = [
             ModelInfo(id=m.id, display_name=getattr(m, "display_name", None)) for m in page.data
@@ -249,6 +255,11 @@ class AnthropicAIProvider(AIProvider):
         before text deltas. A response schema is checked before the done event
         (RFC §6.7).
         """
+        if self._native_chat is not None:
+            async with native_events(self, self._native_chat, context) as events:
+                async for event in events:
+                    yield event
+            return
         schema_for_generate(
             context,
             supported=self.supports_response_schema,
@@ -305,6 +316,8 @@ class AnthropicAIProvider(AIProvider):
 
     async def generate(self, context: AIContext) -> AIResponse:
         """Generate by consuming the structured stream."""
+        if self._native_chat is not None:
+            return await native_answer(self, self._native_chat, context)
         thinking = ThinkingBlocks()
         text_parts: list[str] = []
         tool_calls: list[AIToolCall] = []
@@ -340,6 +353,8 @@ class AnthropicAIProvider(AIProvider):
 
     async def close(self) -> None:
         """Close the configured client and every per-request one still cached."""
+        if self._native_chat is not None:
+            return await self._native_chat.close()
         clients = [self._client, *self._per_request_clients.values()]
         self._per_request_clients.clear()
         self._per_request_client_users.clear()

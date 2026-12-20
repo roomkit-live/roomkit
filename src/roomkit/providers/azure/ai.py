@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from roomkit.providers._native_chat import native_chat
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.azure.config import AzureAIConfig
@@ -28,8 +29,11 @@ class AzureAIProvider(OpenAIAIProvider):
         self, config: AzureAIConfig, *, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
         """*transport* carries every request, as for :class:`OpenAIAIProvider`."""
-        _openai = import_openai("AzureAIProvider", "azure")
         self._config = config
+        self._native_chat = native_chat(self, config, transport=transport)
+        if self._native_chat is not None:
+            return
+        _openai = import_openai("AzureAIProvider", "azure")
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
         self._client = masking_url_refusal(
