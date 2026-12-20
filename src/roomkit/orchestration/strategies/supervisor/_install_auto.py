@@ -48,6 +48,7 @@ class _AutoDelegateInstallMixin:
     _refine_instruction: str | None
     _share_channels: list[str]
     _max_revisions: int
+    _media_workers: frozenset[str]
     _task_timeout: float
 
     def _install_auto_delegate(self, kit: RoomKit, room_id: str) -> None:
@@ -76,6 +77,7 @@ class _AutoDelegateInstallMixin:
             self._workers,
             self._strategy,
             refine=self._refine_task,
+            media_workers=self._media_workers,
             refine_instruction=self._refine_instruction,
             share_channels=self._share_channels,
             max_revisions=self._max_revisions,
@@ -122,6 +124,7 @@ class _DelegatingTurns:
         strategy: WorkerStrategy | None,
         *,
         refine: bool,
+        media_workers: frozenset[str],
         refine_instruction: str | None,
         share_channels: list[str],
         max_revisions: int,
@@ -132,6 +135,7 @@ class _DelegatingTurns:
         self._workers = workers
         self._strategy = strategy
         self._refine = refine
+        self._media_workers = media_workers
         self._refine_instruction = refine_instruction
         self._share_channels = share_channels
         self._max_revisions = max_revisions
@@ -185,6 +189,7 @@ class _DelegatingTurns:
             share_channels=self._share_channels,
             max_revisions=self._max_revisions,
             task_timeout=self._task_timeout,
+            media_workers=self._media_workers,
         )
 
 

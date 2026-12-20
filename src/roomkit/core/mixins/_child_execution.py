@@ -36,7 +36,9 @@ from roomkit.models.enums import (
     Visibility,
 )
 from roomkit.models.event import (
+    CompositeContent,
     EventSource,
+    MediaContent,
     RoomEvent,
     TextContent,
     answer_text,
@@ -290,7 +292,12 @@ async def _child_context(kit: RoomKit, room: Room, bindings: list[ChannelBinding
 
 
 async def _broadcast_and_collect(
-    kit: RoomKit, child_room_id: str, message_body: str, *, turns: TurnEntries | None = None
+    kit: RoomKit,
+    child_room_id: str,
+    message_body: str,
+    *,
+    turns: TurnEntries | None = None,
+    images: tuple[MediaContent, ...] = (),
 ) -> str | None:
     """One delegated turn: store *message_body* as a system message, broadcast it,
     persist the agent's full trace (tool calls + messages), and return its text.
@@ -315,6 +322,19 @@ async def _broadcast_and_collect(
     )
     msg_event = await kit._commit_indexed(child_room_id, msg_event)
     context = await _child_context(kit, room, bindings)
+    if images:
+        # Only the live request carries pixels. A binding added by an attach
+        # hook must not become an extra reader of the caller's images.
+        if len(bindings) != 1 or bindings[0].channel_id != _task_agent(room):
+            raise ValueError("Image delegation needs a private child room")
+        from roomkit.channels._author_images import delegated_images
+
+        parts = await delegated_images(
+            images, room.metadata["parent_room_id"], kit._media_resolver
+        )
+        msg_event = msg_event.model_copy(
+            update={"content": CompositeContent(parts=[msg_event.content, *parts])}
+        )
 
     router = kit._get_router()
     source_binding = ChannelBinding(
@@ -767,6 +787,7 @@ async def run_agent_in_child_room(
     child_room_id: str,
     task_desc: str,
     *,
+    images: tuple[MediaContent, ...] = (),
     require_structured_result: bool = False,
     max_result_retries: int = 3,
     result_tool: ResultTool | None = None,
@@ -794,4 +815,4 @@ async def run_agent_in_child_room(
         return await _run_with_structured_result(
             kit, child_room_id, task_desc, max_result_retries, result_tool, turns=turns
         )
-    return await _broadcast_and_collect(kit, child_room_id, task_desc, turns=turns)
+    return await _broadcast_and_collect(kit, child_room_id, task_desc, turns=turns, images=images)

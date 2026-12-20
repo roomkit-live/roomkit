@@ -154,6 +154,9 @@ else:
 logger = logging.getLogger("roomkit.channels.ai")
 
 
+WORKER_NOTES = "_worker_notes"
+"""Results accompanying the original multimodal request on this binding copy only."""
+
 TURN_INSTRUCTION = "_turn_instruction"
 """The binding metadata key of an instruction a strategy gives one turn
 (a supervisor's task-formulation pass, RFC §19.7.3)."""
@@ -321,6 +324,9 @@ class AIContextMixin(_AIChannelContract):
 
         own_notes = await self._own_notes(loop_ctx, context, standalone=standalone)
         own_notes += discussion_notes(event)
+        worker_notes = binding.metadata.get(WORKER_NOTES)
+        if isinstance(worker_notes, str) and worker_notes:
+            own_notes.append(without_mark_copies(worker_notes))
         earlier = await self._earlier_turns(event, context, standalone)
         self._measure_turn(
             loop_ctx,

@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
 from uuid import uuid4
 
-from roomkit.channels._ai_context import TURN_INSTRUCTION
+from roomkit._media import content_words, is_vision_image
+from roomkit.channels._ai_context import TURN_INSTRUCTION, WORKER_NOTES
+from roomkit.channels._author_images import media_of, with_attached_media
 from roomkit.channels._runtime_record import HANDBACK_OPENING
 from roomkit.core._failure_log import mark_reported
 from roomkit.core._fallback import FALLBACK_FAILED
@@ -465,9 +467,33 @@ async def _one_pass_delegate(
     share_channels: list[str] | None = None,
     max_revisions: int = _DEFAULT_MAX_REVISIONS,
     task_timeout: float = _DEFAULT_TASK_TIMEOUT_SECONDS,
+    media_workers: frozenset[str] = frozenset(),
 ) -> ChannelOutput:
     """One-pass: workers run on raw message (validated between steps by the
     supervisor in sequential mode) → supervisor presents."""
+    if media_workers and event.type == EventType.MESSAGE:
+        content = with_attached_media(event, kit._attached_media).content
+        images = tuple(m for _, m in media_of(content) if is_vision_image(m))
+        if images:
+            words = content_words(content) or ""
+            team = [w for w in workers if words.strip() or w.channel_id in media_workers]
+            raw = await _run_parallel(
+                kit,
+                room_id,
+                team,
+                words if words.strip() else "Describe the attached image(s).",
+                images=tuple(m.model_copy(update={"caption": None}) for m in images),
+                media_workers=media_workers,
+                task_timeout=task_timeout,
+            )
+            # Keep the author's original image, labels, thread and identity.
+            # The results are data in the presentation turn, never history.
+            notes = _present_worker_results(json.loads(raw)["results"])
+            annotated = binding.model_copy(
+                update={"metadata": {**binding.metadata, WORKER_NOTES: notes}}
+            )
+            return await original_on_event(event, annotated, context)
+
     user_message = task_input(event)
     if not user_message:
         return await original_on_event(event, binding, context)

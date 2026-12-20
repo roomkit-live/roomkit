@@ -8,6 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import uuid4
 
+from roomkit._media import is_vision_image
 from roomkit._text import bounded_text, identifier, one_line, quoted
 from roomkit.channels._discussion_turn import agent_handle
 from roomkit.channels._realtime_context import get_current_voice_session
@@ -47,7 +48,7 @@ from roomkit.models.enums import (
     TaskStatus,
     Visibility,
 )
-from roomkit.models.event import EventSource, RoomEvent, TextContent
+from roomkit.models.event import EventSource, MediaContent, RoomEvent, TextContent
 from roomkit.models.response_metadata import TurnEntries
 from roomkit.tasks._child_status import record_task_end
 from roomkit.tasks._room_tasks import AGENT_REACH, RoomTaskRecord, TaskCancel, TaskReach
@@ -79,6 +80,8 @@ from roomkit.telemetry.base import Attr, SpanKind, sensitive
 from roomkit.tools.context import current_tool_chain_depth
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from roomkit.channels._ai_callbacks import RoomTasksLoader
     from roomkit.channels.base import Channel
     from roomkit.core.hooks import HookEngine
@@ -376,6 +379,7 @@ class DelegationMixin(HelpersMixin):
         hand_back: str = "relay",
         max_result_chars: int = MAX_RESULT_CHARS,
         organization_id: str | None = None,
+        images: Sequence[MediaContent] = (),
     ) -> DelegatedTask:
         """Delegate a task to an agent in a child room.
 
@@ -397,6 +401,10 @@ class DelegationMixin(HelpersMixin):
             wait: If ``True``, run the agent inline and return a
                 pre-completed :class:`DelegatedTask`.  If ``False``
                 (default), submit as a background task.
+            images: Images for this inline worker's first turn only. The text
+                task stays in its child room and on the status bus. No image
+                is copied to either. Requires wait=True and a private child
+                with no shared channels or structured-result retries.
             context: Host metadata, kept as the child room's ``task_context``
                 for hooks, tools and the host: no model reads it, so a host's
                 data does not reach a vendor through it. What the agent should
@@ -457,6 +465,12 @@ class DelegationMixin(HelpersMixin):
         # Validate: nothing starts on a closing kit (RFC §19.7.3).
         check_open(self, "delegation")
         check_max_result_chars(max_result_chars)
+        if images:
+            if not wait or share_channels or require_structured_result:
+                raise ValueError("images require a private inline delegation without retries")
+            if any(not isinstance(m, MediaContent) or not is_vision_image(m) for m in images):
+                raise ValueError("images must contain supported image media")
+        snapshots = tuple(m.model_copy(deep=True) for m in images)
         parent_room = await self.get_room(room_id, organization_id=organization_id)
         if agent_id not in self._channels:
             raise ChannelNotRegisteredError(f"Agent channel '{agent_id}' not registered")
@@ -518,6 +532,7 @@ class DelegationMixin(HelpersMixin):
                     context,
                     on_complete,
                     span,
+                    images=snapshots,
                     require_structured_result=require_structured_result,
                     max_result_retries=max_result_retries,
                     result_tool=result_tool,
@@ -748,6 +763,7 @@ class DelegationMixin(HelpersMixin):
         on_complete: Any | None,
         span: _DelegationSpan,
         *,
+        images: tuple[MediaContent, ...] = (),
         require_structured_result: bool = False,
         max_result_retries: int = 3,
         result_tool: ResultTool | None = None,
@@ -770,6 +786,7 @@ class DelegationMixin(HelpersMixin):
                 on_complete,
                 span,
                 start,
+                images=images,
                 require_structured_result=require_structured_result,
                 max_result_retries=max_result_retries,
                 result_tool=result_tool,
@@ -793,6 +810,7 @@ class DelegationMixin(HelpersMixin):
         span: _DelegationSpan,
         start: float,
         *,
+        images: tuple[MediaContent, ...],
         require_structured_result: bool,
         max_result_retries: int,
         result_tool: ResultTool | None,
@@ -804,6 +822,7 @@ class DelegationMixin(HelpersMixin):
         turns: TurnEntries = {}
         turn = self._child_turn(
             handle,
+            images=images,
             require_structured_result=require_structured_result,
             max_result_retries=max_result_retries,
             result_tool=result_tool,
@@ -896,6 +915,7 @@ class DelegationMixin(HelpersMixin):
         self,
         handle: DelegatedTask,
         *,
+        images: tuple[MediaContent, ...],
         require_structured_result: bool,
         max_result_retries: int,
         result_tool: ResultTool | None,
@@ -909,6 +929,7 @@ class DelegationMixin(HelpersMixin):
                 self,  # ty: ignore[invalid-argument-type]
                 handle.child_room_id,
                 handle.description,
+                images=images,
                 require_structured_result=require_structured_result,
                 max_result_retries=max_result_retries,
                 result_tool=result_tool,

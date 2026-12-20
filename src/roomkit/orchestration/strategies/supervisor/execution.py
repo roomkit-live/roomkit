@@ -20,6 +20,7 @@ from roomkit.tools.fence import fence
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
+    from roomkit.models.event import MediaContent
     from roomkit.orchestration._agents import HeldAgent
 
 
@@ -90,6 +91,8 @@ async def _run_parallel(
     *,
     share_channels: list[str] | None = None,
     task_timeout: float = _DEFAULT_TASK_TIMEOUT_SECONDS,
+    images: tuple[MediaContent, ...] = (),
+    media_workers: frozenset[str] = frozenset(),
 ) -> str:
     """Run all workers concurrently on the same task. Each is bounded by
     *task_timeout*; one that exceeds it is recorded as failed without aborting
@@ -102,6 +105,7 @@ async def _run_parallel(
             room_id,
             worker.channel_id,
             task_desc,
+            **({"images": images} if worker.channel_id in media_workers else {}),
             timeout=task_timeout,
             status=status,
             share_channels=share_channels,

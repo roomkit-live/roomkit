@@ -261,6 +261,23 @@ async def _resolved(
     return AIImagePart(url=to_data_uri(data, kind), mime_type=kind)
 
 
+async def delegated_images(
+    images: tuple[MediaContent, ...], parent: str, resolver: MediaResolver | None
+) -> list[MediaContent | TextContent]:
+    """Resolve only in the owning room. The worker applies its own vision
+    and turn limits. A caption already went in the supervisor's task."""
+
+    async def prepare(media: MediaContent) -> MediaContent | TextContent:
+        if not is_reference(media.url):
+            return media
+        part = await _resolved(media, parent, resolver)
+        if isinstance(part, str):
+            return TextContent(body=part)
+        return media.model_copy(update={"url": part.url})
+
+    return list(await asyncio.gather(*(prepare(m) for m in images[-DEFAULT_MAX_AUTHOR_IMAGES:])))
+
+
 def _mention(kind: str, media: MediaContent) -> str:
     """The text that takes an image's place, naming it as its author did."""
     name = media.caption or media.filename or media.mime_type

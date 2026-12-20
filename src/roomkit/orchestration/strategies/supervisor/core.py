@@ -96,6 +96,7 @@ class Supervisor(
         share_channels: list[str] | None = None,
         task_timeout: float = _DEFAULT_TASK_TIMEOUT_SECONDS,
         max_revisions: int = _DEFAULT_MAX_REVISIONS,
+        media_workers: Sequence[str] = (),
     ) -> None:
         """Initialise the supervisor strategy.
 
@@ -153,6 +154,11 @@ class Supervisor(
             refine_task: Controls whether the framework extracts a clean
                 topic from the user's message before sending to workers.
 
+            media_workers: Worker ids allowed to receive the current request's
+                images in parallel one-pass mode. Other workers see only the
+                author's words and are skipped on an image without words.
+                Empty by default: composite and media inputs stay with the
+                supervisor. Images require private child rooms.
             refine_instruction: Custom instruction for topic extraction.
                 Overrides the default.
 
@@ -200,6 +206,20 @@ class Supervisor(
         self._share_channels = list(share_channels) if share_channels else []
         self._task_timeout = task_timeout
         self._max_revisions = max_revisions
+        if isinstance(media_workers, str):
+            raise TypeError("media_workers must be a sequence of worker ids")
+        self._media_workers = frozenset(media_workers)
+        if self._media_workers:
+            if self._media_workers.difference(w.channel_id for w in self._workers):
+                raise ValueError("media_workers must name members of this team")
+            if (
+                self._strategy != WorkerStrategy.PARALLEL
+                or not auto_delegate
+                or refine_task
+                or async_delivery
+                or share_channels
+            ):
+                raise ValueError("media_workers require private, parallel one-pass delegation")
 
         if auto_delegate and self._strategy is None:
             msg = "auto_delegate=True requires strategy to be set"
