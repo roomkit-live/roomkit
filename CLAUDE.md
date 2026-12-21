@@ -113,7 +113,7 @@ All in `providers/` with the pattern: ABC in `base.py`, implementations alongsid
 - **Email**: ElasticEmail, SendGrid
 - **Chat**: Telegram, Teams (Bot Framework), Facebook Messenger
 - **RCS**: Twilio, Telnyx
-- **WhatsApp**: Cloud API, Personal (neonize)
+- **WhatsApp**: Twilio, Personal (native linked device)
 
 ### Storage & Realtime
 
@@ -143,7 +143,7 @@ src/roomkit/
 ├── store/          # Conversation persistence (Memory, SQLite, Postgres)
 ├── realtime/       # Ephemeral events (typing, presence, reactions)
 ├── delivery/       # Persistent delivery queue (Memory, Redis) and its worker
-├── sources/        # Event-driven providers (WebSocket, SSE, Neonize)
+├── sources/        # Event-driven providers (WebSocket, SSE, native relay and linked-device exports)
 ├── identity/       # User identification resolution
 ├── orchestration/  # Multi-agent conversation orchestration
 ├── speaking/       # Speaking turns — whether an agent speaks, offers or stays silent

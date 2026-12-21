@@ -168,9 +168,13 @@ class SourceOpsMixin(HelpersMixin):
                 this channel_id.
 
         Example:
-            from roomkit.sources import WhatsAppPersonalSourceProvider
+            from pathlib import Path
 
-            source = WhatsAppPersonalSourceProvider(db="wa-session.db")
+            from roomkit.sources import WhatsAppPersonalSourceProvider
+            from roomkit_providers.whatsapp.personal import WhatsAppDevice
+
+            device = WhatsAppDevice(Path.home() / ".roomkit" / "whatsapp")
+            source = WhatsAppPersonalSourceProvider(device)
             await kit.attach_source(
                 "whatsapp-personal",
                 source,

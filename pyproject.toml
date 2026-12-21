@@ -176,10 +176,10 @@ smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]
 telegram = ["roomkit-providers>=0.2.0"]
 teams = ["roomkit-providers>=0.2.0"]
 discord = ["roomkit-providers>=0.2.0"]
-# Buzz (Nostr relay) — buzzkit is a compiled (Rust) wheel, kept OUT of the
+# Only Buzz voice huddles still require buzzkit. Keep its wheel out of the
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
 # build it. Install explicitly with `pip install roomkit[buzz]`.
-buzz = ["buzzkit>=0.3.2", "soxr>=0.4"]
+buzz = ["roomkit-providers>=0.5.0", "buzzkit>=0.3.2", "soxr>=0.4"]
 # LiveKit SFU (ConferenceBackend). `livekit` is the realtime SDK — a compiled
 # wheel carrying LiveKit's Rust client — and `livekit-api` the server API. It
 # ships prebuilt `py3-none` wheels for Linux, macOS and Windows, so `dev` pulls
@@ -187,7 +187,7 @@ buzz = ["buzzkit>=0.3.2", "soxr>=0.4"]
 # nothing gates an SDK bump. Kept OUT of `providers`/`all`; install explicitly
 # with `pip install roomkit[livekit]`.
 livekit = ["livekit>=1.1", "livekit-api>=1.2"]
-whatsapp-personal = ["neonize>=0.3.14"]
+whatsapp-personal = ["roomkit-providers>=0.5.0"]
 postgres = ["asyncpg>=0.29"]
 redis = ["redis>=5.0.2"]
 # The v2 SDK only: it reads the snake_case model fields and httpx2, which 1.x
@@ -245,6 +245,7 @@ dev = [
     "bandit>=1.7",
     "pre-commit>=3.8",
     "roomkit[providers]",
+    "roomkit[video-overlay]",
     "roomkit[phonenumbers]",
     "roomkit[pynacl]",
     "roomkit[sources]",
@@ -259,7 +260,7 @@ dev = [
 all = [
     "roomkit[providers]",
     "roomkit[sources]",
-    # neonize and matplotlib (via RNNoise) bring in Pillow. Scope the floor
+    # matplotlib (via RNNoise) brings in Pillow. Scope the floor
     # to this extra so uv can resolve the separate Qwen voice extras with
     # Gradio, which still requires Pillow <13.
     "Pillow>=13",
@@ -502,8 +503,6 @@ skips = ["B101"]  # Allow assert in non-test code (used in type narrowing)
 [tool.coverage.run]
 source = ["roomkit"]
 omit = [
-    # Requires neonize + specific protobuf version that conflicts with other deps on CI
-    "src/roomkit/sources/neonize.py",
     # Requires PyAV (native ffmpeg bindings) — not in CI
     "src/roomkit/recorder/*.py",
     "src/roomkit/video/recorder/*.py",

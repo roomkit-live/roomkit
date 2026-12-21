@@ -190,19 +190,36 @@ whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsAppProvider(config
 
 `WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
 
-### Personal (neonize)
+### Personal account
+
+Install `roomkit-providers>=0.5.0`. Use an explicitly linked test device.
+In the Python examples directory, run
+`uv run --locked --extra whatsapp-personal python messaging/whatsapp/whatsapp_personal.py ~/.roomkit/whatsapp --pair`
+once with a new private directory. Keep any existing Neonize database separate.
 
 ```python
-from roomkit import WhatsAppPersonalChannel
-from roomkit.providers.whatsapp import WhatsAppPersonalProvider
+from pathlib import Path
 
-whatsapp = WhatsAppPersonalChannel("wa-personal", provider=WhatsAppPersonalProvider())
+from roomkit import RoomKit
+from roomkit_providers.whatsapp.personal import (
+    WhatsAppDevice,
+    WhatsAppPersonalProvider,
+    WhatsAppPersonalSourceProvider,
+)
+
+kit = RoomKit()
+device = WhatsAppDevice(Path.home() / ".roomkit" / "whatsapp")
+source = WhatsAppPersonalSourceProvider(device, "wa-personal", live_only=True)
+provider = WhatsAppPersonalProvider(source)
+kit.register_channel(provider.channel())
+await kit.attach_source(source.channel_id, source)
 ```
 
-Requires `pip install roomkit[whatsapp-personal]`. Uses the neonize library for multidevice protocol with typing indicators, read receipts, and media handling.
-
-- A `CompositeContent` is sent part by part, a message each, in order, each part as it is sent alone: a text, a rich text as its plain text, a picture, a video, a document with its caption, an audio file or a place. Inside a composite, a system message or a template goes as its text and a tool call is left out. A text is a message of its own, never a media's caption, as Telegram, Discord and Messenger send it. The result names the first message, and lists every one (`metadata["sent_message_ids"]`); `on_sent(event_id, wa_msg_id)` is called for each message sent, in order, also when the send fails part way; a failure once a message went out is final and names the messages sent.
-- A media is sent from an http(s) link or a `data:` URI's bytes. A reference (RFC §6.4), an event with nothing to send (`empty_message`) and another content kind alone are refused, final, before any message.
+The channel sends text, rich text and reply buttons. The source owns the
+connection and supports explicit typing and reactions. Groups and media
+are opt-in. Authorize the sender and the request before downloading any
+attachment. Close the kit when done. The public SDK imports under
+`roomkit.sources` and `roomkit.providers.whatsapp` refer to these same classes.
 
 ## Facebook Messenger
 
@@ -337,7 +354,7 @@ Runnable example: `roomkit-examples/python/messaging/discord_bot.py`.
 
 ## Buzz (Nostr)
 
-Buzz (Block's Nostr-based team workspace) follows the same source + provider pairing: `BuzzRelaySource` owns a `buzzkit.BuzzClient` — NIP-42 authentication plus a realtime channel subscription — and `BuzzProvider` reuses that client for outbound sends over the relay's HTTP bridge, so one Nostr identity serves both directions.
+Buzz (Block's Nostr-based team workspace) follows the same source + provider pairing: `BuzzRelaySource` owns the native relay connection — NIP-42 authentication plus a realtime channel subscription — and `BuzzProvider` uses the same identity for outbound sends over the relay's HTTP bridge, so one Nostr identity serves both directions.
 
 ```python
 from roomkit import BuzzChannel, RoomKit
@@ -353,7 +370,7 @@ config = BuzzConfig(
     auth_tag=None,            # optional NIP-OA owner attestation (buzzkit.compute_auth_tag)
 )
 source = BuzzRelaySource(config, channel_id="buzz-main", relay_channel_id="<channel-uuid>")
-provider = BuzzProvider(source)  # sends through the source's client
+provider = BuzzProvider(source)
 
 kit = RoomKit()
 kit.register_channel(BuzzChannel("buzz-main", provider=provider))
@@ -362,7 +379,7 @@ await kit.attach_channel("buzz-room", "buzz-main", metadata={"buzz_channel_id": 
 await kit.attach_source("buzz-main", source, auto_restart=True)  # connects + subscribes
 ```
 
-Requires `pip install roomkit[buzz]` (installs `buzzkit`, a compiled wheel kept out of the aggregate extras). Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
+Install `roomkit-providers>=0.5.0` for messaging. The source has no `client` property. Use the paired provider for sends and reactions. Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
 
 - Recipient key `buzz_channel_id` resolves the target Buzz relay channel UUID at delivery time. Each source subscribes to a single relay channel — register one source per Buzz channel and bind each to its room.
 - Capabilities: text only, `max_length=16384` (code points: any text cut to it fits the relay's 65,536 bytes of UTF-8), threading and reactions advertised.
@@ -370,8 +387,8 @@ Requires `pip install roomkit[buzz]` (installs `buzzkit`, a compiled wheel kept 
 - `provider.send(event, to=channel_uuid)` publishes a kind-9 channel message signed with the agent's key; the returned `ProviderResult.provider_message_id` is the Nostr event id. HTTP-bridge sends succeed even while the inbound WebSocket is mid-reconnect; the source reconnects with exponential backoff (1 s doubling to a 30 s cap), back to 1 s only after a connection that lasted 30 s, so a relay that accepts the AUTH and then closes is not retried every second.
 - Testing: `MockBuzzProvider` records `sent` without the `buzzkit` dependency. ABC: `BuzzRelayProvider`.
 - Presence: with `announce_presence=True` the source publishes kind-20001 `"online"` on connect, heartbeats every 30 s (surviving transient publish failures), and publishes `"offline"` on a deliberate `stop()` so the agent's dot flips immediately instead of lapsing by relay TTL. A `stop()` during the connection ends it at once (the auto-join's answer is not waited for), and the source reports no status after the stop.
-- Owner control commands (`buzzkit>=0.3.0`): with `obey_owner_commands=True` (default), a kind-9 message whose trimmed content is exactly `!shutdown` / `!cancel` / `!rotate`, mentioning the agent and authored by the **proven** owner — the NIP-OA auth tag's Schnorr-verified attester, else `BuzzConfig.owner_pubkey` — is consumed before the pipeline (the AI never answers its own stop command). `!shutdown` stops the source gracefully; all commands reach the optional `on_owner_command` callback, which takes over the response when provided. No provable owner, or a non-owner author → the message flows normally (fail-closed). Replay-safe: a command issued before the source started is stale (relays replay recent history on every subscribe) — consumed without action; one issued during a disconnection is honored when the reconnect replays it.
-- The relay is not trusted: `BuzzRelaySource` checks every event it hands over (id and Schnorr signature, `buzzkit.verify_event`) and drops one that does not verify, with a warning, before it can be a message, a reaction or an owner command.
+- Owner control commands: with `obey_owner_commands=True` (default), a kind-9 message whose trimmed content is exactly `!shutdown` / `!cancel` / `!rotate`, mentioning the agent and authored by the **proven** owner — the NIP-OA auth tag's Schnorr-verified attester, else `BuzzConfig.owner_pubkey` — is consumed before the pipeline (the AI never answers its own stop command). `!shutdown` stops the source gracefully; all commands reach the optional `on_owner_command` callback, which takes over the response when provided. No provable owner, or a non-owner author → the message flows normally (fail-closed). Replay-safe: a command issued before the source started is stale (relays replay recent history on every subscribe) — consumed without action; one issued during a disconnection is honored when the reconnect replays it.
+- The relay is not trusted: `BuzzRelaySource` checks every event it hands over (id and Schnorr signature) and drops one that does not verify, with a warning, before it can be a message, a reaction or an owner command.
 - Failed sends never raise: `ProviderResult.error` is `buzz_not_ready`, `empty_message`, the relay's reason for an event it does not accept (`not_accepted` when it gives none), the bridge's HTTP error, or a failed request's words (its type's name when it has none). A `channel_data.thread_id` that is not a 64-hex Nostr event id is no reply: the message is sent on its own.
 - A relay close with code 1008 means the community was deleted: the source ends in error (`community deleted (close 1008)`) instead of reconnecting; 1012 (graceful restart) reconnects promptly. A reaction's target is its last `e` tag (NIP-25).
 - Inbound metadata carries `nostr_created_at` (unix seconds, the Nostr timestamp) so apps can tell live traffic from relay-history replay — used by `roomkit-examples/python/messaging/buzz_agent.py`'s echo guard.

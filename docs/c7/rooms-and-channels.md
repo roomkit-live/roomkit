@@ -63,7 +63,7 @@ The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Twilio and Telnyx via `roomkit-providers` |
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Elastic Email and SendGrid (roomkit-providers) |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
-| WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |
+| WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via a linked device |
 | iMessage | `IMessageChannel(id, provider=...)` | TRANSPORT | iMessage through a service of your choice (implement `IMessageProvider`) |
 | Messenger | `MessengerChannel(id, provider=...)` | TRANSPORT | Facebook Messenger |
 | Telegram | `TelegramChannel(id, provider=...)` | TRANSPORT | Telegram Bot API |
@@ -524,8 +524,8 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`, and
-`WhatsAppPersonalProvider`, false on the mocks).
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`.
+The linked WhatsApp device and the mocks leave it off.
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
 `delivery_results`, a success included: the provider's
@@ -535,17 +535,16 @@ the provider's `send()` natively, those ids in the change's
 `target_provider_message_ids`:
 
 - an edit when the message was a text sent as one message and the new content
-  is a text (`editMessageText`, `updateActivity`, neonize's `edit_message`);
+  is a text (`editMessageText`, `updateActivity`);
 - a delete of every message the send left, a send that failed part way through
-  included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
+  included (`deleteMessage(s)`, `deleteActivity`).
 
 A change whose try timed out may have been made. When it is tried again, by
 the delivery's retry or by the connector, and the platform answers that
 it is already made, the change succeeds: Telegram's `message is not modified`
 for an edit and `message to delete not found` for a delete of one message,
 Teams' 404 `ActivityNotFoundInConversation` for a delete. Without a timeout
-before it, the same answer is the refusal it says. WhatsApp answers no such
-thing: its server cannot read an edit or a revoke, which it relays again.
+before it, the same answer is the refusal it says.
 
 Any other change, or a change of a message whose delivery kept no id (sent
 before, through another channel, or never sent), reaches it as its text form.

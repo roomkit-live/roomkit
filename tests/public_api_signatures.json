@@ -5094,14 +5094,14 @@
   "roomkit.providers.whatsapp.WhatsAppPersonalProvider": {
     "__init__": ["def", "source"],
     "changes_by_provider_message_id": ["property"],
+    "channel": ["def", "*", "default_country_code=None"],
     "close": ["async def"],
-    "mark_read": ["async def", "message_ids", "chat", "sender"],
     "name": ["property"],
     "parse_webhook": ["async def", "payload"],
     "send": ["async def", "event", "to"],
     "send_reaction": ["async def", "chat", "sender", "message_id", "emoji"],
     "send_template": ["async def", "to", "template_name", "params=None"],
-    "send_typing": ["async def", "to", "*", "is_typing=True", "media='text'"]
+    "send_typing": ["async def", "to", "*", "is_typing=True"]
   },
   "roomkit.providers.whatsapp.WhatsAppProvider": {
     "changes_by_provider_message_id": ["property"],
@@ -5404,7 +5404,6 @@
   "roomkit.sources.BuzzRelaySource": {
     "__init__": ["def", "config", "channel_id='buzz'", "*", "relay_channel_id", "parser=None", "kinds=None", "on_event=None", "on_owner_command=None"],
     "channel_id": ["property"],
-    "client": ["property"],
     "healthcheck": ["async def"],
     "name": ["property"],
     "on_owner_command": ["property"],
@@ -5460,15 +5459,22 @@
     "stop": ["async def"]
   },
   "roomkit.sources.WhatsAppPersonalSourceProvider": {
-    "__init__": ["def", "db='whatsapp-session.db'", "channel_id='whatsapp-personal'", "*", "parser=None", "on_event=None", "device_name='RoomKit'", "device_platform='chrome'", "self_chat=False"],
-    "client": ["property"],
+    "__init__": ["def", "device", "channel_id='whatsapp-personal'", "*", "groups=False", "live_only=False", "self_chat=False", "own_group_messages=False", "group_media=False", "private_media=False"],
+    "download_group_media": ["async def", "message"],
+    "download_private_media": ["async def", "message"],
     "healthcheck": ["async def"],
-    "mark_read": ["async def", "message_ids", "chat", "sender"],
+    "last_typing_route": ["property"],
     "name": ["property"],
-    "send": ["async def", "jid", "text"],
-    "send_composing": ["async def", "jid", "*", "media='text'"],
-    "send_paused": ["async def", "jid"],
-    "send_reaction": ["async def", "chat", "sender", "message_id", "emoji"],
+    "react_to_group": ["async def", "message", "emoji"],
+    "react_to_private": ["async def", "message", "emoji"],
+    "react_to_self": ["async def", "message_id", "emoji"],
+    "reply_text": ["async def", "message", "body"],
+    "send_recording": ["async def", "to", "*", "is_recording=True"],
+    "send_rich": ["async def", "to", "content"],
+    "send_self_poll": ["async def", "question", "choices"],
+    "send_text": ["async def", "to", "body"],
+    "send_typing": ["async def", "to", "*", "is_typing=True"],
+    "send_voice_note": ["async def", "to", "pcm", "*", "sample_rate=24000"],
     "start": ["async def", "emit"],
     "status": ["property"],
     "stop": ["async def"]

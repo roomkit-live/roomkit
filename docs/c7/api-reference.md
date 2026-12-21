@@ -49,7 +49,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `VoiceChannel` | Real-time audio with STT/TTS/pipeline |
 | `WebSocketChannel` | WebSocket bidirectional channel |
 | `WhatsAppChannel` | WhatsApp Business API channel factory |
-| `WhatsAppPersonalChannel` | WhatsApp Personal (neonize) channel factory |
+| `WhatsAppPersonalChannel` | WhatsApp Personal (linked device) channel factory |
 
 ### Conference
 

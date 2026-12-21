@@ -169,6 +169,14 @@ System One classification. OpenAI, Gemini, Jev and remote System One also
 use native classifiers. Some extras retain vendor SDKs for caller-supplied
 classifier clients, speech and realtime sessions.
 
+### Messaging upgrades
+
+Buzz relay and WhatsApp Personal use the same native package. Existing public
+imports resolve to the native transports. Use the paired Buzz provider for
+messages and reactions. For WhatsApp, [link a test account](https://www.roomkit.live/docs/api/providers-whatsapp/)
+in a new private directory and pass a `WhatsAppDevice` to the source.
+Keep previous Neonize databases separate. The new source never opens them.
+
 For development:
 
 ```bash
@@ -349,13 +357,14 @@ Hooks support filtering by channel type, channel ID, and direction.
 | SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.2.0`) |
 | RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.2.0`) |
 | Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.2.0`) |
-| WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
+| WhatsApp | text, media, templates | Twilio |
+| WhatsApp Personal | text, reply buttons | Linked device |
 | Messenger | text, rich, templates | Facebook Messenger |
 | Teams | text, rich | Bot Framework |
 | iMessage | text | your own service (`IMessageProvider`) |
 | Telegram | text, rich, media | Telegram Bot API |
 | Discord | text, rich, media | Discord Bot API |
-| Buzz | text | Nostr relays (buzzkit) |
+| Buzz | text | Native Nostr relay |
 | WebSocket | text, rich, media | Built-in |
 | HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.2.0`) |
 | CLI | text | Built-in terminal |

@@ -145,7 +145,7 @@ src/roomkit/
 │   ├── base.py              # SourceProvider ABC, SourceStatus, SourceHealth
 │   ├── websocket.py         # WebSocketSource
 │   ├── sse.py               # SSESource (Server-Sent Events)
-│   └── neonize.py           # WhatsAppPersonalSourceProvider
+│   └── __init__.py          # WhatsAppPersonalSourceProvider (native re-export)
 ├── voice/
 │   ├── __init__.py          # Voice subsystem exports
 │   ├── base.py              # AudioChunk, VoiceSession, VoiceCapability, callbacks
@@ -454,9 +454,14 @@ Results in END events are preview-truncated to 500 characters. Events are best-e
 Sources maintain persistent connections and push events into the framework:
 
 ```python
+from pathlib import Path
+
+from roomkit_providers.whatsapp.personal import WhatsAppDevice
 from roomkit.sources import WhatsAppPersonalSourceProvider
 
-source = WhatsAppPersonalSourceProvider(db="wa-session.db", channel_id="whatsapp-personal")
+# Link a test device in a new private directory before connecting.
+device = WhatsAppDevice(Path.home() / ".roomkit" / "whatsapp")
+source = WhatsAppPersonalSourceProvider(device, live_only=True)
 await kit.attach_source(
     "whatsapp-personal", source,
     auto_restart=True,            # Auto-restart on failure

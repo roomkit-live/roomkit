@@ -7,9 +7,10 @@ from roomkit.providers.buzz.base import BuzzRelayProvider
 from roomkit.providers.buzz.mock import MockBuzzProvider
 
 if TYPE_CHECKING:
+    from roomkit_providers.buzz.relay import Buzz as BuzzProvider
+
     from roomkit.providers.buzz.agent import BuzzAgent, BuzzAgentStopCause
     from roomkit.providers.buzz.config import BuzzConfig
-    from roomkit.providers.buzz.relay import BuzzProvider
 else:
     __getattr__ = lazy_exports(
         __name__,
@@ -17,7 +18,7 @@ else:
             "BuzzAgent": "roomkit.providers.buzz.agent",
             "BuzzAgentStopCause": "roomkit.providers.buzz.agent",
             "BuzzConfig": "roomkit.providers.buzz.config",
-            "BuzzProvider": "roomkit.providers.buzz.relay",
+            "BuzzProvider": "roomkit_providers.buzz.relay:Buzz",
         },
     )
 

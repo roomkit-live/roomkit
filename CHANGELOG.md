@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **WhatsApp Personal uses a linked device from `roomkit-providers>=0.5.0`.**
+  Keep the public source and provider imports. Pair a test account explicitly
+  in a new private directory and pass `WhatsAppDevice(directory)` instead of
+  `db=`. No Neonize database is read or migrated. The native source replaces
+  raw client access, callbacks and presence helpers with typed operations.
+  Use `send_text`, `send_typing`, `react_to_private` or `react_to_group` on the
+  source. The text channel supports text and buttons. Generic media sends,
+  read receipts and native edits/deletes are no longer advertised.
+- **Buzz text uses the native relay.** Keep `BuzzRelaySource` and
+  `BuzzProvider`. Use the paired provider for sends and reactions. The
+  source no longer exposes a BuzzKit `client`. Voice huddles still use BuzzKit.
+
 ### Security
 
 - Updated Pillow, filelock, Soup Sieve and dnspython in the lockfile for

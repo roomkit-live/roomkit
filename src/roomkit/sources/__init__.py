@@ -16,6 +16,8 @@ from roomkit.sources.base import (
 )
 
 if TYPE_CHECKING:
+    from roomkit_providers.whatsapp.personal import WhatsAppPersonalSourceProvider
+
     from roomkit.sources.buzz import (
         KIND_HUDDLE_STARTED,
         BuzzRelaySource,
@@ -23,7 +25,6 @@ if TYPE_CHECKING:
         parse_buzz_event,
     )
     from roomkit.sources.discord import DiscordGatewaySource, parse_discord_message
-    from roomkit.sources.neonize import WhatsAppPersonalSourceProvider
     from roomkit.sources.sse import SSESource
     from roomkit.sources.websocket import WebSocketSource
 else:
@@ -35,7 +36,7 @@ else:
             "KIND_HUDDLE_STARTED": "roomkit.sources.buzz",
             "SSESource": "roomkit.sources.sse",
             "WebSocketSource": "roomkit.sources.websocket",
-            "WhatsAppPersonalSourceProvider": "roomkit.sources.neonize",
+            "WhatsAppPersonalSourceProvider": "roomkit_providers.whatsapp.personal",
             "huddle_announcement_parser": "roomkit.sources.buzz",
             "parse_buzz_event": "roomkit.sources.buzz",
             "parse_discord_message": "roomkit.sources.discord",
