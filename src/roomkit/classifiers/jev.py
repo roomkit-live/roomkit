@@ -15,6 +15,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from roomkit.classifiers._native import DelegatingClassifier, native_classifier
 from roomkit.classifiers.base import (
     Answer,
     Answers,
@@ -29,7 +30,6 @@ from roomkit.classifiers.base import (
     YesNoAnswer,
     check_answers,
 )
-from roomkit.providers._url_refusal import masking_url_refusal
 
 
 def _import_sdk() -> Any:
@@ -45,7 +45,7 @@ def _import_sdk() -> Any:
         ) from exc
 
 
-class JevClassifier(Classifier):
+class JevClassifier(DelegatingClassifier):
     """Answers on Jev, with calibrated probabilities.
 
     Args:
@@ -66,13 +66,20 @@ class JevClassifier(Classifier):
         timeout: float = 3.0,
         client: Any | None = None,
     ) -> None:
+        if client is not None:
+            self._client = _Borrowed(client, model, timeout)
+            return
+        self._client = native_classifier(
+            "jev", "JevClassifier", api_key=api_key, model=model, timeout=timeout
+        )
+
+
+class _Borrowed(Classifier):
+    def __init__(self, client: Any, model: str | None, timeout: float) -> None:
         self._sdk = _import_sdk()
+        self._client = client
         self._model = model
         self._timeout = timeout
-        self._owns_client = client is None
-        self._client = client or masking_url_refusal(
-            lambda: self._sdk.AsyncTypeSafeClient(api_key=api_key, model=model, timeout=timeout)
-        )
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
         asked = {name: self._question(question) for name, question in questions.items()}
@@ -94,10 +101,6 @@ class JevClassifier(Classifier):
         """What each call names besides its questions: the model, when one was
         given, so a client handed in does not answer on its own default."""
         return {"model": self._model} if self._model else {}
-
-    async def close(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
 
     def _question(self, question: Question) -> Any:
         sdk = self._sdk

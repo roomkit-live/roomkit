@@ -69,7 +69,7 @@ gemini = ["roomkit-providers>=0.5.0", "google-genai>=3.2,<4"]
 mistral = ["roomkit-providers>=0.5.0"]
 polargrid = ["roomkit-providers>=0.5.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
-typesafe = ["typesafe-sdk>=0.7.2,<0.8"]
+typesafe = ["roomkit-providers>=0.5.0", "typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["deepgram-sdk>=6.0.0"]
 # `sherpa-onnx-core` holds the native libraries (onnxruntime included) that
 # `sherpa-onnx` requires since 1.12.26. Every sherpa-onnx wheel declares it

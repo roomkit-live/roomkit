@@ -7,9 +7,8 @@ level's and the expected level. All the questions of one call are answered
 together, ~0.4 s for four. A structured state is sent as its JSON. OpenAI
 advises calibrating thresholds on labelled data.
 
-The call goes through the OpenAI SDK's generic ``post``, with the client's
-key, retries and errors: its ``decisions`` resource came during the 3.x line
-(3.0.0 has none), and every 3.x has ``post``.
+The native client handles all requests except those explicitly routed
+through a caller-supplied OpenAI client.
 
 Requires the ``openai`` extra::
 
@@ -23,6 +22,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from roomkit.classifiers._native import DelegatingClassifier, native_classifier
 from roomkit.classifiers.base import (
     Answer,
     Answers,
@@ -38,7 +38,6 @@ from roomkit.classifiers.base import (
     YesNoQuestion,
     check_answers,
 )
-from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.openai_dialect import status_error_text
 from roomkit.providers.utils import import_openai
 
@@ -46,7 +45,7 @@ DEFAULT_MODEL = "gpt-6-luna"
 """The one model the Decisions API takes in its beta."""
 
 
-class OpenAIClassifier(Classifier):
+class OpenAIClassifier(DelegatingClassifier):
     """Answers on OpenAI's Decisions API, with probabilities.
 
     Args:
@@ -66,13 +65,20 @@ class OpenAIClassifier(Classifier):
         timeout: float = 3.0,
         client: Any | None = None,
     ) -> None:
+        if client is not None:
+            self._client = _Borrowed(client, model, timeout)
+            return
+        self._client = native_classifier(
+            "openai", "OpenAIClassifier", api_key=api_key, model=model, timeout=timeout
+        )
+
+
+class _Borrowed(Classifier):
+    def __init__(self, client: Any, model: str, timeout: float) -> None:
         self._sdk = import_openai("OpenAIClassifier", "openai")
+        self._client = client
         self._model = model
         self._timeout = timeout
-        self._owns_client = client is None
-        self._client = client or masking_url_refusal(
-            lambda: self._sdk.AsyncOpenAI(api_key=api_key, timeout=timeout)
-        )
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
         body = {
@@ -92,10 +98,6 @@ class OpenAIClassifier(Classifier):
         except self._sdk.OpenAIError as exc:
             raise ClassifierError(str(exc)) from exc
         return check_answers(questions, _answers(questions, payload))
-
-    async def close(self) -> None:
-        if self._owns_client:
-            await self._client.close()
 
 
 def _question(name: str, question: Question) -> dict[str, Any]:

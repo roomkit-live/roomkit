@@ -6027,6 +6027,7 @@ twilio = [
     { name = "twilio" },
 ]
 typesafe = [
+    { name = "roomkit-providers" },
     { name = "typesafe-sdk" },
 ]
 video = [
@@ -6227,6 +6228,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.5.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
+    { name = "roomkit-providers", marker = "extra == 'typesafe'", specifier = ">=0.5.0" },
     { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.5.0" },
     { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.5.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },

@@ -61,16 +61,13 @@ clients = [
     OpenAIVisionProvider()._get_client(),
     OpenAIClassifier(api_key="k")._client,
 ]
-native, sdk = clients[:-1], clients[-1:]
-assert all(type(client).__module__.startswith("roomkit_providers.") for client in native)
-print(len(clients), sorted({type(client.timeout).__name__ for client in sdk}))
+assert all(type(client).__module__.startswith("roomkit_providers.") for client in clients)
+print(len(clients))
 """
 
 
-def test_the_clients_on_the_openai_sdk_build_without_httpx() -> None:
-    """A host that installed ``roomkit[openai]`` alone has httpx2 and no
-    httpx: each client RoomKit builds on the SDK is built there, its
-    connect/read timeout included (the classifier's is one number)."""
+def test_openai_clients_build_without_httpx() -> None:
+    """The SDK builds native clients even when httpx is unavailable."""
     proc = subprocess.run(
         [sys.executable, "-c", _CLIENTS_ON_THE_OPENAI_SDK],
         capture_output=True,
@@ -79,7 +76,7 @@ def test_the_clients_on_the_openai_sdk_build_without_httpx() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "11 ['float']"
+    assert proc.stdout.strip() == "11"
 
 
 # The providers' own lists, read as the tests that walk them read them: each

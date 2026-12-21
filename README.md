@@ -165,8 +165,9 @@ their settings change and call `await provider.close()` after their last use.
 The `providers` and `all` extras now include the native package. For a smaller
 installation, choose one extra such as `roomkit[anthropic]`, `roomkit[mistral]`,
 `roomkit[ollama]` or `roomkit[llamacpp]`. The last also supports local
-System One classification. Some extras retain vendor SDKs for other features
-such as classification, speech or realtime sessions.
+System One classification. OpenAI, Gemini, Jev and remote System One also
+use native classifiers. Some extras retain vendor SDKs for caller-supplied
+classifier clients, speech and realtime sessions.
 
 For development:
 

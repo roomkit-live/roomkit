@@ -8,12 +8,8 @@ of one call are answered together, 250-450 ms measured with the network. Google
 documents the probabilities as calibrated; a yes/no one stays within
 [0.01, 0.99]. A structured state is sent as its JSON.
 
-The call goes through google-genai's ``decisions`` resource, on the client
-every Gemini provider here shares (``providers/gemini/sdk.py``), and always
-names v1beta: the API has no other version. The client it builds does not
-retry: a 429 or a 5xx fails at once with the status and message the API gave,
-rather than spending the bounded wait on retries and ending as a timeout. A
-client passed in keeps its own retry settings.
+RoomKit keeps the original model by default. An explicitly supplied
+google-genai client uses its own retry settings and remains caller-owned.
 
 Requires the ``gemini`` extra::
 
@@ -25,9 +21,9 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
+from roomkit.classifiers._native import DelegatingClassifier, native_classifier
 from roomkit.classifiers.base import (
     Answer,
     Answers,
@@ -46,12 +42,10 @@ from roomkit.classifiers.base import (
 from roomkit.providers.ai.base import server_status
 from roomkit.providers.gemini.sdk import (
     DEVELOPER_API_VERSION,
-    build_genai_client,
-    close_genai_client,
 )
 
 DEFAULT_MODEL = "gemini-decision-1"
-"""The one model the Decisions API takes."""
+"""The SDK default, retained for existing applications."""
 
 
 def _require_decisions() -> None:
@@ -66,15 +60,7 @@ def _require_decisions() -> None:
         ) from exc
 
 
-@dataclass
-class _Budget:
-    """The HTTP client's timeouts: the whole call's, the connect included."""
-
-    timeout: float
-    connect_timeout: float
-
-
-class GeminiClassifier(Classifier):
+class GeminiClassifier(DelegatingClassifier):
     """Answers on Gemini's Decisions API, with calibrated probabilities.
 
     Example::
@@ -96,8 +82,7 @@ class GeminiClassifier(Classifier):
         client: A ``google.genai.Client`` for the Gemini Developer API to use
             instead of one made here (it is then the caller's to close). Its
             calls name v1beta whatever version it was built for, and keep its
-            retry settings; a Vertex AI client has no Decisions API. The
-            client made here does not retry.
+            retry settings; a Vertex AI client has no Decisions API.
     """
 
     def __init__(
@@ -108,23 +93,22 @@ class GeminiClassifier(Classifier):
         timeout: float = 3.0,
         client: Any | None = None,
     ) -> None:
+        if client is not None:
+            self._client = _Borrowed(client, model, timeout)
+            return
+        if not api_key:
+            raise ValueError("GeminiClassifier needs an api_key, or a client")
+        self._client = native_classifier(
+            "gemini", "GeminiClassifier", api_key=api_key, model=model, timeout=timeout
+        )
+
+
+class _Borrowed(Classifier):
+    def __init__(self, client: Any, model: str, timeout: float) -> None:
         _require_decisions()
+        self._client = client
         self._model = model
         self._timeout = timeout
-        self._http: Any = None
-        if client is not None:
-            self._client = client
-        elif api_key:
-            built = build_genai_client(
-                _Budget(timeout, timeout),
-                provider="GeminiClassifier",
-                api_key=api_key,
-                disable_retries=True,
-            )
-            self._client, self._http = built.client, built.http
-        else:
-            raise ValueError("GeminiClassifier needs an api_key, or a client")
-        self._owns_client = client is None
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
         call = self._client.aio.decisions.create(
@@ -142,10 +126,6 @@ class GeminiClassifier(Classifier):
             # the call raised is reported with the status the server gave.
             raise ClassifierError(_failure(exc)) from exc
         return check_answers(questions, _answers(questions, response))
-
-    async def close(self) -> None:
-        if self._owns_client:
-            await close_genai_client(self._client, self._http)
 
 
 def _failure(exc: Exception) -> str:

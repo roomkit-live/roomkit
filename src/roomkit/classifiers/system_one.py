@@ -19,6 +19,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from roomkit.classifiers._native import DelegatingClassifier, native_classifier
 from roomkit.classifiers.base import (
     Answer,
     Answers,
@@ -33,10 +34,6 @@ from roomkit.classifiers.base import (
     YesNoAnswer,
     check_answers,
 )
-from roomkit.providers._url_refusal import masking_url_refusal
-
-_NO_KEY = "no-key"
-"""What a server that asks for no key is sent: the SDK insists on one."""
 
 
 def _import_sdk() -> Any:
@@ -52,7 +49,7 @@ def _import_sdk() -> Any:
         ) from exc
 
 
-class SystemOneClassifier(Classifier):
+class SystemOneClassifier(DelegatingClassifier):
     """Answers on a decision model behind any System One API.
 
     Example::
@@ -87,19 +84,29 @@ class SystemOneClassifier(Classifier):
         timeout: float = 10.0,
         client: Any | None = None,
     ) -> None:
-        self._sdk = _import_sdk()
-        self._model = model
-        self._timeout = timeout
-        self._owns_client = client is None
-        if client is None and not (base_url and model):
+        if client is not None:
+            self._client = _Borrowed(client, model, timeout)
+            return
+        if not (base_url and model):
             raise ValueError(
                 "SystemOneClassifier needs the server's base_url and a model, or a client"
             )
-        self._client = client or masking_url_refusal(
-            lambda: self._sdk.AsyncTypeSafeClient(
-                base_url=base_url, api_key=api_key or _NO_KEY, timeout=timeout
-            )
+        self._client = native_classifier(
+            "system_one",
+            "SystemOneClassifier",
+            api_key=api_key,
+            model=model,
+            timeout=timeout,
+            base_url=base_url,
         )
+
+
+class _Borrowed(Classifier):
+    def __init__(self, client: Any, model: str | None, timeout: float) -> None:
+        self._sdk = _import_sdk()
+        self._client = client
+        self._model = model
+        self._timeout = timeout
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
         asked = {name: self._question(question) for name, question in questions.items()}
@@ -117,10 +124,6 @@ class SystemOneClassifier(Classifier):
             if _fits(question, answer):
                 answers[name] = _answer(question, answer)
         return check_answers(questions, answers)
-
-    async def close(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
 
     def _question(self, question: Question) -> Any:
         sdk = self._sdk

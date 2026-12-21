@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- OpenAI, Gemini, Jev and System One classifiers use the native clients in
+  `roomkit-providers>=0.5.0`. The SDK keeps its model defaults. An explicit
+  `client=` still uses the supplied Python SDK client and leaves it open.
+  OpenAI and Gemini reject implicit gateways they cannot honor. Pass a
+  configured client for custom routing.
+
 - **Image generation and remote vision now use RoomKit Providers.** Install
   `roomkit-providers>=0.5.0` or the corresponding extra. Existing SDK
   constructors delegate to the native clients for OpenAI, Azure, Gemini,
