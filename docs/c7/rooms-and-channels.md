@@ -93,7 +93,7 @@ Channels are registered globally, then attached to specific rooms:
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit, SMSChannel
 from roomkit_providers.sms.twilio import TwilioConfig, TwilioSMS
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
@@ -103,7 +103,7 @@ sms = SMSChannel("sms-main", provider=TwilioSMS(TwilioConfig(
     auth_token="...",
     from_number="+1234567890",
 )))
-ai = AIChannel("ai-agent", provider=AnthropicAIProvider(AnthropicConfig(
+ai = AIChannel("ai-agent", provider=Anthropic(AnthropicConfig(
     api_key="sk-ant-...",
     model="claude-opus-5",
 )))

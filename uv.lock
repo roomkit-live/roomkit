@@ -5951,6 +5951,7 @@ telegram = [
     { name = "roomkit-providers" },
 ]
 twilio = [
+    { name = "roomkit-providers" },
     { name = "twilio" },
 ]
 typesafe = [
@@ -6130,34 +6131,35 @@ requires-dist = [
     { name = "rich", marker = "extra == 'all'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
-    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'buzz'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'cerebras'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'deepseek'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
-    { name = "roomkit-providers", marker = "extra == 'gemini'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'kimi'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'litellm'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'llamacpp'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'meta'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'minimax'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'openai'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'openrouter'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'polargrid'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'sources'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
-    { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
-    { name = "roomkit-providers", marker = "extra == 'typesafe'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'whatsapp-personal'", specifier = ">=0.5.0" },
-    { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.5.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'buzz'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'cerebras'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'deepseek'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'gemini'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'kimi'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'litellm'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'llamacpp'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'meta'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'minimax'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'openai'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'openrouter'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'polargrid'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'sources'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'twilio'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'typesafe'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'whatsapp-personal'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.6.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "sherpa-onnx", marker = "extra == 'all'", specifier = ">=1.12.30,!=1.13.4" },
     { name = "sherpa-onnx", marker = "extra == 'sherpa-onnx'", specifier = ">=1.12.30,!=1.13.4" },
@@ -6205,7 +6207,7 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.5.0"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -6213,10 +6215,10 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3a/f2/8cd7cb8bba0d8f31ab83da0529910625850e309dc9408c6bbb858c0626d0/roomkit_providers-0.5.0.tar.gz", hash = "sha256:e06de81276a5e8ab49418b945986b6539e7f0584f6784b0b0360e9949967fb6e", size = 3744742, upload-time = "2026-12-21T04:54:54.586Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/ee/8188766c1921fb8eec8231d0beafdb95d8783ae70535cba5b744900cb38d/roomkit_providers-0.6.0.tar.gz", hash = "sha256:580a273c163edf6090ffc68d94f9df139bccc598b1e8c7da1d377f9a8be595c5", size = 3751895, upload-time = "2026-12-21T17:49:16.89Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c5/81/56a15fb399b1759910f6d4225a9dae5663f6622e6634f82f75491e8dcd37/roomkit_providers-0.5.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:6c468cdcafa9a6eec855300845c420805553517e15382ad61f34667333a7af9b", size = 60127023, upload-time = "2026-12-21T04:54:46.523Z" },
-    { url = "https://files.pythonhosted.org/packages/79/bc/d132c6f86f900a58f0c0fa34339527ca35d7e2c21a6081360dc32f618ad8/roomkit_providers-0.5.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:2f3f63bde2182b9d08c6cd69adae736aaa34c511701f25bafd85d0f0409c61da", size = 39400549, upload-time = "2026-12-21T04:54:52.109Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/5f/819aaafbcf082e0d8dfb9ccfd77a42700a807689ed0d1db6e25bc1835458/roomkit_providers-0.6.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:5706bd6860bf7d11a7702b90395a5126d9e7e52413179c559031ed411a228ed8", size = 60122996, upload-time = "2026-12-21T17:49:11.314Z" },
+    { url = "https://files.pythonhosted.org/packages/87/85/af24b8c08f5f122e5bfa37afe4ea516c2470855d5e471f2fd8b12aa31a91/roomkit_providers-0.6.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c1d5a1423b7a751340ad9c6569fdacea2dd90d7533433da1534bcab59d024ba0", size = 39400677, upload-time = "2026-12-21T17:49:14.348Z" },
 ]
 
 [[package]]

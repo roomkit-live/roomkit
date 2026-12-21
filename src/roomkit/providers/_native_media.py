@@ -51,7 +51,7 @@ def media_client(kind: str, vendor: str, name: str, config: object, transport: o
         }:
             raise
         raise ImportError(
-            f"{name} requires roomkit-providers>=0.5.0. Run pip install 'roomkit[{vendor}]'"
+            f"{name} requires roomkit-providers>=0.6.0. Run pip install 'roomkit[{vendor}]'"
         ) from exc
     if transport is None:
         return constructor(config)

@@ -4,7 +4,7 @@ Transport providers handle sending and receiving messages over external protocol
 
 ## SMS
 
-Install `pip install "roomkit-providers>=0.2.0"` for SMS and MMS delivery,
+Install `pip install "roomkit-providers>=0.6.0"` for SMS and MMS delivery,
 webhook parsing and verification. The SDK alone provides `SMSChannel`,
 `SMSProvider`, `MockSMSProvider`, phone utilities and configuration validation.
 Twilio WhatsApp and both RCS providers use the same optional package.
@@ -87,9 +87,8 @@ After verifying a webhook, parse it with the provider or use a common metadata r
 from roomkit_providers.sms.twilio import parse_twilio_webhook
 from roomkit_providers.sms.telnyx import parse_telnyx_webhook
 from roomkit_providers.sms.sinch import parse_sinch_webhook
-# Use this adapter for split MMS with roomkit-providers 0.2.0 to keep
-# phone numbers out of the logs. Call parse_inbound on the same instance.
-from roomkit.providers.voicemeup import VoiceMeUpSMSProvider
+# Call parse_inbound on the same instance for split MMS.
+from roomkit_providers.sms.voicemeup import VoiceMeUpSMS
 
 # The generic reader takes a decoded payload and the provider name.
 from roomkit_providers.sms import extract_sms_meta
@@ -100,7 +99,7 @@ await kit.process_webhook(meta, channel_id="sms-twilio")
 
 ## RCS
 
-Install `pip install "roomkit-providers>=0.2.0"` for delivery, webhook parsing
+Install `pip install "roomkit-providers>=0.6.0"` for delivery, webhook parsing
 and signature verification. The SDK provides `RCSChannel`, `RCSProvider`,
 `MockRCSProvider` and configuration validation without the native package.
 
@@ -136,7 +135,7 @@ rcs = RCSChannel("rcs-main", provider=TwilioRCS(TwilioRCSConfig(
 
 ## Email
 
-Install both delivery providers with `pip install "roomkit-providers>=0.2.0"`.
+Install both delivery providers with `pip install "roomkit-providers>=0.6.0"`.
 The SDK alone supports configuration validation and `MockEmailProvider`. Existing
 applications can keep importing `SendGridConfig` and `SendGridProvider` from
 `roomkit.providers.sendgrid`, or `ElasticEmailConfig` and `ElasticEmailProvider`
@@ -182,17 +181,17 @@ email = EmailChannel("email-sg", provider=SendGrid(SendGridConfig(
 
 ```python
 from roomkit import WhatsAppChannel
-from roomkit.providers.twilio import TwilioConfig, TwilioWhatsAppProvider
+from roomkit_providers.whatsapp.twilio import TwilioConfig, TwilioWhatsApp
 
 config = TwilioConfig(account_sid="AC...", auth_token="...", from_number="+15145551234")
-whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsAppProvider(config))
+whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsApp(config))
 ```
 
 `WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
 
 ### Personal account
 
-Install `roomkit-providers>=0.5.0`. Use an explicitly linked test device.
+Install `roomkit-providers>=0.6.0`. Use an explicitly linked test device.
 In the Python examples directory, run
 `uv run --locked --extra whatsapp-personal python messaging/whatsapp/whatsapp_personal.py ~/.roomkit/whatsapp --pair`
 once with a new private directory. Keep any existing Neonize database separate.
@@ -223,7 +222,7 @@ attachment. Close the kit when done. The public SDK imports under
 
 ## Facebook Messenger
 
-Install `roomkit-providers>=0.2.0` for the Graph client and webhook parser.
+Install `roomkit-providers>=0.6.0` for the Graph client and webhook parser.
 Existing applications can keep importing `FacebookMessengerProvider` and
 `parse_messenger_webhook` from `roomkit.providers.messenger`. The SDK alone
 provides the channel, configuration, provider interface and mock.
@@ -265,7 +264,7 @@ binding; set it yourself to attach an existing conversation.
 
 ## Telegram
 
-Install `roomkit-providers>=0.2.0` or use `pip install "roomkit[telegram]"`.
+Install `roomkit-providers>=0.6.0` or use `pip install "roomkit[telegram]"`.
 The SDK keeps the channel and mock. Existing applications can keep importing
 `TelegramBotProvider`, `TelegramBotAPI` and the readers from
 `roomkit.providers.telegram`. Create a new client when rotating the token.
@@ -314,7 +313,7 @@ Update reading is two levels. `parse_telegram_update(payload)` says which form a
 
 `DiscordGateway` receives messages over a persistent WebSocket. `DiscordBot`
 uses the same session to send replies and reactions over the REST API.
-Install `roomkit[discord]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Install `roomkit[discord]` or add `roomkit-providers>=0.6.0` to your RoomKit application.
 
 Existing imports of `DiscordGatewaySource` and `DiscordBotProvider` remain available.
 The SDK source's `client` property exposes the native gateway while active.
@@ -358,8 +357,7 @@ Buzz (Block's Nostr-based team workspace) follows the same source + provider pai
 
 ```python
 from roomkit import BuzzChannel, RoomKit
-from roomkit.providers.buzz import BuzzConfig, BuzzProvider
-from roomkit.sources import BuzzRelaySource
+from roomkit_providers.buzz.relay import Buzz, BuzzConfig, BuzzRelay
 
 config = BuzzConfig(
     relay_url="wss://your-community.communities.buzz.xyz",
@@ -369,8 +367,8 @@ config = BuzzConfig(
     announce_presence=True,   # kind 20001 "online" on connect + periodic heartbeat
     auth_tag=None,            # optional NIP-OA owner attestation (buzzkit.compute_auth_tag)
 )
-source = BuzzRelaySource(config, channel_id="buzz-main", relay_channel_id="<channel-uuid>")
-provider = BuzzProvider(source)
+source = BuzzRelay(config, channel_id="buzz-main", relay_channel_id="<channel-uuid>")
+provider = Buzz(source)
 
 kit = RoomKit()
 kit.register_channel(BuzzChannel("buzz-main", provider=provider))
@@ -379,7 +377,7 @@ await kit.attach_channel("buzz-room", "buzz-main", metadata={"buzz_channel_id": 
 await kit.attach_source("buzz-main", source, auto_restart=True)  # connects + subscribes
 ```
 
-Install `roomkit-providers>=0.5.0` for messaging. The source has no `client` property. Use the paired provider for sends and reactions. Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
+Install `roomkit-providers>=0.6.0` for messaging. The source has no `client` property. Use the paired provider for sends and reactions. Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
 
 - Recipient key `buzz_channel_id` resolves the target Buzz relay channel UUID at delivery time. Each source subscribes to a single relay channel — register one source per Buzz channel and bind each to its room.
 - Capabilities: text only, `max_length=16384` (code points: any text cut to it fits the relay's 65,536 bytes of UTF-8), threading and reactions advertised.
@@ -400,7 +398,8 @@ Runnable example: `roomkit-examples/python/messaging/buzz_bot.py`.
 `BuzzAgent` (`roomkit.providers.buzz`) turns a configured RoomKit app into a first-class Buzz agent: it attaches the sources (taking over their `on_owner_command`), installs SIGTERM/SIGINT handlers, optionally arms an `exit_after_inactivity` bound (seconds; default off; reaper on its own timer), and exits every stop cause — owner `!shutdown`, signal, inactivity, a source that ended by itself (close 1008, community deleted) — through one graceful path: `kit.close()` (presence `offline`, sockets closed). `run()` is single-shot, consumes the kit, and returns a `BuzzAgentStopCause` (`owner_shutdown` / `signal` / `inactivity` / `source_ended`); exit the process with code 0 so supervisors never restart an intentional stop.
 
 ```python
-from roomkit.providers.buzz import BuzzAgent, BuzzConfig
+from roomkit.providers.buzz import BuzzAgent
+from roomkit_providers.buzz.relay import BuzzConfig
 
 config = BuzzConfig.from_env()   # BUZZ_PRIVATE_KEY (or NOSTR_PRIVATE_KEY) / BUZZ_RELAY_URL / BUZZ_AUTH_TAG — fail-closed
 agent = BuzzAgent(kit, [source], exit_after_inactivity=7200)
@@ -413,7 +412,7 @@ Buzz huddles (live voice calls in ephemeral channels) are handled by the voice s
 
 ## Microsoft Teams
 
-Install `roomkit[teams]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Install `roomkit[teams]` or add `roomkit-providers>=0.6.0` to your RoomKit application.
 Existing `roomkit.providers.teams.BotFrameworkTeamsProvider` imports delegate to the same connector.
 Use `MockTeamsProvider` from the SDK for tests that only record sends.
 
@@ -444,14 +443,13 @@ for persistent references. See `roomkit-examples/python/messaging/teams_bot.py`.
 
 ## HTTP (Generic Webhook)
 
-Install `roomkit-providers>=0.2.0` for outbound delivery and inbound parsing.
+Install `roomkit-providers>=0.6.0` for outbound delivery and inbound parsing.
 The SDK still supplies the channel, `HTTPProvider` and `MockHTTPProvider`.
-Existing imports from `roomkit.providers.http` remain available.
+The legacy client and parser imports now warn about their future removal.
 
 ```python
 from roomkit import HTTPChannel
-from roomkit.providers.http import parse_http_webhook
-from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP
+from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP, parse_http_webhook
 
 config = HTTPProviderConfig(webhook_url="https://api.example.com/messages")
 http = HTTPChannel("webhook", provider=WebhookHTTP(config))
@@ -460,22 +458,22 @@ http = HTTPChannel("webhook", provider=WebhookHTTP(config))
 Attach the channel with `metadata={"recipient_id": "user-123"}`. Authenticate
 incoming requests in your application before calling
 `parse_http_webhook(payload, channel_id="webhook")`. The parser does not
-authenticate the sender. Use the SDK reader with the 0.2.0 wheel to keep
-large integers exact in metadata and the original request. Recreate the
+authenticate the sender. The native reader preserves large integer identifiers
+in metadata and the original request. Recreate the
 provider after changing its endpoint or credentials.
 
 The configuration rejects private, loopback, link-local, reserved and
 multicast addresses. DNS can change after validation. To check the address
-at connection time, keep the SDK adapter and supply your own
+at connection time, pass the native client a trusted
 `httpx2.AsyncBaseTransport`. This also works with `httpx2.MockTransport`
-in tests. Every POST then goes through that transport. A transport built
+in tests. All requests use this transport and redirects are disabled. A transport built
 on `httpx` raises `TypeError`.
 
 ```python
-from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
+from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP
 
 config = HTTPProviderConfig(webhook_url="https://api.example.com/messages")
-provider = WebhookHTTPProvider(config, transport=my_transport)
+provider = WebhookHTTP(config, transport=my_transport)
 ```
 
 Override `build_payload(event, to, text)` to change the request body and

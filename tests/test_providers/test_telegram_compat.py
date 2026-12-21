@@ -34,7 +34,7 @@ def test_optional_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     config = TelegramConfig(bot_token="private")
     assert isinstance(MockTelegramProvider(), TelegramProvider)
     for client in (TelegramBotProvider, TelegramBotAPI):
-        with pytest.raises(ImportError, match="roomkit-providers>=0.2.0") as error:
+        with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as error:
             client(config)
         assert "private" not in str(error.value)
     with pytest.raises(ImportError, match="roomkit-providers"):

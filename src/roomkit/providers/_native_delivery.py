@@ -33,7 +33,7 @@ def delivery_module(kind: str, vendor: str, label: str) -> ModuleType:
         if exc.name not in {"roomkit_providers", f"roomkit_providers.{kind}", path}:
             raise
         raise ImportError(
-            f"{label} requires roomkit-providers. Run pip install 'roomkit-providers>=0.2.0'."
+            f"{label} requires roomkit-providers. Run pip install 'roomkit-providers>=0.6.0'."
         ) from exc
 
 

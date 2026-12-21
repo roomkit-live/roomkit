@@ -27,7 +27,7 @@ def test_optional_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "roomkit_providers.teams.botframework", None)
     assert isinstance(MockTeamsProvider(), TeamsProvider)
     config = TeamsConfig(app_id="bot", app_password="private")
-    with pytest.raises(ImportError, match="roomkit-providers>=0.2.0") as error:
+    with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as error:
         BotFrameworkTeamsProvider(config)
     assert "private" not in str(error.value)
     with pytest.raises(ImportError, match="roomkit-providers"):

@@ -427,10 +427,10 @@ kit = RoomKit(
 ### AI Providers
 
 ```python
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
-from roomkit.providers.mistral import MistralAIProvider, MistralConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+from roomkit_providers.llm.gemini import Gemini, GeminiConfig
+from roomkit_providers.llm.mistral import Mistral, MistralConfig
 from roomkit.providers.ai import (
     AIContext,
     AIProvider,

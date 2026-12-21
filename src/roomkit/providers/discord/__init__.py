@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.discord.base import DiscordProvider
 from roomkit.providers.discord.mock import MockDiscordProvider
 
@@ -24,3 +25,11 @@ __all__ = [
     "DiscordProvider",
     "MockDiscordProvider",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "DiscordBotProvider": "roomkit_providers.discord.bot.DiscordBot",
+        "DiscordConfig": "roomkit_providers.discord.bot.DiscordConfig",
+    },
+)

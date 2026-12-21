@@ -1,0 +1,57 @@
+"""Keep old imports usable without loading optional providers on startup."""
+
+from __future__ import annotations
+
+import sys
+import warnings
+from typing import Any
+
+
+def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str, str]) -> None:
+    """Warn on public access to migrated names, including lazy exports.
+
+    Preserve the original objects and type declarations. Resolving a name must
+    not import the replacement, which may require an optional native wheel.
+    """
+    package = namespace["__name__"]
+    previous = namespace.get("__getattr__")
+    bound = {name: namespace.pop(name) for name in replacements if name in namespace}
+
+    def resolve(name: str) -> object:
+        if name in bound:
+            value = bound[name]
+        elif previous is not None:
+            value = previous(name)
+        else:
+            raise AttributeError(f"module {package!r} has no attribute {name!r}")
+        if target := replacements.get(name):
+            # A from-import checks the attribute in importlib before reading it
+            # in the application. Only the latter should produce a warning.
+            caller = sys._getframe(1).f_globals.get("__name__", "")
+            if caller.partition(".")[0] not in {"importlib", "roomkit", "roomkit_providers"}:
+                module, _, symbol = target.rpartition(".")
+                warnings.warn(
+                    f"{package}.{name} is deprecated and will be removed in a future release. "
+                    f"Use 'from {module} import {symbol}' instead.",
+                    FutureWarning,
+                    stacklevel=2,
+                )
+        return value
+
+    namespace["__getattr__"] = resolve
+
+
+def require_provider_adapters() -> None:
+    """Check the installed binding only after loading an optional provider.
+
+    Before 0.6, client= delegated back to RoomKit and webhooks did not
+    accept transport=. Upgrading just the base SDK can leave that wheel in place.
+    """
+    from roomkit_providers import __version__
+
+    major, minor, *_ = __version__.split(".")
+    if (int(major), int(minor)) < (0, 6):
+        raise ImportError(
+            f"This operation requires roomkit-providers>=0.6.0 (installed {__version__}). "
+            "Run python -m pip install --upgrade 'roomkit-providers>=0.6.0'."
+        )

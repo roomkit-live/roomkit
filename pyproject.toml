@@ -39,37 +39,37 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 httpx = []
 # Chat, image generation and remote vision use native providers.
 # The OpenAI classifier and Gemini speech still require vendor SDKs.
-anthropic = ["roomkit-providers>=0.5.0"]
-openai = ["roomkit-providers>=0.5.0", "openai>=3,<4"]
-azure = ["roomkit-providers>=0.5.0"]
-vllm = ["roomkit-providers>=0.5.0"]
+anthropic = ["roomkit-providers>=0.6.0"]
+openai = ["roomkit-providers>=0.6.0", "openai>=3,<4"]
+azure = ["roomkit-providers>=0.6.0"]
+vllm = ["roomkit-providers>=0.6.0"]
 # Managed GGUF chat and System One classification share the native runtime.
-llamacpp = ["roomkit-providers>=0.5.0"]
-openrouter = ["roomkit-providers>=0.5.0"]
+llamacpp = ["roomkit-providers>=0.6.0"]
+openrouter = ["roomkit-providers>=0.6.0"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
-litellm = ["roomkit-providers>=0.5.0"]
-xai = ["roomkit-providers>=0.5.0"]
-meta = ["roomkit-providers>=0.5.0"]
-deepseek = ["roomkit-providers>=0.5.0"]
-minimax = ["roomkit-providers>=0.5.0"]
-kimi = ["roomkit-providers>=0.5.0"]
-cerebras = ["roomkit-providers>=0.5.0"]
+litellm = ["roomkit-providers>=0.6.0"]
+xai = ["roomkit-providers>=0.6.0"]
+meta = ["roomkit-providers>=0.6.0"]
+deepseek = ["roomkit-providers>=0.6.0"]
+minimax = ["roomkit-providers>=0.6.0"]
+kimi = ["roomkit-providers>=0.6.0"]
+cerebras = ["roomkit-providers>=0.6.0"]
 # Named `qwen-ai` rather than `qwen`: the Qwen *voice* extras below install
 # different packages for different subsystems, and an unqualified `qwen` would
 # read like the family's umbrella install rather than the chat provider.
-qwen-ai = ["roomkit-providers>=0.5.0"]
-ollama = ["roomkit-providers>=0.5.0"]
+qwen-ai = ["roomkit-providers>=0.6.0"]
+ollama = ["roomkit-providers>=0.6.0"]
 # No `httpx` extra: RoomKit hands the SDK its own httpx2 client
 # (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
 # its default since 3.0. 3.2 is the first with the Decisions API. Every
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
-gemini = ["roomkit-providers>=0.5.0", "google-genai>=3.2,<4"]
-mistral = ["roomkit-providers>=0.5.0"]
-polargrid = ["roomkit-providers>=0.5.0"]
+gemini = ["roomkit-providers>=0.6.0", "google-genai>=3.2,<4"]
+mistral = ["roomkit-providers>=0.6.0"]
+polargrid = ["roomkit-providers>=0.6.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
-typesafe = ["roomkit-providers>=0.5.0", "typesafe-sdk>=0.7.2,<0.8"]
+typesafe = ["roomkit-providers>=0.6.0", "typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["deepgram-sdk>=6.0.0"]
 # `sherpa-onnx-core` holds the native libraries (onnxruntime included) that
 # `sherpa-onnx` requires since 1.12.26. Every sherpa-onnx wheel declares it
@@ -142,7 +142,7 @@ mediapipe = ["mediapipe>=0.10"]
 rtp = ["aiortp>=0.7.0"]
 sip = ["aiosipua[rtp]>=0.7.1", "aiortp>=0.7.0"]
 webtransport = ["aioquic>=1.0"]
-twilio = ["twilio>=9.0"]
+twilio = ["twilio>=9.0", "roomkit-providers>=0.6.0"]
 phonenumbers = ["phonenumbers>=8.13"]
 pynacl = ["pynacl>=1.5"]
 # The same pin as `openai` above, so the two resolve together. The realtime
@@ -173,13 +173,13 @@ rime = ["websockets>=14.2"]
 opentelemetry = ["opentelemetry-api>=1.20", "opentelemetry-sdk>=1.20"]
 pyroscope = ["pyroscope-io>=1.0"]
 smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]
-telegram = ["roomkit-providers>=0.2.0"]
-teams = ["roomkit-providers>=0.2.0"]
-discord = ["roomkit-providers>=0.2.0"]
+telegram = ["roomkit-providers>=0.6.0"]
+teams = ["roomkit-providers>=0.6.0"]
+discord = ["roomkit-providers>=0.6.0"]
 # Only Buzz voice huddles still require buzzkit. Keep its wheel out of the
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
 # build it. Install explicitly with `pip install roomkit[buzz]`.
-buzz = ["roomkit-providers>=0.5.0", "buzzkit>=0.3.2", "soxr>=0.4"]
+buzz = ["roomkit-providers>=0.6.0", "buzzkit>=0.3.2", "soxr>=0.4"]
 # LiveKit SFU (ConferenceBackend). `livekit` is the realtime SDK — a compiled
 # wheel carrying LiveKit's Rust client — and `livekit-api` the server API. It
 # ships prebuilt `py3-none` wheels for Linux, macOS and Windows, so `dev` pulls
@@ -187,7 +187,7 @@ buzz = ["roomkit-providers>=0.5.0", "buzzkit>=0.3.2", "soxr>=0.4"]
 # nothing gates an SDK bump. Kept OUT of `providers`/`all`; install explicitly
 # with `pip install roomkit[livekit]`.
 livekit = ["livekit>=1.1", "livekit-api>=1.2"]
-whatsapp-personal = ["roomkit-providers>=0.5.0"]
+whatsapp-personal = ["roomkit-providers>=0.6.0"]
 postgres = ["asyncpg>=0.29"]
 redis = ["redis>=5.0.2"]
 # The v2 SDK only: it reads the snake_case model fields and httpx2, which 1.x
@@ -352,6 +352,8 @@ markers = [
 ]
 filterwarnings = [
     "error",
+    # Compatibility tests intentionally import deprecated provider names.
+    "ignore:roomkit[.].* is deprecated and will be removed in a future release[.] Use 'from roomkit_providers[.]:FutureWarning",
     "ignore:connect_voice\\(\\) is deprecated:DeprecationWarning",
     "ignore:disconnect_voice\\(\\) is deprecated:DeprecationWarning",
     "ignore:bind_voice_session\\(\\) is deprecated:DeprecationWarning",

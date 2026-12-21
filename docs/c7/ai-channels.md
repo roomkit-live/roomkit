@@ -6,13 +6,13 @@ AIChannel connects rooms to LLM providers. When a message is broadcast to an AI 
 
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
 ai = AIChannel(
     "ai-assistant",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="sk-ant-...",
         model="claude-opus-5",
     )),
@@ -95,16 +95,16 @@ Pick **Ollama** over the OpenAI-compat shim (`OpenAIAIProvider` pointed at `http
 
 ```python
 # OpenAI
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
-provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
+provider = OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
 
 # Gemini
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from roomkit_providers.llm.gemini import Gemini, GeminiConfig
 
 # Gemini Helium supports minimal, low, medium, high (default) and xhigh.
 # A turn's reasoning_effort overrides the configured level.
-provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
+provider = Gemini(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
 
 # Mock (for testing)
 from roomkit.providers.ai import MockAIProvider
@@ -492,11 +492,11 @@ Define tools as JSON schema and attach them to the AI channel:
 
 ```python
 from roomkit import AIChannel, ChannelCategory
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
 ai = AIChannel(
     "ai-assistant",
-    provider=OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
+    provider=OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
     system_prompt="You help users check the weather.",
     tools=[
         {
@@ -1652,7 +1652,7 @@ Some providers support extended thinking:
 ```python
 ai = AIChannel(
     "ai",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="...",
         model="claude-opus-5",
     )),
@@ -1727,9 +1727,9 @@ explicit `0` is sent, since `min_p=0.0` and `presence_penalty=0.0` are values
 rather than absences.
 
 ```python
-from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
+from roomkit_providers.llm.vllm import VLLMConfig, VLLM
 
-provider = create_vllm_provider(VLLMConfig(
+provider = VLLM(VLLMConfig(
     model="Qwen/Qwen3-8B",
     enable_thinking=False,
     presence_penalty=1.5,   # Qwen3's guidance for non-thinking mode

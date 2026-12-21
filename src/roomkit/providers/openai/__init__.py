@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig, OpenAIImageConfig
 from roomkit.providers.openai.image import OpenAIImageProvider
@@ -37,3 +38,13 @@ __all__ = [
     "OpenAILiveProvider",
     "OpenAIRealtimeProvider",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "OpenAIAIProvider": "roomkit_providers.llm.openai.OpenAI",
+        "OpenAIConfig": "roomkit_providers.llm.openai.OpenAIConfig",
+        "OpenAIImageConfig": "roomkit_providers.image.openai.OpenAIImageConfig",
+        "OpenAIImageProvider": "roomkit_providers.image.openai.OpenAIImage",
+    },
+)

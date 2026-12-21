@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.buzz.base import BuzzRelayProvider
 from roomkit.providers.buzz.mock import MockBuzzProvider
 
@@ -30,3 +31,11 @@ __all__ = [
     "BuzzRelayProvider",
     "MockBuzzProvider",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "BuzzConfig": "roomkit_providers.buzz.relay.BuzzConfig",
+        "BuzzProvider": "roomkit_providers.buzz.relay.Buzz",
+    },
+)

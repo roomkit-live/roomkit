@@ -54,7 +54,7 @@ from roomkit.providers.voicemeup.config import VoiceMeUpConfig
 from roomkit.providers.xai.ai import XAIAIProvider
 from roomkit.providers.xai.config import XAIConfig, XAIImageConfig
 from roomkit.providers.xai.image import XAIImageProvider
-from tests.http_timeout_fakes import read_and_close
+from tests.conftest import make_event
 
 # Distinctive on purpose: equal values would let a swapped connect/read pass.
 TIMEOUT = 42.0
@@ -84,10 +84,20 @@ def _sdk_module() -> MagicMock:
 
 async def _webhook_http() -> Any:
     cfg = HTTPProviderConfig(webhook_url="https://93.184.216.34/hook", **_TIMEOUTS)
-    transport = httpx2.MockTransport(lambda _: httpx2.Response(200))
-    client = WebhookHTTPProvider(cfg, transport=transport)._client
-    assert client is not None
-    return await read_and_close(client)
+    seen = []
+
+    def receive(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx2.Response(200, json={})
+
+    provider = WebhookHTTPProvider(cfg, transport=httpx2.MockTransport(receive))
+    try:
+        result = await provider.send(make_event(body="hi"), "recipient")
+        assert result.success
+    finally:
+        await provider.close()
+    [split] = seen
+    return httpx2.Timeout(**split)
 
 
 async def _openrouter_image() -> Any:

@@ -3,7 +3,7 @@ built as an integrator builds it, for the tests that walk all of them
 (RMK-2376): the proxy environment they build under, and the transport
 failures they turn into a result.
 
-An explicit transport exercises the SDK adapter. Otherwise the native client is used.
+The native provider sends through the application's transport when supplied.
 """
 
 from __future__ import annotations

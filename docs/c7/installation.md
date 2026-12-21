@@ -17,15 +17,12 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 ### AI Providers
 
 ```bash
-pip install roomkit[anthropic]    # Anthropic (Claude)
-pip install roomkit[openai]       # OpenAI chat and images
-pip install roomkit[gemini]       # Google Gemini
-pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.5.0
-pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.5.0
-pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.5.0
-pip install roomkit[vllm]         # vLLM local inference via RoomKit Providers
-pip install roomkit[azure]        # Azure OpenAI
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
+
+Import chat clients from `roomkit_providers.llm` and image clients from
+`roomkit_providers.image`. Named SDK extras such as `roomkit[anthropic]`
+remain available during migration.
 
 ### Voice — Speech-to-Text
 
@@ -79,7 +76,7 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-pip install "roomkit-providers>=0.2.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
@@ -97,7 +94,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.5.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.6.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -128,7 +125,7 @@ at resolution naming the two extras rather than backtracking onto an older
 Provider-specific API keys are passed via configuration objects, not environment variables. Example:
 
 ```python
-from roomkit.providers.anthropic import AnthropicConfig
+from roomkit_providers.llm.anthropic import AnthropicConfig
 
 config = AnthropicConfig(api_key="sk-ant-...", model="claude-opus-5")
 ```

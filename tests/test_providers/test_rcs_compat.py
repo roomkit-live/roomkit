@@ -31,7 +31,7 @@ def test_package_is_optional_until_use(vendor: str, monkeypatch: pytest.MonkeyPa
     monkeypatch.setitem(sys.modules, "roomkit_providers", None)
     monkeypatch.setitem(sys.modules, f"roomkit_providers.rcs.{vendor.lower()}", None)
     config = getattr(sdk, vendor + "RCSConfig")(**_VENDORS[vendor])
-    with pytest.raises(ImportError, match="pip install 'roomkit-providers>=0.2.0'") as err:
+    with pytest.raises(ImportError, match="pip install 'roomkit-providers>=0.6.0'") as err:
         getattr(sdk, vendor + "RCSProvider")(config)
     assert "private" not in str(err.value)
     with pytest.raises(ImportError, match="roomkit-providers"):

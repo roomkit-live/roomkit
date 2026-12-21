@@ -6,6 +6,7 @@ import contextlib
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit._version import __version__
 from roomkit.channels import (
     TOOL_FIND_TOOLS,
@@ -904,3 +905,16 @@ __all__ = [
     "get_llms_full_txt",
     "get_llms_txt",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "CerebrasAIProvider": "roomkit_providers.llm.cerebras.Cerebras",
+        "CerebrasConfig": "roomkit_providers.llm.cerebras.CerebrasConfig",
+        "GeminiClassifier": "roomkit_providers.classifiers.gemini.GeminiClassifier",
+        "JevClassifier": "roomkit_providers.classifiers.jev.JevClassifier",
+        "LlamaCppClassifier": "roomkit_providers.classifiers.llamacpp.LlamaCppClassifier",
+        "OpenAIClassifier": "roomkit_providers.classifiers.openai.OpenAIClassifier",
+        "SystemOneClassifier": "roomkit_providers.classifiers.system_one.SystemOneClassifier",
+    },
+)

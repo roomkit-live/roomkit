@@ -5,6 +5,7 @@ The speech-to-text model (Muse Voice Transcribe) lives beside the STT ABC, in
 implements, not with its vendor.
 """
 
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.meta.ai import MetaAIProvider
 from roomkit.providers.meta.config import MetaConfig, MetaImageConfig
 from roomkit.providers.meta.image import MetaImageProvider
@@ -15,3 +16,13 @@ __all__ = [
     "MetaImageConfig",
     "MetaImageProvider",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "MetaAIProvider": "roomkit_providers.llm.meta.Meta",
+        "MetaConfig": "roomkit_providers.llm.meta.MetaConfig",
+        "MetaImageConfig": "roomkit_providers.image.meta.MetaImageConfig",
+        "MetaImageProvider": "roomkit_providers.image.meta.MetaImage",
+    },
+)

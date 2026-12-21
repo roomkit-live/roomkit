@@ -9,16 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- **WhatsApp Personal uses a linked device from `roomkit-providers>=0.5.0`.**
-  Keep the public source and provider imports. Pair a test account explicitly
+- HTTP webhooks now require `roomkit-providers>=0.6.0` even when the application
+  supplies a transport. Twilio WhatsApp uses the same package for both directions.
+
+### Deprecated
+
+- Public imports of migrated clients, their configurations and webhook readers
+  emit a `FutureWarning` with the new import. Move application code to
+  `roomkit_providers` before these aliases are removed. See the
+  [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md).
+
+### Provider migration
+
+- **WhatsApp Personal uses a linked device from `roomkit-providers>=0.6.0`.**
+  Import from `roomkit_providers.whatsapp.personal`. Pair a test account
   in a new private directory and pass `WhatsAppDevice(directory)` instead of
   `db=`. No Neonize database is read or migrated. The native source replaces
   raw client access, callbacks and presence helpers with typed operations.
   Use `send_text`, `send_typing`, `react_to_private` or `react_to_group` on the
   source. The text channel supports text and buttons. Generic media sends,
   read receipts and native edits/deletes are no longer advertised.
-- **Buzz text uses the native relay.** Keep `BuzzRelaySource` and
-  `BuzzProvider`. Use the paired provider for sends and reactions. The
+- **Buzz text uses the native relay.** Import `BuzzRelay` and `Buzz`
+  from `roomkit_providers.buzz.relay`. Use the pair for sends and reactions. The
   source no longer exposes a BuzzKit `client`. Voice huddles still use BuzzKit.
 
 ### Security
@@ -31,13 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - OpenAI, Gemini, Jev and System One classifiers use the native clients in
-  `roomkit-providers>=0.5.0`. The SDK keeps its model defaults. An explicit
+  `roomkit-providers>=0.6.0`. The SDK keeps its model defaults. An explicit
   `client=` still uses the supplied Python SDK client and leaves it open.
   OpenAI and Gemini reject implicit gateways they cannot honor. Pass a
   configured client for custom routing.
 
 - **Image generation and remote vision now use RoomKit Providers.** Install
-  `roomkit-providers>=0.5.0` or the corresponding extra. Existing SDK
+  `roomkit-providers>=0.6.0` or the corresponding extra. Existing SDK
   constructors delegate to the native clients for OpenAI, Azure, Gemini,
   Meta, OpenRouter and xAI images and for OpenAI and Gemini frame analysis.
   Use JSON-compatible options for Gemini vision and catch `ProviderError`
@@ -45,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it directly and relied on the Azure, Meta or xAI extra.
 
 - **All 19 chat constructors use RoomKit Providers.** Install
-  `roomkit-providers>=0.5.0` or the corresponding RoomKit extra. The
+  `roomkit-providers>=0.6.0` or the corresponding RoomKit extra. The
   `providers` and `all` extras now install the native package too. The
   public constructors, subclasses and offline catalogs keep working.
   An installed vendor SDK no longer selects a different chat implementation.
@@ -56,33 +68,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every request. PolarGrid reports the selected edge through `connected_region()`.
 
 - **Managed llama.cpp chat and System One classification use
-  `roomkit-providers>=0.5.0`.** Use `roomkit[llamacpp]` for a dedicated installation.
-  Keep the existing imports for `LlamaCppAIProvider`, `LlamaCppConfig` and
-  `LlamaCppClassifier`. The native runtime owns the pinned build, checksums
+  `roomkit-providers>=0.6.0`.** Use `roomkit[llamacpp]` for a dedicated installation.
+  Use `roomkit_providers.llm.llamacpp` for chat and
+  `roomkit_providers.classifiers.llamacpp` for classification. The native runtime owns the pinned build, checksums
   and server lifecycle. The child inherits a limited environment and startup
   errors omit raw server output. For an existing System One endpoint,
   `SystemOneClassifier` still uses `roomkit[typesafe]`.
 
-- **Mistral chat now uses `roomkit-providers>=0.5.0`.** Use `roomkit[mistral]` for Mistral alone. Keep the existing imports for `MistralAIProvider` and
-  `MistralConfig`. Recreate the client after changing its configuration.
+- **Mistral chat now uses `roomkit-providers>=0.6.0`.** Use `roomkit[mistral]` for Mistral alone. Import
+  `Mistral` and `MistralConfig` from `roomkit_providers.llm.mistral`. Recreate the client after changing its configuration.
   The offline catalog still works with the SDK alone. A failed
   `list_models()` raises `ProviderError`. Install `mistralai` separately
   if your application imports it directly. The `mistral-voice` extra is unchanged.
 
-- **Ollama chat now runs through `roomkit-providers>=0.5.0`.** Use `roomkit[ollama]` for Ollama alone. The existing provider and configuration imports still
+- **Ollama chat now runs through `roomkit-providers>=0.6.0`.** Use `roomkit[ollama]` for Ollama alone. The existing provider and configuration imports still
   work. Recreate the client after a settings change. The offline catalog
   remains available with the SDK alone. Applications that import `ollama`
   directly must install it separately. A failed `list_models()` now raises
   `ProviderError`, as a failed generation does.
 
-- **Generic HTTP webhooks use `roomkit-providers>=0.2.0`.** Install it for default delivery and parsing. Existing imports and request overrides still work. Recreate the provider after changing the endpoint or credentials. Passing `transport=` keeps the entire POST on the supplied `httpx2` transport.
-- **Discord now uses the native gateway and REST client in `roomkit-providers>=0.2.0`.** Install `roomkit[discord]` or add the package explicitly when using `roomkit[providers]` or `roomkit[all]`. The SDK keeps its channel, mock, configuration, source and provider imports. Code calling `discord.py` directly must migrate. The SDK source's `client` property exposes the active native gateway, and custom parsers receive the binding's `DiscordMessage` view. Use the paired provider for sends and reactions. Recreate the gateway and bot together after changing the token or intents. Restarting the same gateway reuses its original settings.
-- **Microsoft Teams now uses `roomkit-providers>=0.2.0` for Bot Framework delivery, signature verification, activity parsing and the roster.** Install `roomkit[teams]` or add the provider package explicitly when upgrading from `roomkit[providers]` or `roomkit[all]`. Existing SDK imports keep working. The SDK retains its channel, configuration, conversation store, member type and mock. The connector no longer installs `botbuilder-core`. The native client refuses legacy 1024-bit signing keys and does not automatically repeat ambiguous sends.
-- **Telegram delivery and update parsing now use `roomkit-providers>=0.2.0`.** Install `roomkit[telegram]` or add the provider package explicitly if you use `roomkit[providers]` or `roomkit[all]`. The channel, configuration, mock and existing `roomkit.providers.telegram` imports remain available. New applications can import `TelegramBot` and `TelegramConfig` from `roomkit_providers.telegram.botapi`. Recreate the client when rotating credentials. Markdown rendering no longer requires `telegramify-markdown`.
-- **Facebook Messenger now requires `roomkit-providers>=0.2.0` for delivery, signature verification and webhook parsing.** Existing `roomkit.providers.messenger` imports still work. The SDK keeps the channel, configuration, provider interface and mock. For new integrations use `roomkit_providers.messenger.facebook`. Recreate the client after rotating credentials.
-- **Twilio and Telnyx RCS now require `roomkit-providers>=0.2.0` for delivery and webhook handling.** Keep existing SDK imports or use `roomkit_providers.rcs.twilio.TwilioRCS` and `roomkit_providers.rcs.telnyx.TelnyxRCS` directly. The SDK still provides `RCSChannel`, mocks and configuration validation on its own. Rebuild clients after credential changes. The current Telnyx endpoint cannot enforce `fallback=False`.
-- **Twilio, Telnyx, Sinch and VoiceMeUp now require `roomkit-providers>=0.2.0` for SMS delivery and webhook parsing.** Twilio WhatsApp shares this dependency. Existing imports, configuration validation and mocks remain available in the SDK. For new applications use `roomkit_providers.sms`. Recreate providers after rotating credentials. The SDK preserves webhook timestamp offsets and removes phone numbers from split MMS diagnostics, including with the 0.2.0 binding.
-- **SendGrid and Elastic Email require `roomkit-providers>=0.2.0` for delivery.** Existing `roomkit.providers.sendgrid` and `roomkit.providers.elasticemail` imports and configuration validation still work with the SDK alone. New code can import `SendGrid` from `roomkit_providers.email.sendgrid` or `ElasticEmail` from `roomkit_providers.email.elasticemail`. Recreate the provider when rotating credentials.
+- **Generic HTTP webhooks use `roomkit-providers>=0.6.0`.** Install it for delivery, custom transports and parsing. Existing imports and request overrides still work. Recreate the provider after changing the endpoint or credentials. Passing `transport=` keeps the entire POST on the supplied `httpx2` transport.
+- **Discord now uses the native gateway and REST client in `roomkit-providers>=0.6.0`.** Install `roomkit[discord]` or use the `providers` or `all` extra. The SDK keeps its channel, mock, configuration, source and provider imports. Code calling `discord.py` directly must migrate. The SDK source's `client` property exposes the active native gateway, and custom parsers receive the binding's `DiscordMessage` view. Use the paired provider for sends and reactions. Recreate the gateway and bot together after changing the token or intents. Restarting the same gateway reuses its original settings.
+- **Microsoft Teams now uses `roomkit-providers>=0.6.0` for Bot Framework delivery, signature verification, activity parsing and the roster.** Install `roomkit[teams]` or use the `providers` or `all` extra. Existing SDK imports keep working. The SDK retains its channel, configuration, conversation store, member type and mock. The connector no longer installs `botbuilder-core`. The native client refuses legacy 1024-bit signing keys and does not automatically repeat ambiguous sends.
+- **Telegram delivery and update parsing now use `roomkit-providers>=0.6.0`.** Install `roomkit[telegram]` or use the `providers` or `all` extra. The channel, configuration, mock and existing `roomkit.providers.telegram` imports remain available. New applications can import `TelegramBot` and `TelegramConfig` from `roomkit_providers.telegram.botapi`. Recreate the client when rotating credentials. Markdown rendering no longer requires `telegramify-markdown`.
+- **Facebook Messenger now requires `roomkit-providers>=0.6.0` for delivery, signature verification and webhook parsing.** Existing `roomkit.providers.messenger` imports still work. The SDK keeps the channel, configuration, provider interface and mock. For new integrations use `roomkit_providers.messenger.facebook`. Recreate the client after rotating credentials.
+- **Twilio and Telnyx RCS now require `roomkit-providers>=0.6.0` for delivery and webhook handling.** Use `roomkit_providers.rcs.twilio.TwilioRCS` and `roomkit_providers.rcs.telnyx.TelnyxRCS` directly. The SDK still provides `RCSChannel`, mocks and configuration validation on its own. Rebuild clients after credential changes. The current Telnyx endpoint cannot enforce `fallback=False`.
+- **Twilio, Telnyx, Sinch and VoiceMeUp now require `roomkit-providers>=0.6.0` for SMS delivery and webhook parsing.** Twilio WhatsApp shares this dependency. Existing imports, configuration validation and mocks remain available in the SDK. For new applications use `roomkit_providers.sms`. Recreate providers after rotating credentials. The SDK preserves webhook timestamp offsets and removes phone numbers from split MMS diagnostics.
+- **SendGrid and Elastic Email require `roomkit-providers>=0.6.0` for delivery.** Existing `roomkit.providers.sendgrid` and `roomkit.providers.elasticemail` imports and configuration validation still work with the SDK alone. New code can import `SendGrid` from `roomkit_providers.email.sendgrid` or `ElasticEmail` from `roomkit_providers.email.elasticemail`. Recreate the provider when rotating credentials.
 - Importing RoomKit, its classifier contracts or its video contracts no longer loads vendor configurations. The same public names are available on demand.
 
 ## [0.126.0] — 2026-12-19
