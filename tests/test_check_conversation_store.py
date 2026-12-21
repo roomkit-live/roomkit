@@ -70,3 +70,26 @@ async def test_each_check_gets_its_own_store_and_closes_it_before_the_next() -> 
 
     await check_conversation_store(open_store)
     assert opened > 1 and not active
+
+
+async def test_a_refused_write_must_leave_no_read_marker() -> None:
+    class KeepsMarker(InMemoryStore):
+        leaked = False
+
+        async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
+            try:
+                await super().mark_read(room_id, channel_id, event_id)
+            except ValueError:
+                self.leaked = True
+                raise
+
+        async def list_read_markers(self, room_id: str) -> dict[str, int]:
+            if self.leaked:
+                return {"sms": 0}
+            return await super().list_read_markers(room_id)
+
+    async def open_store() -> KeepsMarker:
+        return KeepsMarker()
+
+    with pytest.raises(AssertionError, match="read markers"):
+        await check_conversation_store(open_store)

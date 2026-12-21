@@ -76,6 +76,7 @@ async def _member_text(store: ConversationStore) -> None:
     same(await store.get_identity("other"), None, "invalid identity")
     same(await store.list_tasks(ROOM), [task], "tasks")
     same(await store.list_observations(ROOM), [], "observations")
+    same(await store.list_read_markers(ROOM), {}, "read markers")
 
 
 async def _verification_text(store: ConversationStore) -> None:
