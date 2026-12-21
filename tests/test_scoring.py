@@ -274,6 +274,7 @@ async def _seed_observations(
 ) -> None:
     """Seed observations into the store for testing."""
     global _obs_counter  # noqa: PLW0603
+    await store.create_room(Room(id=room_id))
     base = base_time or datetime.now(UTC)
     for i, (dim, val) in enumerate(scores):
         _obs_counter += 1
@@ -387,6 +388,7 @@ class TestQualityTracker:
         store = InMemoryStore()
         now = datetime.now(UTC)
         old = now - timedelta(hours=48)
+        await store.create_room(Room(id="r1"))
         # Old observations
         for i in range(3):
             await store.add_observation(

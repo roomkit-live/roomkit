@@ -373,10 +373,16 @@ def _mark_edits_deleted(conn: sqlite3.Connection, room_id: str, target_id: str) 
 
 
 @contextmanager
-def _write_transaction(conn: sqlite3.Connection) -> Generator[None, None, None]:
-    """Run one immediate SQLite transaction with reliable rollback."""
+def _write_transaction(
+    conn: sqlite3.Connection, *, room_id: str | None = None
+) -> Generator[None, None, None]:
+    """Check a required room under the same write lock as its child record."""
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if room_id is not None:
+            held = conn.execute("SELECT 1 FROM rooms WHERE id = ?", (room_id,))
+            if held.fetchone() is None:
+                raise RoomNotFoundError(room_id)
         yield
         conn.execute("COMMIT")
     except BaseException:
@@ -1717,7 +1723,7 @@ class SQLiteStore(ConversationStore):
 
     def _x_add_event(self, event: RoomEvent) -> RoomEvent:
         conn = self._db()
-        with _write_transaction(conn):
+        with _write_transaction(conn, room_id=event.room_id):
             self._write_event_row(conn, event)
         return event
 
@@ -2065,13 +2071,14 @@ class SQLiteStore(ConversationStore):
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         refuse_unwritable(event)
+        refuse_unkept("an event", room_id=room_id)
         event = json_formed(event)
         with self._values_withheld("an event"):
             return await self._run(self._x_add_event_auto_index, room_id, event)
 
     def _x_add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         conn = self._db()
-        with _write_transaction(conn):
+        with _write_transaction(conn, room_id=room_id):
             index = self._reserve_event_index(conn, room_id)
             indexed = event.model_copy(update={"index": index})
             self._write_event_row(conn, indexed)
@@ -2086,6 +2093,7 @@ class SQLiteStore(ConversationStore):
         activity: bool = True,
     ) -> RoomEvent:
         refuse_unwritable(event, target)
+        refuse_unkept("an event", room_id=room_id)
         event = json_formed(event)
         target = json_formed(target)
         with self._values_withheld("an event"):
@@ -2106,6 +2114,9 @@ class SQLiteStore(ConversationStore):
         resumes a PAUSED room (RFC §5.1)."""
         conn = self._db()
         with _write_transaction(conn):
+            row = conn.execute("SELECT * FROM rooms WHERE id = ?", (room_id,)).fetchone()
+            if row is None:
+                raise RoomNotFoundError(room_id)
             if target is not None:
                 held = conn.execute(
                     "SELECT 1 FROM events WHERE id = ? AND room_id = ?", (target.id, room_id)
@@ -2118,21 +2129,19 @@ class SQLiteStore(ConversationStore):
             index = self._reserve_event_index(conn, room_id)
             indexed = event.model_copy(update={"index": index})
             self._write_event_row(conn, indexed)
-            row = conn.execute("SELECT * FROM rooms WHERE id = ?", (room_id,)).fetchone()
-            if row is not None:
-                room = self._row_to_room(row)
-                room = room.model_copy(
-                    update={
-                        # The tally, incremented — never a recount (see base).
-                        "event_count": room.event_count + 1,
-                        "latest_index": indexed.index,
-                        **committed_state(room, activity),
-                    }
-                )
-                conn.execute(
-                    "UPDATE rooms SET status=?, data=? WHERE id=?",
-                    (str(room.status), room.model_dump_json(), room_id),
-                )
+            room = self._row_to_room(row)
+            room = room.model_copy(
+                update={
+                    # The tally, incremented — never a recount (see base).
+                    "event_count": room.event_count + 1,
+                    "latest_index": indexed.index,
+                    **committed_state(room, activity),
+                }
+            )
+            conn.execute(
+                "UPDATE rooms SET status=?, data=? WHERE id=?",
+                (str(room.status), room.model_dump_json(), room_id),
+            )
         return indexed
 
     # -- Full-text search --------------------------------------------------
@@ -2194,20 +2203,22 @@ class SQLiteStore(ConversationStore):
             return await self._run(self._x_put_binding, binding)
 
     def _x_put_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        self._db().execute(
-            """INSERT INTO bindings(room_id, channel_id, participant_id, channel_type, data)
-               VALUES(?, ?, ?, ?, ?)
-               ON CONFLICT(room_id, channel_id) DO UPDATE SET
-                   participant_id=excluded.participant_id,
-                   channel_type=excluded.channel_type, data=excluded.data""",
-            (
-                binding.room_id,
-                binding.channel_id,
-                binding.participant_id,
-                str(binding.channel_type) if binding.channel_type else None,
-                binding.model_dump_json(),
-            ),
-        )
+        conn = self._db()
+        with _write_transaction(conn, room_id=binding.room_id):
+            conn.execute(
+                """INSERT INTO bindings(room_id, channel_id, participant_id, channel_type, data)
+                   VALUES(?, ?, ?, ?, ?)
+                   ON CONFLICT(room_id, channel_id) DO UPDATE SET
+                       participant_id=excluded.participant_id,
+                       channel_type=excluded.channel_type, data=excluded.data""",
+                (
+                    binding.room_id,
+                    binding.channel_id,
+                    binding.participant_id,
+                    str(binding.channel_type) if binding.channel_type else None,
+                    binding.model_dump_json(),
+                ),
+            )
         return binding
 
     async def get_binding(self, room_id: str, channel_id: str) -> ChannelBinding | None:
@@ -2275,10 +2286,7 @@ class SQLiteStore(ConversationStore):
     def _x_add_participant(self, participant: Participant) -> Participant:
         """*participant* into its room, which the store holds (RFC §14.3)."""
         conn = self._db()
-        with _write_transaction(conn):
-            held = conn.execute("SELECT 1 FROM rooms WHERE id = ?", (participant.room_id,))
-            if held.fetchone() is None:
-                raise RoomNotFoundError(participant.room_id)
+        with _write_transaction(conn, room_id=participant.room_id):
             taken = conn.execute(
                 "SELECT 1 FROM participants WHERE room_id = ? AND id = ?",
                 (participant.room_id, participant.id),
@@ -2765,7 +2773,11 @@ class SQLiteStore(ConversationStore):
     async def add_task(self, task: Task) -> Task:
         task = json_formed_record(task)
         with self._values_withheld("a task"):
-            return await self._run(self._x_put_task, task)
+            return await self._run(self._x_add_task, task)
+
+    def _x_add_task(self, task: Task) -> Task:
+        with _write_transaction(self._db(), room_id=task.room_id):
+            return self._x_put_task(task)
 
     async def update_task(self, task: Task) -> Task:
         task = json_formed_record(task)
@@ -2823,10 +2835,12 @@ class SQLiteStore(ConversationStore):
             return await self._run(self._x_add_observation, observation)
 
     def _x_add_observation(self, observation: Observation) -> Observation:
-        self._db().execute(
-            "INSERT OR REPLACE INTO observations(id, room_id, data) VALUES(?, ?, ?)",
-            (observation.id, observation.room_id, observation.model_dump_json()),
-        )
+        conn = self._db()
+        with _write_transaction(conn, room_id=observation.room_id):
+            conn.execute(
+                "INSERT OR REPLACE INTO observations(id, room_id, data) VALUES(?, ?, ?)",
+                (observation.id, observation.room_id, observation.model_dump_json()),
+            )
         return observation
 
     async def list_observations(self, room_id: str) -> list[Observation]:

@@ -165,6 +165,12 @@ class InMemoryStore(ConversationStore):
                 if not rooms:
                     del self._participant_room_index[pid]
 
+    def _require_room(self, room_id: str) -> Room:
+        room = self._rooms.get(room_id)
+        if room is None:
+            raise RoomNotFoundError(room_id)
+        return room
+
     def _lock_for(self, room_id: str) -> asyncio.Lock:
         """Return (or create) the asyncio.Lock for a room."""
         if room_id not in self._room_locks:
@@ -504,6 +510,7 @@ class InMemoryStore(ConversationStore):
         # a deep copy per event per read.
         refuse_unwritable(event)
         event = json_formed(event)
+        self._require_room(event.room_id)
         self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
         event = event.model_copy(deep=True)
@@ -843,8 +850,10 @@ class InMemoryStore(ConversationStore):
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         """Atomically reserve the room's next monotonic index and append."""
         refuse_unwritable(event)
+        refuse_unkept("an event", room_id=room_id)
         event = json_formed(event)
         async with self._lock_for(room_id):
+            self._require_room(room_id)
             self._refuse_taken_key(room_id, event)
             events = self._room_events.setdefault(room_id, [])
             indexed = event.model_copy(
@@ -873,9 +882,11 @@ class InMemoryStore(ConversationStore):
         holds it. Only an *activity* commit moves ``last_activity_at`` and
         resumes a PAUSED room (RFC §5.1)."""
         refuse_unwritable(event, target)
+        refuse_unkept("an event", room_id=room_id)
         event = json_formed(event)
         target = json_formed(target)
         async with self._lock_for(room_id):
+            room = self._require_room(room_id)
             self._refuse_the_commit(room_id, event, target)
             if target is not None:
                 self._write_the_rewrite(target)
@@ -890,26 +901,28 @@ class InMemoryStore(ConversationStore):
                 self._idempotency.setdefault(room_id, {})[
                     (indexed.source.channel_id, indexed.idempotency_key)
                 ] = indexed.id
-            room = self._rooms.get(room_id)
-            if room is not None:
-                self._rooms[room_id] = room.model_copy(
-                    update={
-                        # "event_count += 1" (RFC §10.1 step 12), not a recount.
-                        # len(events) would be free here, but it would make this
-                        # store disagree with a persistent one after a deletion:
-                        # the counter is best-effort and the two must drift the
-                        # same way, or a test passing on one fails on the other.
-                        "event_count": room.event_count + 1,
-                        "latest_index": index,
-                        **committed_state(room, activity),
-                    }
-                )
+            self._rooms[room_id] = room.model_copy(
+                update={
+                    # "event_count += 1" (RFC §10.1 step 12), not a recount.
+                    # len(events) would be free here, but it would make this
+                    # store disagree with a persistent one after a deletion:
+                    # the counter is best-effort and the two must drift the
+                    # same way, or a test passing on one fails on the other.
+                    "event_count": room.event_count + 1,
+                    "latest_index": index,
+                    **committed_state(room, activity),
+                }
+            )
             return indexed
 
     # Binding operations
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
+        return self._put_binding(binding)
+
+    def _put_binding(self, binding: ChannelBinding) -> ChannelBinding:
         binding = json_formed_record(binding)
+        self._require_room(binding.room_id)
         binding = binding.model_copy(deep=True)
         self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
         self._index_binding(binding)
@@ -922,11 +935,7 @@ class InMemoryStore(ConversationStore):
         return channel_id in self._bindings.get(room_id, {})
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = json_formed_record(binding)
-        binding = binding.model_copy(deep=True)
-        self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
-        self._index_binding(binding)
-        return binding
+        return self._put_binding(binding)
 
     async def remove_binding(self, room_id: str, channel_id: str) -> bool:
         room_bindings = self._bindings.get(room_id, {})
@@ -944,8 +953,7 @@ class InMemoryStore(ConversationStore):
 
     async def add_participant(self, participant: Participant) -> Participant:
         participant = json_formed_record(participant)
-        if participant.room_id not in self._rooms:
-            raise RoomNotFoundError(participant.room_id)
+        self._require_room(participant.room_id)
         if participant.id in self._participants.get(participant.room_id, {}):
             raise participant_exists(participant)
         participant = participant.model_copy(deep=True)
@@ -1143,6 +1151,7 @@ class InMemoryStore(ConversationStore):
 
     async def add_task(self, task: Task) -> Task:
         task = json_formed_record(task)
+        self._require_room(task.room_id)
         self._tasks[task.id] = task
         self._room_tasks.setdefault(task.room_id, []).append(task.id)
         return task
@@ -1169,6 +1178,7 @@ class InMemoryStore(ConversationStore):
 
     async def add_observation(self, observation: Observation) -> Observation:
         observation = json_formed_record(observation)
+        self._require_room(observation.room_id)
         self._observations[observation.id] = observation
         self._room_observations.setdefault(observation.room_id, []).append(observation.id)
         return observation

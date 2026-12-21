@@ -118,6 +118,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Writes of events, bindings, tasks and observations to a missing room now
+  raise `RoomNotFoundError` across the in-memory, SQLite and PostgreSQL stores.
+  Creating that room later starts an empty conversation.
+
 - **Combined audio-video calls record their video** (`AudioVideoChannel` and `RealtimeAudioVideoChannel`): a `VideoPipelineConfig` with a `recorder` and a `recording_config` recorded nothing there, only in `VideoChannel`. The file holds the processed frames and is finalized at hangup. A recorder that refuses to start refuses the call.
 - A combined call under a `video_bridge` whose transport fails to switch its video to passthrough leaves nothing behind, where the call stayed bound. Frames still queued when a video track ends no longer reach the taps and vision.
 - `RealtimeAVBridge` sends encoded video on every backend with a `video` facet, where only SIP calls received it. A late packet of an ended call no longer reaches a new call that reuses its id, in either direction.

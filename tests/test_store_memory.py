@@ -406,6 +406,7 @@ class TestIdentityOperations:
 
 class TestTaskOperations:
     async def test_add_and_get(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
         task = Task(id="t1", room_id="r1", title="Follow up")
         await store.add_task(task)
         result = await store.get_task("t1")
@@ -416,6 +417,8 @@ class TestTaskOperations:
         assert await store.get_task("nope") is None
 
     async def test_list_tasks_by_room(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
+        await store.create_room(Room(id="r2"))
         await store.add_task(Task(id="t1", room_id="r1", title="Task 1"))
         await store.add_task(Task(id="t2", room_id="r1", title="Task 2"))
         await store.add_task(Task(id="t3", room_id="r2", title="Task 3"))
@@ -423,6 +426,7 @@ class TestTaskOperations:
         assert len(tasks) == 2
 
     async def test_list_tasks_by_status(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
         await store.add_task(Task(id="t1", room_id="r1", title="Pending", status="pending"))
         await store.add_task(Task(id="t2", room_id="r1", title="Done", status="completed"))
         pending = await store.list_tasks("r1", status="pending")
@@ -430,6 +434,7 @@ class TestTaskOperations:
         assert pending[0].title == "Pending"
 
     async def test_update_task(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
         task = Task(id="t1", room_id="r1", title="Follow up")
         await store.add_task(task)
         task.status = "completed"
@@ -441,6 +446,7 @@ class TestTaskOperations:
 
 class TestObservationOperations:
     async def test_add_and_list(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
         obs = Observation(
             id="obs1",
             room_id="r1",
@@ -454,6 +460,8 @@ class TestObservationOperations:
         assert observations[0].category == "sentiment"
 
     async def test_list_by_room(self, store: InMemoryStore) -> None:
+        await store.create_room(Room(id="r1"))
+        await store.create_room(Room(id="r2"))
         await store.add_observation(
             Observation(id="obs1", room_id="r1", channel_id="ai1", content="a")
         )
