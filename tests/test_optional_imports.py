@@ -61,7 +61,9 @@ clients = [
     OpenAIVisionProvider()._get_client(),
     OpenAIClassifier(api_key="k")._client,
 ]
-print(len(clients), sorted({type(client.timeout).__name__ for client in clients}))
+native, sdk = clients[:5], clients[5:]
+assert all(type(client).__module__.startswith("roomkit_providers.llm.") for client in native)
+print(len(clients), sorted({type(client.timeout).__name__ for client in sdk}))
 """
 
 

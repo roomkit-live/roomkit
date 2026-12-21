@@ -29,52 +29,45 @@ classifiers = [
 # httpx2 2.17: from 2.14 a NO_PROXY range (10.0.0.0/8, fd00::/8) exempts the
 # addresses in it, where 2.13 sent them to the proxy; 2.17 refuses another
 # package's Timeout. A base dependency, so the floor holds for the clients the
-# SDKs build on it too (openai, anthropic, mcp), whose own floors
-# (2.0 to 2.13) let 2.13 in. Capped below 3.0 as openai, anthropic and
+# SDKs build on it too (openai, mcp), whose own floors
+# (2.0 to 2.13) let 2.13 in. Capped below 3.0 as openai and
 # google-genai are (RMK-2376).
 dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 
 [project.optional-dependencies]
-# Empty: every client RoomKit builds runs on httpx2, a base dependency. The
-# SDKs still on httpx (polargrid-sdk) install it themselves. Kept so
-# an install line naming it still resolves (RMK-2376).
+# Retained for existing install commands. httpx2 is a core dependency.
 httpx = []
-# Capped below 2.0: the 0.x -> 1.x move (httpx2, no sampling kwargs on
-# `messages.stream()`) broke the provider without a test noticing (RMK-236).
-anthropic = ["anthropic>=1.8,<2"]
-# 3.x only: that major runs on httpx2 and installs no `httpx`, and every client
-# RoomKit builds on the SDK takes httpx2's types (the `transport=` a host
-# passes, the SDK's own `Timeout`). Capped below 4.0 as anthropic is below 2.0:
-# a major of this SDK is a port with its tests, not a bump. The floor is the
-# oldest release the provider tests ran against (3.0.0).
-openai = ["openai>=3,<4"]
-azure = ["openai>=3,<4"]
-vllm = ["openai>=3,<4"]
+# Chat runs through the native providers. Keep vendor SDKs only where
+# other features in the same extra (images, vision, speech) use them.
+anthropic = ["roomkit-providers>=0.4.0"]
+openai = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
+azure = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
+vllm = ["roomkit-providers>=0.4.0"]
 # Managed GGUF chat and System One classification share the native runtime.
-llamacpp = ["roomkit-providers>=0.3.1"]
-openrouter = ["openai>=3,<4"]
+llamacpp = ["roomkit-providers>=0.4.0"]
+openrouter = ["roomkit-providers>=0.4.0"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
-litellm = ["openai>=3,<4"]
-xai = ["openai>=3,<4"]
-meta = ["openai>=3,<4"]
-deepseek = ["openai>=3,<4"]
-minimax = ["openai>=3,<4"]
-kimi = ["openai>=3,<4"]
-cerebras = ["openai>=3,<4"]
+litellm = ["roomkit-providers>=0.4.0"]
+xai = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
+meta = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
+deepseek = ["roomkit-providers>=0.4.0"]
+minimax = ["roomkit-providers>=0.4.0"]
+kimi = ["roomkit-providers>=0.4.0"]
+cerebras = ["roomkit-providers>=0.4.0"]
 # Named `qwen-ai` rather than `qwen`: the Qwen *voice* extras below install
 # different packages for different subsystems, and an unqualified `qwen` would
 # read like the family's umbrella install rather than the chat provider.
-qwen-ai = ["openai>=3,<4"]
-ollama = ["roomkit-providers>=0.3.0"]
+qwen-ai = ["roomkit-providers>=0.4.0"]
+ollama = ["roomkit-providers>=0.4.0"]
 # No `httpx` extra: RoomKit hands the SDK its own httpx2 client
 # (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
 # its default since 3.0. 3.2 is the first with the Decisions API. Every
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
-gemini = ["google-genai>=3.2,<4"]
-mistral = ["roomkit-providers>=0.3.1"]
-polargrid = ["polargrid-sdk>=0.10.0,<0.11"]
+gemini = ["roomkit-providers>=0.4.0", "google-genai>=3.2,<4"]
+mistral = ["roomkit-providers>=0.4.0"]
+polargrid = ["roomkit-providers>=0.4.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["deepgram-sdk>=6.0.0"]

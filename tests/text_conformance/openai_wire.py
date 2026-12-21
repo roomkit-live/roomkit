@@ -19,7 +19,6 @@ from urllib.parse import urlsplit
 
 import httpx
 import httpx2
-import openai
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.azure.ai import AzureAIProvider
@@ -226,8 +225,8 @@ def _response(script: Script, vendor: _Vendor) -> dict[str, Any]:
     }
 
 
-def _client(script: Script, vendor: _Vendor, requests: list[Any]) -> openai.AsyncOpenAI:
-    """The ``openai`` client whose HTTP transport answers *script*."""
+def _transport(script: Script, vendor: _Vendor, requests: list[Any]) -> httpx2.MockTransport:
+    """A trusted transport answering *script*."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
@@ -237,10 +236,7 @@ def _client(script: Script, vendor: _Vendor, requests: list[Any]) -> openai.Asyn
             return httpx2.Response(200, headers=headers, content=_stream(script, vendor))
         return httpx2.Response(200, json=_response(script, vendor))
 
-    http = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
-    return openai.AsyncOpenAI(
-        api_key="k", base_url="http://wire.test/v1", http_client=http, max_retries=0
-    )
+    return httpx2.MockTransport(answer)
 
 
 # A managed process must bind the chosen port itself. Forward only chat
@@ -312,7 +308,7 @@ class OpenAIWire(ChatDriver):
     def __init__(
         self,
         provider_cls: type[AIProvider],
-        build: Callable[[], AIProvider],
+        build: Callable[[httpx2.MockTransport], AIProvider],
         *,
         label: str,
         vendor: _Vendor | None = None,
@@ -332,9 +328,7 @@ class OpenAIWire(ChatDriver):
         self.accepted_names = accepted_names
 
     def provider(self, script: Script) -> AIProvider:
-        provider = self._build()
-        provider._client = _client(script, self._vendor, self.requests)  # type: ignore[attr-defined]
-        return provider
+        return self._build(_transport(script, self._vendor, self.requests))
 
     def assistant_items(self, message: dict[str, Any]) -> list[Item]:
         field = self._vendor.reasoning_field if self.reasoning == "field" else None
@@ -346,28 +340,35 @@ def wires() -> list[Driver]:
     return [
         OpenAIWire(
             OpenAIAIProvider,
-            lambda: OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-5.4")),
+            lambda transport: OpenAIAIProvider(
+                OpenAIConfig(api_key="k", model="gpt-5.4"), transport=transport
+            ),
             label="openai",
             refused_names=("files.read",),
             accepted_names=("lookup",),
         ),
         OpenAIWire(
             AzureAIProvider,
-            lambda: AzureAIProvider(
-                AzureAIConfig(api_key="k", azure_endpoint="https://x.azure.com", model="m")
+            lambda transport: AzureAIProvider(
+                AzureAIConfig(api_key="k", azure_endpoint="https://x.azure.com", model="m"),
+                transport=transport,
             ),
             label="azure",
         ),
         OpenAIWire(
             CerebrasAIProvider,
-            lambda: CerebrasAIProvider(CerebrasConfig(api_key="k", model="gpt-oss-120b")),
+            lambda transport: CerebrasAIProvider(
+                CerebrasConfig(api_key="k", model="gpt-oss-120b"), transport=transport
+            ),
             label="cerebras",
             vendor=_Vendor(reasoning_field="reasoning"),
             reasoning="field",
         ),
         OpenAIWire(
             DeepSeekAIProvider,
-            lambda: DeepSeekAIProvider(DeepSeekConfig(api_key="k", model="deepseek-v4-pro")),
+            lambda transport: DeepSeekAIProvider(
+                DeepSeekConfig(api_key="k", model="deepseek-v4-pro"), transport=transport
+            ),
             label="deepseek",
             vendor=_Vendor(usage=_deepseek_usage),
             reasoning="field",
@@ -376,7 +377,9 @@ def wires() -> list[Driver]:
         ),
         OpenAIWire(
             KimiAIProvider,
-            lambda: KimiAIProvider(KimiConfig(api_key="k", model="kimi-k3.1-pro")),
+            lambda transport: KimiAIProvider(
+                KimiConfig(api_key="k", model="kimi-k3.1-pro"), transport=transport
+            ),
             label="kimi",
             reasoning="field",
             refused_names=("files.read",),
@@ -384,42 +387,54 @@ def wires() -> list[Driver]:
         ),
         OpenAIWire(
             MiniMaxAIProvider,
-            lambda: MiniMaxAIProvider(MiniMaxConfig(api_key="k", model="MiniMax-M3.1-Flash")),
+            lambda transport: MiniMaxAIProvider(
+                MiniMaxConfig(api_key="k", model="MiniMax-M3.1-Flash"), transport=transport
+            ),
             label="minimax",
             reasoning="field",
         ),
         OpenAIWire(
             LiteLLMAIProvider,
-            lambda: LiteLLMAIProvider(LiteLLMConfig(api_key="k", model="gpt-4o")),
+            lambda transport: LiteLLMAIProvider(
+                LiteLLMConfig(api_key="k", model="gpt-4o"), transport=transport
+            ),
             label="litellm",
             cannot=_LITELLM_CANNOT,
         ),
         LlamaCppWire(),
         OpenAIWire(
             MetaAIProvider,
-            lambda: MetaAIProvider(MetaConfig(api_key="k", model="muse-spark")),
+            lambda transport: MetaAIProvider(
+                MetaConfig(api_key="k", model="muse-spark"), transport=transport
+            ),
             label="meta",
         ),
         OpenAIWire(
             OpenRouterAIProvider,
-            lambda: OpenRouterAIProvider(OpenRouterConfig(api_key="k", model="openai/gpt-4o")),
+            lambda transport: OpenRouterAIProvider(
+                OpenRouterConfig(api_key="k", model="openai/gpt-4o"), transport=transport
+            ),
             label="openrouter",
             vendor=_Vendor(usage=_openrouter_usage, reasoning_field="reasoning"),
             cannot=_OPENROUTER_CANNOT,
         ),
         OpenAIWire(
             QwenAIProvider,
-            lambda: QwenAIProvider(QwenConfig(api_key="k", model="qwen-plus")),
+            lambda transport: QwenAIProvider(
+                QwenConfig(api_key="k", model="qwen-plus"), transport=transport
+            ),
             label="qwen",
         ),
         OpenAIWire(
             _VLLMProvider,
-            lambda: create_vllm_provider(VLLMConfig(model="local")),
+            lambda transport: create_vllm_provider(VLLMConfig(model="local"), transport=transport),
             label="vllm",
         ),
         OpenAIWire(
             XAIAIProvider,
-            lambda: XAIAIProvider(XAIConfig(api_key="k", model="grok-4")),
+            lambda transport: XAIAIProvider(
+                XAIConfig(api_key="k", model="grok-4"), transport=transport
+            ),
             label="xai",
             vendor=_Vendor(usage=_xai_usage),
         ),

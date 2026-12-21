@@ -1,29 +1,14 @@
-"""Gemini on Vertex AI — same models, regional endpoint, no data retention.
-
-Vertex AI serves the very same Gemini models as the public Gemini Developer
-API, but through a Google Cloud project with a **pinned region**. That is what
-makes it the right backend when data residency matters (e.g. Québec Law 25 /
-PIPEDA): prompts and responses are processed in the chosen region and are not
-retained to train Google's models. The only differences from
-:class:`~roomkit.providers.gemini.ai.GeminiAIProvider` are how the client is
-built (Vertex mode + ADC auth instead of an API key) and the billing labels
-each request carries — everything else (generation, streaming, thinking,
-model catalog) is inherited unchanged.
-"""
+"""Gemini chat in a configured Vertex AI project and region."""
 
 from __future__ import annotations
 
-import json
 import unicodedata
-from typing import Any
 
 from pydantic import SecretStr, field_validator
 
-from roomkit.providers._native_chat import chat_backend
-from roomkit.providers.ai.base import AIContext
+from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.gemini.sdk import build_vertex_genai_client
 
 _MAX_LABELS = 64
 _MAX_LABEL_LENGTH = 63
@@ -153,119 +138,7 @@ class GeminiVertexConfig(GeminiConfig):
 
 
 class GeminiVertexProvider(GeminiAIProvider):
-    """Gemini provider backed by Vertex AI in a specific Google Cloud region.
-
-    Subclasses :class:`GeminiAIProvider` — only client construction (Vertex
-    mode, and an identity that is not an API key) and the billing labels on
-    each request differ. All generation, streaming, thinking, and model
-    discovery are inherited.
-    """
-
-    _config: GeminiVertexConfig
+    """Use the native Vertex client with the Gemini model catalog."""
 
     def __init__(self, config: GeminiVertexConfig) -> None:
-        self._config, self._native_chat = chat_backend(self, config)
-        if self._native_chat is not None:
-            return
-        # The client carries the connect/read split; see ``build_genai_client``
-        # for why it cannot go on the request.
-        self._client, self._http, self._types = build_vertex_genai_client(
-            config,
-            provider="GeminiVertexProvider",
-            project=config.project,
-            location=config.location,
-            credentials=self._credentials(config),
-        )
-
-    def _build_gen_config(self, context: AIContext) -> Any:
-        """The inherited config, plus the billing labels when configured.
-
-        Set here and not in ``build_gen_config``: the Gemini Developer API
-        refuses ``labels`` outright, and this is the only config that carries
-        them.
-        """
-        gen_config = super()._build_gen_config(context)
-        if self._config.labels:
-            gen_config.labels = self._config.labels
-        return gen_config
-
-    @staticmethod
-    def _credentials(config: GeminiVertexConfig) -> Any | None:
-        """The identity this client calls as, or ``None`` for the ADC chain.
-
-        Three answers, in the order they are read: borrow a named service
-        account, authenticate as a configured key, or stay ambient. ``None`` is
-        not a failure — it is the right answer for a deployment that owns the
-        project it calls.
-
-        The scope is stated explicitly throughout because credentials parsed
-        without one are refused by the transport, and ``cloud-platform`` is the
-        only scope Vertex accepts.
-        """
-        source = GeminiVertexProvider._key_credentials(config)
-        target = (config.impersonate_service_account or "").strip()
-        if not target:
-            return source
-        return GeminiVertexProvider._borrowed_credentials(source, target)
-
-    @staticmethod
-    def _borrowed_credentials(source: Any | None, target: str) -> Any:
-        """Short-lived credentials for ``target``, minted by whoever we are.
-
-        The source is this deployment's own identity — its key when configured,
-        else ADC, resolved explicitly here because impersonation needs something
-        to sign the request with and the client cannot fall back on its own.
-        """
-        try:
-            import google.auth
-            from google.auth import impersonated_credentials
-        except ImportError as exc:  # pragma: no cover - ships with google-genai
-            raise ImportError("google-auth is required to impersonate a service account.") from exc
-
-        scopes = ["https://www.googleapis.com/auth/cloud-platform"]
-        if source is None:
-            try:
-                source, _ = google.auth.default(scopes=scopes)
-            except Exception as exc:
-                raise ValueError(
-                    f"Cannot borrow {target}: this deployment has no Google credentials "
-                    "of its own to borrow it with."
-                ) from exc
-        return impersonated_credentials.Credentials(
-            source_credentials=source,
-            target_principal=target,
-            target_scopes=scopes,
-        )
-
-    @staticmethod
-    def _key_credentials(config: GeminiVertexConfig) -> Any | None:
-        """Credentials from the configured service-account key, else ``None``."""
-        if config.service_account_json is None:
-            return None
-        raw = config.service_account_json.get_secret_value().strip()
-        if not raw:
-            return None
-        try:
-            from google.oauth2 import service_account
-        except ImportError as exc:  # pragma: no cover - google-auth ships with google-genai
-            raise ImportError(
-                "google-auth is required to authenticate with a service-account key."
-            ) from exc
-        try:
-            info = json.loads(raw)
-        except ValueError as exc:
-            raise ValueError(
-                "service_account_json is not valid JSON. Paste the key file's "
-                "contents, not its path."
-            ) from exc
-        try:
-            return service_account.Credentials.from_service_account_info(
-                info, scopes=["https://www.googleapis.com/auth/cloud-platform"]
-            )
-        except ValueError as exc:
-            # The other JSON Google hands out is an authorized_user file, which
-            # names no service account and fails here with a terser message.
-            raise ValueError(
-                f"service_account_json is not a service-account key "
-                f"(type={info.get('type', 'missing')!r}): {exc}"
-            ) from exc
+        NativeChatProvider.__init__(self, config, GeminiVertexConfig, "vertex", "GeminiVertex")

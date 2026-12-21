@@ -38,14 +38,15 @@ from roomkit.providers.ai.base import (
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.ai.round_parts import RoundTranscript
 from roomkit.providers.ai.thinking_blocks import ThinkingBlocks
-from roomkit.providers.anthropic.ai import AnthropicAIProvider
-from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.request import build_messages
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.realtime.reasoning import (
     AIProviderReasoningBackend,
     ReasoningRequest,
     ToolCallResult,
+)
+from tests.test_providers.chat_http import anthropic_messages
+from tests.test_providers.chat_replies import (
+    anthropic_reply,
 )
 from tests.tool_loop_modes import run_tool_loop
 
@@ -93,39 +94,16 @@ class TestThinkingBlocks:
         assert blocks.parts() == [AIThinkingPart(thinking="ab", signature="S1")]
 
 
-class _AnthropicStream:
-    def __init__(self, events: list[Any], final: Any) -> None:
-        self._events, self._final = events, final
-
-    async def __aenter__(self) -> _AnthropicStream:
-        return self
-
-    async def __aexit__(self, *exc: Any) -> bool:
-        return False
-
-    def __aiter__(self) -> Any:
-        async def gen() -> Any:
-            for event in self._events:
-                yield event
-
-        return gen()
-
-    async def get_final_message(self) -> Any:
-        return self._final
-
-
 def _start(index: int, **block: Any) -> Any:
-    return SimpleNamespace(
-        type="content_block_start", index=index, content_block=SimpleNamespace(**block)
-    )
+    return dict(type="content_block_start", index=index, content_block=dict(**block))
 
 
 def _block_delta(index: int, **delta: Any) -> Any:
-    return SimpleNamespace(type="content_block_delta", index=index, delta=SimpleNamespace(**delta))
+    return dict(type="content_block_delta", index=index, delta=dict(**delta))
 
 
 def _stop(index: int) -> Any:
-    return SimpleNamespace(type="content_block_stop", index=index)
+    return dict(type="content_block_stop", index=index)
 
 
 def _interleaved_events() -> list[Any]:
@@ -150,25 +128,14 @@ def _interleaved_events() -> list[Any]:
     ]
 
 
-def _anthropic(events: list[Any]) -> AnthropicAIProvider:
-    usage = SimpleNamespace(
-        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
-    )
-    final = SimpleNamespace(content=[], usage=usage, stop_reason="tool_use", model="claude")
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = SimpleNamespace(
-        messages=SimpleNamespace(stream=lambda **kw: _AnthropicStream(events, final))
-    )
-    return provider
-
-
 class TestAnthropic:
     async def test_each_streamed_delta_names_its_block(self) -> None:
-        events = [
-            e
-            async for e in _anthropic(_interleaved_events()).generate_structured_stream(_CTX)
-            if isinstance(e, StreamThinkingDelta)
-        ]
+        async with anthropic_reply(_interleaved_events()) as provider:
+            events = [
+                e
+                async for e in provider.generate_structured_stream(_CTX)
+                if isinstance(e, StreamThinkingDelta)
+            ]
 
         assert [(e.block, e.thinking, e.signature, e.redacted) for e in events] == [
             (0, "Weather first.", None, None),
@@ -179,7 +146,8 @@ class TestAnthropic:
         ]
 
     async def test_generate_keeps_every_block(self) -> None:
-        response = await _anthropic(_interleaved_events()).generate(_CTX)
+        async with anthropic_reply(_interleaved_events()) as provider:
+            response = await provider.generate(_CTX)
 
         assert response.thinking_parts == [
             AIThinkingPart(thinking="Weather first.", signature="S0"),
@@ -199,7 +167,7 @@ class TestAnthropic:
             ],
         )
 
-        [rendered] = build_messages([message])
+        [rendered] = anthropic_messages([message])
 
         assert rendered["content"] == [
             {"type": "thinking", "thinking": "a", "signature": "S0"},
@@ -219,7 +187,7 @@ class TestAnthropic:
             ],
         )
 
-        [rendered] = build_messages([message])
+        [rendered] = anthropic_messages([message])
 
         assert rendered["content"] == [
             {"type": "tool_use", "id": "call_1", "name": "lookup", "input": {}},

@@ -17,9 +17,8 @@ from pydantic import ValidationError
 
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, ModelInfo
 from roomkit.providers.ai.reasoning import nearest_level, thinking_switch, turn_setting
-from roomkit.providers.anthropic import AnthropicConfig
+from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.anthropic.models import MODELS as ANTHROPIC_MODELS
-from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.providers.cerebras.ai import CerebrasAIProvider
 from roomkit.providers.cerebras.config import CerebrasConfig
 from roomkit.providers.deepseek.ai import DeepSeekAIProvider
@@ -42,24 +41,25 @@ from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
 from roomkit.providers.qwen.ai import QwenAIProvider
 from roomkit.providers.qwen.config import QwenConfig
-from roomkit.providers.vllm import _openai_config, _VLLMProvider
+from roomkit.providers.vllm import _VLLMProvider
 from roomkit.providers.vllm.config import VLLMConfig
 from roomkit.providers.xai.ai import XAIAIProvider
 from roomkit.providers.xai.config import XAIConfig
+from tests.test_providers.chat_http import Chat
 
 _TOOLS = [AITool(name="lookup", description="x", parameters={})]
 
 
-def _provider(cls: type, config: Any) -> Any:
-    provider = cls.__new__(cls)
-    provider._config = config
-    return provider
+def _sampled(provider: Chat, context: AIContext) -> dict[str, Any]:
+    return provider.sent(context)
 
 
-def _sampled(provider: Any, context: AIContext) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {}
-    provider._apply_sampling_kwargs(kwargs, context)
-    return kwargs
+def build_kwargs(
+    config: AnthropicConfig, context: AIContext, *, model: ModelInfo | None = None
+) -> dict[str, Any]:
+    if model:
+        assert config.model == model.id
+    return Chat(AnthropicAIProvider, config).sent(context)
 
 
 def _top_level(provider: Any, context: AIContext) -> Any:
@@ -67,11 +67,11 @@ def _top_level(provider: Any, context: AIContext) -> Any:
 
 
 def _openrouter(provider: Any, context: AIContext) -> Any:
-    return _sampled(provider, context).get("extra_body", {}).get("reasoning", {}).get("effort")
+    return _sampled(provider, context).get("reasoning", {}).get("effort")
 
 
 def _deepseek(provider: Any, context: AIContext) -> Any:
-    thinking = _sampled(provider, context).get("extra_body", {}).get("thinking", {})
+    thinking = _sampled(provider, context).get("thinking", {})
     return thinking.get("reasoning_effort")
 
 
@@ -80,7 +80,7 @@ Effort = tuple[Callable[[str], Any], Callable[[Any, AIContext], Any]]
 
 def _with(cls: type, config: type, **fields: Any) -> Callable[[str], Any]:
     """Build *cls* with a configured effort."""
-    return lambda effort: _provider(cls, config(api_key="k", reasoning_effort=effort, **fields))
+    return lambda effort: Chat(cls, config(api_key="k", reasoning_effort=effort, **fields))
 
 
 # Each provider built with a configured effort, and how to read the effort it sends.
@@ -147,8 +147,8 @@ def test_a_tool_turn_carries_the_effort_where_the_config_says_the_server_takes_i
 ) -> None:
     build, read = _EFFORT[name]
     provider = build("high")
-    provider._config = provider._config.model_copy(
-        update={"supports_reasoning_effort_with_tools": True}
+    provider = provider._replace(
+        config=provider.config.model_copy(update={"supports_reasoning_effort_with_tools": True})
     )
 
     assert read(provider, _context(tools=_TOOLS, reasoning_effort="low")) == "low"
@@ -173,12 +173,12 @@ _SWITCHED_ON = {"api_key": "k", "model": "m", "enable_thinking": True}
     ("provider", "read"),
     [
         (
-            _provider(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
-            lambda kwargs: kwargs["extra_body"]["thinking"],
+            Chat(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
+            lambda kwargs: kwargs["thinking"],
         ),
         (
-            _provider(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
-            lambda kwargs: kwargs["extra_body"]["enable_thinking"],
+            Chat(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
+            lambda kwargs: kwargs["enable_thinking"],
         ),
     ],
     ids=["deepseek", "qwen"],
@@ -195,12 +195,12 @@ def test_the_turn_switch_off_outranks_a_configured_switch_on(
     ("provider", "read"),
     [
         (
-            _provider(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
-            lambda kwargs: kwargs["extra_body"]["thinking"],
+            Chat(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
+            lambda kwargs: kwargs["thinking"],
         ),
         (
-            _provider(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
-            lambda kwargs: kwargs["extra_body"]["enable_thinking"],
+            Chat(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
+            lambda kwargs: kwargs["enable_thinking"],
         ),
     ],
     ids=["deepseek", "qwen"],
@@ -220,11 +220,11 @@ def test_an_effort_of_none_turns_a_configured_switch_off(
 
 def _gemini_thinking(model: str, level: str | None, **turn: Any) -> Any:
     genai_types = pytest.importorskip("google.genai.types")
-    provider = _provider(
-        GeminiAIProvider, GeminiConfig(api_key="k", model=model, thinking_level=level)
-    )
-    provider._types = genai_types
-    return provider._build_gen_config(_context(tools=_TOOLS, **turn)).thinking_config
+    provider = Chat(GeminiAIProvider, GeminiConfig(api_key="k", model=model, thinking_level=level))
+    body = provider.sent(_context(tools=_TOOLS, **turn))
+    return genai_types.GenerateContentConfig.model_validate(
+        body.get("generationConfig", {})
+    ).thinking_config
 
 
 def test_gemini_thinking_level_yields_to_the_turn() -> None:
@@ -260,8 +260,8 @@ def test_gemini_reads_the_levels_a_model_takes_from_the_catalogue() -> None:
 def test_polargrid_thinking_yields_to_the_turn(
     configured: bool | None, turn: dict[str, Any], sent: bool | None
 ) -> None:
-    provider = _provider(PolarGridAIProvider, PolarGridConfig(api_key="k", thinking=configured))
-    request = provider._build_request(_context(tools=_TOOLS, **turn), stream=False)
+    provider = Chat(PolarGridAIProvider, PolarGridConfig(api_key="k", thinking=configured))
+    request = provider.sent(_context(tools=_TOOLS, **turn))
 
     assert request.get("enable_thinking") == sent
 
@@ -288,49 +288,41 @@ def test_an_effort_goes_as_the_nearest_level_the_model_takes() -> None:
 
 
 def _off_gemini(provider: Any, context: AIContext) -> bool:
-    genai_types = pytest.importorskip("google.genai.types")
-    provider._types = genai_types
-    return provider._build_gen_config(context).thinking_config.thinking_budget == 0
+    return provider.sent(context)["generationConfig"]["thinkingConfig"]["thinking_budget"] == 0
 
 
-# Every implementation of "whether the model reasons, as the turn states it",
-# each configured to reason, and what it sends when the turn says off.
 _SWITCHES_OFF: dict[str, tuple[Any, Callable[[Any, AIContext], bool]]] = {
     "qwen": (
-        _provider(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
-        lambda p, c: _sampled(p, c)["extra_body"]["enable_thinking"] is False,
+        Chat(QwenAIProvider, QwenConfig(**_SWITCHED_ON)),
+        lambda p, c: _sampled(p, c)["enable_thinking"] is False,
     ),
     "deepseek": (
-        _provider(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
-        lambda p, c: _sampled(p, c)["extra_body"]["thinking"] == {"type": "disabled"},
+        Chat(DeepSeekAIProvider, DeepSeekConfig(**_SWITCHED_ON)),
+        lambda p, c: _sampled(p, c)["thinking"] == {"type": "disabled"},
     ),
     "vllm": (
-        _provider(_VLLMProvider, _openai_config(VLLMConfig(model="m", enable_thinking=True))),
-        lambda p, c: (
-            _sampled(p, c)["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
-        ),
+        Chat(_VLLMProvider, VLLMConfig(model="m", enable_thinking=True)),
+        lambda p, c: _sampled(p, c)["chat_template_kwargs"]["enable_thinking"] is False,
     ),
     "polargrid": (
-        _provider(PolarGridAIProvider, PolarGridConfig(api_key="k", thinking=True)),
-        lambda p, c: p._build_request(c, stream=False)["enable_thinking"] is False,
+        Chat(PolarGridAIProvider, PolarGridConfig(api_key="k", thinking=True)),
+        lambda p, c: p.sent(c)["enable_thinking"] is False,
     ),
     "gemini": (
-        _provider(
+        Chat(
             GeminiAIProvider,
             GeminiConfig(api_key="k", model="gemini-3.8-flash", thinking_level="high"),
         ),
         _off_gemini,
     ),
     "openrouter": (
-        _provider(
+        Chat(
             OpenRouterAIProvider, OpenRouterConfig(api_key="k", model="m", reasoning_effort="high")
         ),
-        lambda p, c: _sampled(p, c)["extra_body"]["reasoning"] == {"enabled": False},
+        lambda p, c: _sampled(p, c)["reasoning"] == {"enabled": False},
     ),
     "litellm": (
-        _provider(
-            LiteLLMAIProvider, LiteLLMConfig(api_key="k", model="m", reasoning_effort="high")
-        ),
+        Chat(LiteLLMAIProvider, LiteLLMConfig(api_key="k", model="m", reasoning_effort="high")),
         lambda p, c: "reasoning_effort" not in _sampled(p, c),
     ),
     "anthropic": (
@@ -342,11 +334,11 @@ _SWITCHES_OFF: dict[str, tuple[Any, Callable[[Any, AIContext], bool]]] = {
     ),
     # A model OpenAI's catalogue says takes ``none`` is sent it, its off value.
     "openai": (
-        _provider(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-6-luna")),
+        Chat(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-6-luna")),
         lambda p, c: _sampled(p, c)["reasoning_effort"] == "none",
     ),
     "cerebras": (
-        _provider(
+        Chat(
             CerebrasAIProvider,
             CerebrasConfig(api_key="k", model="qwen-3.8-27b", reasoning_effort="high"),
         ),
@@ -354,7 +346,7 @@ _SWITCHES_OFF: dict[str, tuple[Any, Callable[[Any, AIContext], bool]]] = {
     ),
     # Muse cannot stop reasoning: off asks for the least of it.
     "meta": (
-        _provider(MetaAIProvider, MetaConfig(api_key="k", reasoning_effort="high")),
+        Chat(MetaAIProvider, MetaConfig(api_key="k", reasoning_effort="high")),
         lambda p, c: _sampled(p, c)["reasoning_effort"] == "minimal",
     ),
 }
@@ -413,10 +405,14 @@ def test_anthropic_sends_the_turn_effort_as_the_turn_spells_it(
 
 
 @pytest.mark.parametrize("effort", [None, "none"])
-def test_anthropic_sends_no_effort_where_the_turn_states_none(effort: str | None) -> None:
+def test_anthropic_applies_the_catalogue_floor_only_for_explicit_off(effort: str | None) -> None:
     config = AnthropicConfig(api_key="k", model="claude-opus-5-5")
 
-    assert "output_config" not in build_kwargs(config, _context(reasoning_effort=effort))
+    kwargs = build_kwargs(config, _context(reasoning_effort=effort))
+    if effort == "none":
+        assert kwargs["output_config"] == {"effort": "low"}
+    else:
+        assert "output_config" not in kwargs
 
 
 def _claude(model: str) -> tuple[AnthropicConfig, ModelInfo | None]:
@@ -567,7 +563,7 @@ def test_off_sends_the_model_s_floor(
 ) -> None:
     context = _context(**off, tools=[AITool(name="t", description="d")] if tools else [])
 
-    assert _sampled(_provider(cls, config), context)["reasoning_effort"] == floor
+    assert _sampled(Chat(cls, config), context)["reasoning_effort"] == floor
 
 
 @pytest.mark.parametrize(
@@ -581,7 +577,7 @@ def test_a_model_that_rejects_none_is_sent_low(model: str, off: dict[str, Any]) 
     ``none``; their effort starts at ``low``. A turn with tools never reaches
     Chat Completions for them (``test_request_refusals``), so only a text turn
     is sampled."""
-    provider = _provider(OpenAIAIProvider, OpenAIConfig(api_key="k", model=model))
+    provider = Chat(OpenAIAIProvider, OpenAIConfig(api_key="k", model=model))
 
     assert _sampled(provider, _context(**off))["reasoning_effort"] == "low"
 
@@ -590,8 +586,8 @@ def test_a_model_that_rejects_none_is_sent_low(model: str, off: dict[str, Any]) 
 def test_a_model_that_does_not_reason_is_sent_no_off_value(off: dict[str, Any]) -> None:
     """``reasoning_effort`` is refused by a model that does not reason
     (gpt-4.1), and one behind a base_url is no model the catalogue knows."""
-    plain = _provider(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1"))
-    proxied = _provider(
+    plain = Chat(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1"))
+    proxied = Chat(
         OpenAIAIProvider,
         OpenAIConfig(api_key="k", model="gpt-6-luna", base_url="http://local.test/v1"),
     )

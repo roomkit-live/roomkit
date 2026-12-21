@@ -1,4 +1,4 @@
-"""Cerebras provider. The OpenAI SDK is imported only at construction."""
+"""Cerebras chat through roomkit-providers."""
 
 from __future__ import annotations
 

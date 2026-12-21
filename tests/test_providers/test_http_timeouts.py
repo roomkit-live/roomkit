@@ -13,13 +13,12 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from types import ModuleType
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import httpx2
 import pytest
 
-from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.azure.ai import AzureAIProvider
 from roomkit.providers.azure.config import AzureAIConfig, AzureImageConfig
@@ -39,7 +38,6 @@ from roomkit.providers.openai.image import OpenAIImageProvider
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig, OpenRouterImageConfig
 from roomkit.providers.openrouter.image import OpenRouterImageProvider
-from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
 from roomkit.providers.qwen.ai import QwenAIProvider
 from roomkit.providers.qwen.config import QwenConfig
@@ -107,9 +105,28 @@ async def _openrouter_image() -> Any:
     return await read_and_close(OpenRouterImageProvider(cfg)._http)
 
 
+async def _native_timeout(constructor: Any, config: Any) -> httpx2.Timeout:
+    from roomkit.providers.ai import AIContext, AIMessage, ProviderError
+
+    seen = []
+
+    def receive(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx2.Response(400, json={"error": {"message": "received"}})
+
+    provider = constructor(config, transport=httpx2.MockTransport(receive))
+    try:
+        with pytest.raises(ProviderError):
+            await provider.generate(AIContext(messages=[AIMessage(role="user", content="hi")]))
+    finally:
+        await provider.close()
+    [split] = seen
+    return httpx2.Timeout(**split)
+
+
 async def _openai() -> Any:
-    return await _openai_sdk_timeout(
-        OpenAIAIProvider(OpenAIConfig(api_key="k", model="m", **_TIMEOUTS))
+    return await _native_timeout(
+        OpenAIAIProvider, OpenAIConfig(api_key="k", model="m", **_TIMEOUTS)
     )
 
 
@@ -117,68 +134,37 @@ async def _azure() -> Any:
     cfg = AzureAIConfig(
         api_key="k", azure_endpoint="https://p.services.ai.azure.com", model="m", **_TIMEOUTS
     )
-    return await _openai_sdk_timeout(AzureAIProvider(cfg))
+    return await _native_timeout(AzureAIProvider, cfg)
 
 
 async def _openrouter() -> Any:
-    return await _openai_sdk_timeout(
-        OpenRouterAIProvider(OpenRouterConfig(api_key="k", model="m", **_TIMEOUTS))
+    return await _native_timeout(
+        OpenRouterAIProvider, OpenRouterConfig(api_key="k", model="m", **_TIMEOUTS)
     )
 
 
 async def _litellm() -> Any:
-    return await _openai_sdk_timeout(
-        LiteLLMAIProvider(LiteLLMConfig(api_key="k", model="m", **_TIMEOUTS))
+    return await _native_timeout(
+        LiteLLMAIProvider, LiteLLMConfig(api_key="k", model="m", **_TIMEOUTS)
     )
 
 
 async def _xai() -> Any:
-    return await _openai_sdk_timeout(XAIAIProvider(XAIConfig(api_key="k", model="m", **_TIMEOUTS)))
+    return await _native_timeout(XAIAIProvider, XAIConfig(api_key="k", model="m", **_TIMEOUTS))
 
 
 async def _deepseek() -> Any:
-    return await _openai_sdk_timeout(
-        DeepSeekAIProvider(DeepSeekConfig(api_key="k", model="m", **_TIMEOUTS))
+    return await _native_timeout(
+        DeepSeekAIProvider, DeepSeekConfig(api_key="k", model="m", **_TIMEOUTS)
     )
 
 
 async def _qwen() -> Any:
-    return await _openai_sdk_timeout(
-        QwenAIProvider(QwenConfig(api_key="k", model="m", **_TIMEOUTS))
-    )
+    return await _native_timeout(QwenAIProvider, QwenConfig(api_key="k", model="m", **_TIMEOUTS))
 
 
 async def _vllm() -> Any:
-    return await _openai_sdk_timeout(create_vllm_provider(VLLMConfig(model="m", **_TIMEOUTS)))
-
-
-async def _anthropic() -> Any:
-    mod = _sdk_module()
-    # The provider builds the SDK's own ``Timeout`` (httpx2 in anthropic 1.x);
-    # the fake SDK exposes one so the split is read back. The real class is
-    # held by ``test_anthropic.py::TestAgainstInstalledSDK``.
-    mod.Timeout = httpx2.Timeout
-    with patch.dict("sys.modules", {"anthropic": mod}):
-        AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-opus-5", **_TIMEOUTS))
-    return mod.AsyncAnthropic.call_args.kwargs["timeout"]
-
-
-async def _polargrid_pinned() -> Any:
-    mod = _sdk_module()
-    with patch.dict("sys.modules", {"polargrid": mod}):
-        provider = PolarGridAIProvider(
-            PolarGridConfig(api_key="pg_k", region="toronto", **_TIMEOUTS)
-        )
-    await provider._ensure_client()
-    return mod.PolarGrid.call_args.kwargs["timeout"]
-
-
-async def _polargrid_autorouted() -> Any:
-    mod = _sdk_module()
-    with patch.dict("sys.modules", {"polargrid": mod}):
-        provider = PolarGridAIProvider(PolarGridConfig(api_key="pg_k", **_TIMEOUTS))
-    await provider._ensure_client()
-    return mod.PolarGrid.create.await_args.kwargs["timeout"]
+    return await _native_timeout(create_vllm_provider, VLLMConfig(model="m", **_TIMEOUTS))
 
 
 async def _openai_image() -> Any:
@@ -209,37 +195,17 @@ CASES: dict[str, Builder] = {
     "deepseek": _deepseek,
     "qwen": _qwen,
     "vllm": _vllm,
-    "anthropic": _anthropic,
-    "polargrid-pinned": _polargrid_pinned,
-    "polargrid-autorouted": _polargrid_autorouted,
     "openai-image": _openai_image,
     "azure-image": _azure_image,
     "xai-image": _xai_image,
 }
 
 
-# The clients still built on httpx, by their SDK (polargrid-sdk):
-# they take an ``httpx.Timeout``. Every other client runs on
-# httpx2 and takes httpx2's. Each package takes its own alone: httpx2 refuses
-# the other's with ``TypeError``, and httpx builds with httpx2's and then fails
-# every request with ``TypeError``; its client then holds the whole httpx2
-# Timeout as its connect, which the checks below catch.
-ON_HTTPX = {
-    "polargrid-pinned",
-    "polargrid-autorouted",
-}
-
-
-# ---------------------------------------------------------------------------
-# The property
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("case", list(CASES))
 async def test_client_timeout_splits_connect_from_read(case: str) -> None:
     timeout = await CASES[case]()
 
-    kind = httpx.Timeout if case in ON_HTTPX else httpx2.Timeout
+    kind = httpx2.Timeout
     assert isinstance(timeout, kind), f"a {type(timeout).__module__} {type(timeout).__name__}"
     assert timeout.connect == CONNECT
     assert timeout.read == TIMEOUT

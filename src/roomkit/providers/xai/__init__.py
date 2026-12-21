@@ -1,9 +1,4 @@
-"""xAI (Grok) provider — OpenAI-compatible chat, plus realtime speech-to-speech.
-
-``XAIRealtimeProvider`` needs the ``websockets`` package, so its module loads
-on first use of the name, not with this package. The chat provider only needs
-the lazily-imported ``openai`` SDK.
-"""
+"""Native xAI chat, image generation and optional realtime speech."""
 
 from __future__ import annotations
 

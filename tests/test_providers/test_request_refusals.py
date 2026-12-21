@@ -7,10 +7,10 @@ whose call did not succeed.
 
 from __future__ import annotations
 
-import sys
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 
 from roomkit.providers.ai.base import (
@@ -20,23 +20,19 @@ from roomkit.providers.ai.base import (
     AIToolResultPart,
     ProviderError,
 )
-from roomkit.providers.anthropic.request import build_messages
 from roomkit.providers.openai.config import OpenAIConfig
+from tests.test_providers.chat_http import anthropic_messages
 
 _TOOLS = [AITool(name="now", description="d")]
 
 
 def _openai(model: str, **config: Any) -> Any:
-    module = MagicMock()
-    module.APIStatusError = type("APIStatusError", (Exception,), {})
-    module.APIConnectionError = type("APIConnectionError", (Exception,), {})
-    with patch.dict(sys.modules, {"openai": module}):
-        from roomkit.providers.openai.ai import OpenAIAIProvider
+    from roomkit.providers.openai.ai import OpenAIAIProvider
 
-        provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model=model, **config))
-    provider._client = MagicMock()
-    provider._client.chat.completions.create = AsyncMock(side_effect=RuntimeError("sent"))
-    return provider
+    receive = MagicMock(return_value=httpx2.Response(400, json={"error": {"message": "sent"}}))
+    return OpenAIAIProvider(
+        OpenAIConfig(api_key="k", model=model, **config), transport=httpx2.MockTransport(receive)
+    ), receive
 
 
 def _context(*, tools: bool) -> AIContext:
@@ -52,41 +48,43 @@ class TestOpenAIModelsChatRefuses:
     async def test_tools_for_a_model_that_takes_none_fail_before_the_request(
         self, model: str
     ) -> None:
-        provider = _openai(model)
+        provider, receive = _openai(model)
 
         with pytest.raises(ProviderError, match="takes no function tools") as raised:
             await provider.generate(_context(tools=True))
 
         assert raised.value.retryable is False
         assert raised.value.before_request is True
-        provider._client.chat.completions.create.assert_not_awaited()
+        receive.assert_not_called()
 
     async def test_the_same_model_without_tools_is_asked(self) -> None:
-        provider = _openai("gpt-6-astra")
+        provider, receive = _openai("gpt-6-astra")
 
-        with pytest.raises(ProviderError, match="sent"):
+        with pytest.raises(ProviderError) as failure:
             await provider.generate(_context(tools=False))
 
-        provider._client.chat.completions.create.assert_awaited_once()
+        assert failure.value.status_code == 400
+        receive.assert_called_once()
 
     @pytest.mark.parametrize("model", ["gpt-5.5-pro", "gpt-5.4-pro"])
     async def test_a_responses_only_model_fails_before_the_request(self, model: str) -> None:
-        provider = _openai(model)
+        provider, receive = _openai(model)
 
         with pytest.raises(ProviderError, match="Responses API only") as raised:
             [e async for e in provider.generate_structured_stream(_context(tools=False))]
 
         assert raised.value.before_request is True
 
-        provider._client.chat.completions.create.assert_not_awaited()
+        receive.assert_not_called()
 
     async def test_a_server_behind_a_base_url_decides(self) -> None:
-        provider = _openai("gpt-6-astra", base_url="http://localhost:8000/v1")
+        provider, receive = _openai("gpt-6-astra", base_url="http://localhost:8000/v1")
 
-        with pytest.raises(ProviderError, match="sent"):
+        with pytest.raises(ProviderError) as failure:
             await provider.generate(_context(tools=True))
 
-        provider._client.chat.completions.create.assert_awaited_once()
+        assert failure.value.status_code == 400
+        receive.assert_called_once()
 
 
 def _result(*, is_error: bool) -> AIMessage:
@@ -96,11 +94,11 @@ def _result(*, is_error: bool) -> AIMessage:
 
 class TestAnthropicErrorFlag:
     def test_a_result_whose_call_did_not_succeed_is_flagged(self) -> None:
-        [message] = build_messages([_result(is_error=True)])
+        [message] = anthropic_messages([_result(is_error=True)])
 
         assert message["content"][0]["is_error"] is True
 
     def test_a_served_result_carries_no_flag(self) -> None:
-        [message] = build_messages([_result(is_error=False)])
+        [message] = anthropic_messages([_result(is_error=False)])
 
         assert "is_error" not in message["content"][0]

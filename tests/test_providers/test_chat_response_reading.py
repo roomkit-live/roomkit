@@ -13,8 +13,8 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import httpx2
-import openai
 import pytest
 
 from roomkit.providers.ai.base import (
@@ -36,8 +36,10 @@ from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig
-from roomkit.providers.polargrid.ai import PolarGridAIProvider
-from roomkit.providers.polargrid.config import PolarGridConfig
+from tests.test_providers.chat_replies import (
+    polargrid_reply,
+    sse,
+)
 
 LOOKUP = AITool(name="lookup", description="d", parameters={"type": "object", "properties": {}})
 USAGE = {"prompt_tokens": 11, "completion_tokens": 0, "total_tokens": 11}
@@ -140,14 +142,7 @@ def _provider(response: dict[str, Any], chunks: list[dict[str, Any]]) -> OpenAIA
         return httpx2.Response(200, json=response)
 
     config = OpenAIConfig(api_key="k", model="gpt-4.1-mini", include_stream_usage=True)
-    provider = OpenAIAIProvider(config)
-    provider._client = openai.AsyncOpenAI(
-        api_key="k",
-        base_url="http://wire.test/v1",
-        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(answer)),
-        max_retries=0,
-    )
-    return provider
+    return OpenAIAIProvider(config, transport=httpx2.MockTransport(answer))
 
 
 async def _read(answer: str, mode: str) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, int]]:
@@ -193,14 +188,22 @@ def test_the_shared_reader_reads_any_sdk_s_message() -> None:
     assert (call.id, call.name, call.arguments, call.partial) == ("c1", "", {"q": 1}, False)
 
 
-def test_polargrid_reports_the_usage_of_a_response_with_no_choice() -> None:
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="k", model="m"))
-    response = SimpleNamespace(
-        choices=[], usage=SimpleNamespace(prompt_tokens=11, completion_tokens=0), model="m"
+async def test_polargrid_reports_the_usage_of_a_response_with_no_choice() -> None:
+    response = httpx.Response(
+        200,
+        json={
+            "object": "chat.completion",
+            "created": 0,
+            "id": "chatcmpl-0",
+            "choices": [],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 0, "total_tokens": 11},
+            "model": "m",
+        },
     )
-    context = AIContext(messages=[AIMessage(role="user", content="go")])
-
-    answer = provider._response_of(response, context)
+    async with polargrid_reply(response) as provider:
+        answer = await provider.generate(
+            AIContext(messages=[AIMessage(role="user", content="go")])
+        )
 
     assert answer.tool_calls == []
     assert dict(answer.usage) == {"input_tokens": 11, "output_tokens": 0}
@@ -227,17 +230,35 @@ def test_a_call_whose_id_comes_before_its_function_keeps_the_server_id(
     assert (call.id, call.name, call.arguments) == ("call_srv", "lookup", {"q": 1})
 
 
-def test_polargrid_streams_no_call_for_an_entry_without_a_function() -> None:
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="k", model="m"))
-    slots = ToolCallSlots()
+async def test_polargrid_streams_no_call_for_an_entry_without_a_function() -> None:
     deltas = [
-        SimpleNamespace(index=0, id="ct_1", function=None),
-        SimpleNamespace(index=1, id="c2", function={"name": "lookup", "arguments": "{}"}),
+        dict(index=0, id="ct_1"),
+        dict(index=1, id="c2", function={"name": "lookup", "arguments": "{}"}),
     ]
-
-    provider._accumulate_tool_deltas(slots, deltas)
-
-    assert [(c.id, c.name) for c in slots.calls("tool_calls")] == [("c2", "lookup")]
+    data = sse(
+        [
+            {
+                "model": "qwen-3.8-27b",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "id": "chatcmpl-0",
+                "choices": [
+                    {"index": 0, "delta": {"tool_calls": deltas}, "finish_reason": "tool_calls"}
+                ],
+            }
+        ],
+        done=True,
+    )
+    context = AIContext(messages=[AIMessage(role="user", content="go")])
+    async with polargrid_reply(
+        httpx.Response(200, content=data, headers={"content-type": "text/event-stream"})
+    ) as provider:
+        calls = [
+            e
+            async for e in provider.generate_structured_stream(context)
+            if isinstance(e, StreamToolCall)
+        ]
+    assert [(c.id, c.name) for c in calls] == [("c2", "lookup")]
 
 
 async def test_a_null_message_reads_as_an_empty_one() -> None:

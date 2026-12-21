@@ -24,7 +24,6 @@ from roomkit.providers.ai.base import (
     AIToolResultPart,
 )
 from roomkit.providers.ai.chat_request import OPENAI_CHAT, ChatDialect, chat_messages
-from roomkit.providers.cerebras.ai import CerebrasAIProvider
 from roomkit.providers.cerebras.config import CerebrasConfig
 from roomkit.providers.deepseek.ai import DEEPSEEK_CHAT
 from roomkit.providers.deepseek.config import DeepSeekConfig
@@ -64,17 +63,10 @@ def test_the_system_prompt_comes_first() -> None:
     ]
 
 
-def _builder(cls: type, config: Any) -> Any:
-    provider = cls.__new__(cls)
-    provider._config = config
-    return provider
-
-
 def test_a_provider_without_a_reasoning_field_sends_none() -> None:
-    provider = _builder(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1"))
     round_ = _round(AIThinkingPart(thinking="A-1 first."), AITextPart(text="Let me look."))
 
-    (sent,) = provider._build_messages([round_])
+    (sent,) = _render(OPENAI_CHAT, round_)
 
     assert sent["content"] == "Let me look."
     assert [c["id"] for c in sent["tool_calls"]] == ["c1"]
@@ -137,7 +129,7 @@ def test_an_answer_of_reasoning_alone_is_an_empty_text() -> None:
 @pytest.mark.parametrize(
     ("dialect", "field"),
     [
-        (CerebrasAIProvider._chat_dialect, "reasoning"),
+        (ChatDialect(thinking_field="reasoning"), "reasoning"),
         (DEEPSEEK_CHAT, "reasoning_content"),
         (MINIMAX_CHAT, "reasoning_content"),
         (KIMI_CHAT, "reasoning_content"),
@@ -208,7 +200,7 @@ def test_polargrid_sends_text_flat_drops_reasoning_and_skips_empty_messages() ->
 
 def test_a_reasoning_field_is_the_assistants_own() -> None:
     message = AIMessage(role="user", content=[_THOUGHT, AITextPart(text="u")])
-    [rendered] = _render(CerebrasAIProvider._chat_dialect, message)
+    [rendered] = _render(ChatDialect(thinking_field="reasoning"), message)
     assert "reasoning" not in rendered
     assert rendered["content"] == [{"type": "text", "text": "u"}]
 

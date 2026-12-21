@@ -15,7 +15,6 @@ takes the same keyword (RMK-453).
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple
 
@@ -313,8 +312,13 @@ async def test_a_policy_in_the_transport_refuses_a_private_endpoint_before_any_r
     cause: BaseException = caught.value
     while cause.__cause__ is not None:
         cause = cause.__cause__
-    assert isinstance(cause, ValueError)
-    assert "169.254.169.254" in str(cause)
+    if client.call is _list:
+        assert isinstance(cause, ProviderError)
+        assert not cause.retryable
+        assert "169.254.169.254" not in str(cause)
+    else:
+        assert isinstance(cause, ValueError)
+        assert "169.254.169.254" in str(cause)
 
 
 @pytest.mark.parametrize(
@@ -384,7 +388,7 @@ async def test_a_model_listing_that_is_not_json_raises(kind: str) -> None:
     client = _CALLS[kind]
     provider = client.build("https://models.example", httpx2.MockTransport(handler))
     try:
-        with pytest.raises(json.JSONDecodeError):
+        with pytest.raises(ProviderError, match="model listing"):
             await client.call(provider)
     finally:
         await provider.close()
@@ -430,7 +434,10 @@ def test_an_httpx_transport_is_refused_when_the_client_is_built(kind: str) -> No
         _ON_THE_SDK[kind](_recording(httpx, []))
 
 
-@pytest.mark.parametrize("kind", list(_ON_THE_SDK))
+@pytest.mark.parametrize(
+    "kind",
+    [kind for kind, client in _CALLS.items() if client.on_the_sdk and client.call is not _list],
+)
 async def test_an_openai_sdk_older_than_3_is_refused_with_its_version(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

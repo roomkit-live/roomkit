@@ -424,24 +424,6 @@ wheels = [
 ]
 
 [[package]]
-name = "anthropic"
-version = "1.11.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "anyio" },
-    { name = "docstring-parser" },
-    { name = "httpx2" },
-    { name = "jiter" },
-    { name = "pydantic" },
-    { name = "sniffio" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ad/12/9a6ffa397b172adb040008d934a1dfd85d0e4cefc77489416db294ffc880/anthropic-1.11.0.tar.gz", hash = "sha256:3906fabac7ad7b5b46c6186040398fc7826885c77ce34e4dd7849de16fc8d0f8", size = 1390390, upload-time = "2026-09-30T22:58:21.098Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/6f/20edcd2956cac68042b1bcdd13ab3311447519f86b26929ff268dc74c650/anthropic-1.11.0-py3-none-any.whl", hash = "sha256:52f97b2c485cca7ac66058374f5073a3febb7e6849b16989c145d602a3efee21", size = 1681654, upload-time = "2026-09-30T22:58:22.925Z" },
-]
-
-[[package]]
 name = "antlr4-python3-runtime"
 version = "4.9.3"
 source = { registry = "https://pypi.org/simple" }
@@ -1517,15 +1499,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/76/49/900383b471c645a3c397f47b3211d1fcecb3a540c98f683494cdf86b33de/dnspython-2.9.2.tar.gz", hash = "sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9", size = 455484, upload-time = "2026-11-03T23:56:53.601Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/0c/5346358b3a20275d256978c35203ddc2c8617f78c1b23795b79ba22ced6d/dnspython-2.9.2-py3-none-any.whl", hash = "sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8", size = 360455, upload-time = "2026-11-03T23:56:52.088Z" },
-]
-
-[[package]]
-name = "docstring-parser"
-version = "0.18.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
 ]
 
 [[package]]
@@ -4481,20 +4454,6 @@ wheels = [
 ]
 
 [[package]]
-name = "polargrid-sdk"
-version = "0.10.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "anyio" },
-    { name = "httpx" },
-    { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/e9/8d/3ad72c6912b38d488839cf8b94613f00d957fea015034719f5f3c97f41d7/polargrid_sdk-0.10.0.tar.gz", hash = "sha256:502e78db5dffb6b8378b83e9bd2db187a32d71be4c6a4edb0230a469fc657180", size = 47496, upload-time = "2026-07-27T15:42:14.522Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/4e/6f78edb14968d8e511d1adc2945e05bb57d8fd1501764503e174f4778a53/polargrid_sdk-0.10.0-py3-none-any.whl", hash = "sha256:ad6e079390dfa65ea951a78a87bc4249548282920b3081036a53e749d73687e5", size = 38173, upload-time = "2026-07-27T15:42:13.468Z" },
-]
-
-[[package]]
 name = "polars"
 version = "1.43.2"
 source = { registry = "https://pypi.org/simple" }
@@ -5763,7 +5722,6 @@ all = [
     { name = "aiortc" },
     { name = "aiortp" },
     { name = "aiosipua", extra = ["rtp"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "anthropic" },
     { name = "anyio" },
     { name = "asyncpg" },
     { name = "av" },
@@ -5785,13 +5743,13 @@ all = [
     { name = "opentelemetry-sdk" },
     { name = "phonenumbers" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "polargrid-sdk" },
     { name = "prompt-toolkit" },
     { name = "pyrnnoise" },
     { name = "redis" },
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
+    { name = "roomkit-providers" },
     { name = "sherpa-onnx" },
     { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l'" },
     { name = "sounddevice" },
@@ -5808,10 +5766,11 @@ anam = [
     { name = "numpy" },
 ]
 anthropic = [
-    { name = "anthropic" },
+    { name = "roomkit-providers" },
 ]
 azure = [
     { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 azure-speech = [
     { name = "websockets" },
@@ -5821,7 +5780,7 @@ buzz = [
     { name = "soxr" },
 ]
 cerebras = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 console = [
     { name = "prompt-toolkit" },
@@ -5831,11 +5790,10 @@ deepgram = [
     { name = "deepgram-sdk" },
 ]
 deepseek = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 dev = [
     { name = "agent-client-protocol" },
-    { name = "anthropic" },
     { name = "asyncpg" },
     { name = "bandit" },
     { name = "elevenlabs" },
@@ -5854,7 +5812,6 @@ dev = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-sdk" },
     { name = "phonenumbers" },
-    { name = "polargrid-sdk" },
     { name = "pre-commit" },
     { name = "prompt-toolkit" },
     { name = "pynacl" },
@@ -5866,6 +5823,7 @@ dev = [
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
+    { name = "roomkit-providers" },
     { name = "ruff" },
     { name = "twilio" },
     { name = "ty" },
@@ -5901,16 +5859,17 @@ fish-audio = [
 ]
 gemini = [
     { name = "google-genai" },
+    { name = "roomkit-providers" },
 ]
 gradium = [
     { name = "gradium" },
     { name = "websockets" },
 ]
 kimi = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 litellm = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 livekit = [
     { name = "livekit" },
@@ -5936,12 +5895,13 @@ mediapipe = [
 ]
 meta = [
     { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 meta-stt = [
     { name = "websockets" },
 ]
 minimax = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 mistral = [
     { name = "roomkit-providers" },
@@ -5958,9 +5918,10 @@ ollama = [
 ]
 openai = [
     { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 openrouter = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 opentelemetry = [
     { name = "opentelemetry-api" },
@@ -5976,19 +5937,18 @@ pocket-tts = [
     { name = "pocket-tts" },
 ]
 polargrid = [
-    { name = "polargrid-sdk" },
+    { name = "roomkit-providers" },
 ]
 postgres = [
     { name = "asyncpg" },
 ]
 providers = [
-    { name = "anthropic" },
     { name = "elevenlabs" },
     { name = "google-genai" },
     { name = "gradium" },
     { name = "msgpack" },
     { name = "openai" },
-    { name = "polargrid-sdk" },
+    { name = "roomkit-providers" },
     { name = "twilio" },
     { name = "typesafe-sdk" },
     { name = "websockets" },
@@ -6000,7 +5960,7 @@ pyroscope = [
     { name = "pyroscope-io" },
 ]
 qwen-ai = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 qwen-asr = [
     { name = "av" },
@@ -6080,7 +6040,7 @@ video-overlay = [
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-qwen-asr' and extra != 'extra-7-roomkit-qwen-tts')" },
 ]
 vllm = [
-    { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 vui = [
     { name = "vui-tts", marker = "python_full_version < '3.13' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-neutts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
@@ -6099,6 +6059,7 @@ whatsapp-personal = [
 ]
 xai = [
     { name = "openai" },
+    { name = "roomkit-providers" },
 ]
 yolo = [
     { name = "ultralytics" },
@@ -6125,10 +6086,6 @@ requires-dist = [
     { name = "aiosipua", extras = ["rtp"], marker = "extra == 'all'", specifier = ">=0.7.1" },
     { name = "aiosipua", extras = ["rtp"], marker = "extra == 'sip'", specifier = ">=0.7.1" },
     { name = "anam", marker = "extra == 'anam'", specifier = ">=0.1" },
-    { name = "anthropic", marker = "extra == 'all'", specifier = ">=1.8,<2" },
-    { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=1.8,<2" },
-    { name = "anthropic", marker = "extra == 'dev'", specifier = ">=1.8,<2" },
-    { name = "anthropic", marker = "extra == 'providers'", specifier = ">=1.8,<2" },
     { name = "anyio", marker = "extra == 'all'", specifier = ">=4.0" },
     { name = "anyio", marker = "extra == 'fastrtc'", specifier = ">=4.0" },
     { name = "asyncpg", marker = "extra == 'all'", specifier = ">=0.29" },
@@ -6202,19 +6159,11 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'smart-turn'", specifier = ">=1.20" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'azure'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'cerebras'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'deepseek'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'dev'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'kimi'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'litellm'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'meta'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'minimax'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'openrouter'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'providers'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'qwen-ai'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'realtime-openai'", specifier = ">=3,<4" },
-    { name = "openai", marker = "extra == 'vllm'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'xai'", specifier = ">=3,<4" },
     { name = "opencv-python-headless", marker = "extra == 'all'", specifier = ">=4.8" },
     { name = "opencv-python-headless", marker = "extra == 'local-video'", specifier = ">=4.8" },
@@ -6231,10 +6180,6 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'neutts'", specifier = ">=13" },
     { name = "pillow", marker = "extra == 'video-overlay'", specifier = ">=10.3" },
     { name = "pocket-tts", marker = "extra == 'pocket-tts'", specifier = ">=3.2" },
-    { name = "polargrid-sdk", marker = "extra == 'all'", specifier = ">=0.10.0,<0.11" },
-    { name = "polargrid-sdk", marker = "extra == 'dev'", specifier = ">=0.10.0,<0.11" },
-    { name = "polargrid-sdk", marker = "extra == 'polargrid'", specifier = ">=0.10.0,<0.11" },
-    { name = "polargrid-sdk", marker = "extra == 'providers'", specifier = ">=0.10.0,<0.11" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.8" },
     { name = "prompt-toolkit", marker = "extra == 'all'", specifier = ">=3.0.36" },
     { name = "prompt-toolkit", marker = "extra == 'console'", specifier = ">=3.0.36" },
@@ -6266,12 +6211,30 @@ requires-dist = [
     { name = "rich", marker = "extra == 'all'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'cerebras'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'deepseek'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.4.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
-    { name = "roomkit-providers", marker = "extra == 'llamacpp'", specifier = ">=0.3.1" },
-    { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.3.1" },
-    { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.3.0" },
+    { name = "roomkit-providers", marker = "extra == 'gemini'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'kimi'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'litellm'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'llamacpp'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'meta'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'minimax'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'openai'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'openrouter'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'polargrid'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.4.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
+    { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.4.0" },
+    { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.4.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "sherpa-onnx", marker = "extra == 'all'", specifier = ">=1.12.30,!=1.13.4" },
     { name = "sherpa-onnx", marker = "extra == 'sherpa-onnx'", specifier = ">=1.12.30,!=1.13.4" },
@@ -6319,17 +6282,18 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.3.1"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "httpx2" },
     { name = "numpy" },
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a1/71/966ffb44577a0580f84eee1ed44f9f6702f5ae56878873148445f1d24ce3/roomkit_providers-0.3.1.tar.gz", hash = "sha256:74b8b62ef1f36cc62666ca487619774bdaa0ba9abe300ce1f2e7dfd97c29558c", size = 3723960, upload-time = "2026-12-20T19:00:31.866Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/71/e6c3470364b029005c6e363d61725238f4e0b62c947aebb5b02bb9bc9526/roomkit_providers-0.4.0.tar.gz", hash = "sha256:d1740d446027ff7028f63187f83f028b08b10666bd446039e5f7c21eddf0926b", size = 3731095, upload-time = "2026-12-21T00:07:40.494Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/08/9be592c93df947aa1abfe46857bb50a7c1fd88ef1c2cddf8aa7bce86599c/roomkit_providers-0.3.1-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:2e136d209451374f1aa6ea2059435a4cf4b6525aa3e1c16aa4a359b967831c32", size = 60988374, upload-time = "2026-12-20T19:00:35.365Z" },
-    { url = "https://files.pythonhosted.org/packages/27/c6/c311f9fbb354876522284b2a044b46270ad7cde8fd9ec1a1102147412897/roomkit_providers-0.3.1-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:3902a991d39fcee7fbbd6d6037d005614e500f82c403700ff85e7bd2a80febbe", size = 39145479, upload-time = "2026-12-20T19:00:38.884Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/44/2cad7dd5a27da67e9e5f717e8dbcfbcb27e691876746a977db5ce41ad878/roomkit_providers-0.4.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:cf336c78c3be90f0850e959f912ff041b590268b3b5e9d3cf4ca74d222ccedf6", size = 60003443, upload-time = "2026-12-21T00:07:34.935Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/5f/46be487af85c386a7fc8bec6971c627c912759fab478f1a19e53cdb30335/roomkit_providers-0.4.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:b8a65782e72af4bc40b666fcd3266869336ca5d09d0f83b632583293f26bc002", size = 39221640, upload-time = "2026-12-21T00:07:38.043Z" },
 ]
 
 [[package]]

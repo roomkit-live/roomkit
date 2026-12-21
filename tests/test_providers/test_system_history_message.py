@@ -9,12 +9,9 @@ Gemini does, instead of sending a role the API refuses.
 
 from __future__ import annotations
 
-from google.genai import types
-
 from roomkit.providers.ai.base import AIContext, AIMessage
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
-from roomkit.providers.gemini.request import format_messages
+from tests.test_providers.chat_http import anthropic_body, gemini_contents
 
 HISTORY = [
     AIMessage(role="system", content="Summary of the conversation"),
@@ -25,7 +22,7 @@ HISTORY = [
 def test_anthropic_sends_a_system_message_as_a_user_turn() -> None:
     config = AnthropicConfig(api_key="k", model="claude-sonnet-5-5")
 
-    kwargs = build_kwargs(config, AIContext(messages=HISTORY, system_prompt="Be brief."))
+    kwargs = anthropic_body(config, AIContext(messages=HISTORY, system_prompt="Be brief."))
 
     assert [m["role"] for m in kwargs["messages"]] == ["user", "user"]
     assert "Summary of the conversation" in str(kwargs["messages"][0]["content"])
@@ -33,4 +30,4 @@ def test_anthropic_sends_a_system_message_as_a_user_turn() -> None:
 
 
 def test_gemini_sends_it_as_a_user_turn_too() -> None:
-    assert [content.role for content in format_messages(types, HISTORY)] == ["user", "user"]
+    assert [content["role"] for content in gemini_contents(HISTORY)] == ["user", "user"]

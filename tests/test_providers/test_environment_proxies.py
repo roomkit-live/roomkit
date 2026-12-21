@@ -40,7 +40,7 @@ import pytest
 
 from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
 from roomkit.models.delivery import InboundMessage, InboundResult
-from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
+from roomkit.providers.ai.base import AIContext, AIMessage
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.azure import (
     AzureAIConfig,
@@ -49,7 +49,7 @@ from roomkit.providers.azure import (
     AzureImageProvider,
 )
 from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig, GeminiLiveProvider
+from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.meta import MetaImageConfig, MetaImageProvider
@@ -204,16 +204,16 @@ async def _openrouter_draws(vendor: str) -> None:
 
 
 async def _gemini_lists_models(vendor: str) -> None:
-    # GeminiConfig names no endpoint: the SDK's own variable does. Every
-    # Gemini class builds its client the same way (build_genai_client).
+    from roomkit.providers.gemini.image import GeminiImageConfig, GeminiImageProvider
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("GOOGLE_GEMINI_BASE_URL", f"{vendor}/")
-        provider = GeminiAIProvider(GeminiConfig(api_key="k"))
+        provider = GeminiImageProvider(GeminiImageConfig(api_key="k"))
         try:
-            models = await provider.list_models()
+            page = await provider._client.aio.models.list()
+            assert [model.name async for model in page] == ["models/gemini-x"]
         finally:
             await provider.close()
-    assert [model.id for model in models] == ["gemini-x"]
 
 
 async def _sse_receives(vendor: str) -> None:
@@ -580,31 +580,13 @@ async def test_a_proxy_unreadable_once_built_is_refused_without_its_password(
     _assert_no_password(refused.value, caplog)
 
 
-_POLARGRID_CALLS: dict[str, Callable[[PolarGridAIProvider], Awaitable[Any]]] = {
-    "generate": lambda provider: provider.generate(_CONTEXT),
-    "stream": lambda provider: _drained(provider.generate_structured_stream(_CONTEXT)),
-    "list-models": lambda provider: provider.list_models(),
-}
-
-
-@pytest.mark.parametrize("call", list(_POLARGRID_CALLS))
-async def test_polargrid_refuses_an_unreadable_proxy_without_its_password(
-    call: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_polargrid_refuses_an_unreadable_proxy_without_its_password(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # Its SDK builds an HTTP client for every request: each call is refused,
-    # in the provider error every SDK failure reads as.
-    variable, url, refusal, _ = _UNREADABLE_PROXIES["password-cut"]
+    variable, url, refusal, classes = _UNREADABLE_PROXIES["password-cut"]
     set_proxy_environment(monkeypatch)
     monkeypatch.setenv(variable, url)
-    caplog.set_level(logging.DEBUG)
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="pg_fake", region="toronto"))
-
-    try:
-        with pytest.raises(ProviderError) as refused:
-            await _POLARGRID_CALLS[call](provider)
-    finally:
-        await provider.close()
-
-    assert str(refused.value) == f"polargrid: {refusal}"
-    assert isinstance(refused.value.__cause__, httpx.InvalidURL)
+    with pytest.raises(classes) as refused:
+        PolarGridAIProvider(PolarGridConfig(api_key="pg_fake", region="toronto"))
+    assert str(refused.value) == refusal
     _assert_no_password(refused.value, caplog)

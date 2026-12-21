@@ -120,7 +120,7 @@ class TestCerebrasConfig:
         assert "test-key" not in repr(CerebrasConfig(api_key="test-key", model=_MODEL))
 
     def test_import_hint_names_cerebras_extra(self) -> None:
-        with patch.dict("sys.modules", {"openai": None}):
+        with patch.dict("sys.modules", {"roomkit_providers.llm.cerebras": None}):
             with pytest.raises(ImportError, match=r"roomkit\[cerebras\]"):
                 CerebrasAIProvider(CerebrasConfig(api_key="test-key", model=_MODEL))
             assert CerebrasAIProvider.available_models()

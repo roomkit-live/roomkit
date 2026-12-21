@@ -1,12 +1,4 @@
-"""PolarGrid provider — Canadian-hosted chat completions via polargrid-sdk.
-
-Regional edges in Toronto, Vancouver, and Montreal make this provider
-useful when data residency on Canadian soil is a requirement. The
-chat-completions endpoint exposes an OpenAI-shaped surface, including
-tool / function calling as of polargrid-sdk 0.8.4 — ``context.tools``
-are forwarded and tool calls are returned both non-streaming and
-streaming.
-"""
+"""PolarGrid chat with regional routing through roomkit-providers."""
 
 from __future__ import annotations
 

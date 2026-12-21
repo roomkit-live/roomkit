@@ -5,16 +5,15 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
 
+import httpx
 from google.genai import types
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
 from roomkit.providers.gemini.vertex import GeminiVertexConfig, GeminiVertexProvider
-from tests.text_conformance.chat_wire import iterate
 from tests.text_conformance.driver import (
     ARGUMENT_TEXT,
     CACHE_WRITE_USAGE,
@@ -30,6 +29,7 @@ from tests.text_conformance.driver import (
     Driver,
     ReasoningConvention,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Item, Reasoning, Script
 
 # Gemini has no stop reason of its own for a round of calls: it ends STOP.
@@ -92,8 +92,8 @@ def _pieces(script: Script) -> list[list[types.Part]]:
     """The response's parts, one list per stream chunk: a thought per chunk,
     the text, then each call or all of them at once.
 
-    Gemini signs one part of a round: its first function call (measured, see
-    ``roomkit.providers.gemini.request``), or with no call its last part.
+    Gemini signs the first function call in a round. When there are no
+    calls, the signature goes on the last part.
     """
     pieces = [[_thought(block)] for block in script.reasoning]
     if script.text:
@@ -233,34 +233,41 @@ class GeminiWire(Driver):
         self.covers = (provider_cls,)
         self.cannot = cannot
 
+    endpoint: ChatServer
+
     def provider(self, script: Script) -> AIProvider:
-        provider = self._build()
-        chunks = _stream(script)
+        def answer(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            self.requests.append(body)
+            if "streamGenerateContent" in request.url.path:
+                chunks = [
+                    chunk.model_dump_json(by_alias=True, exclude_none=True)
+                    for chunk in _stream(script)
+                ]
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content="".join(f"data: {chunk}\n\n" for chunk in chunks),
+                )
+            return httpx.Response(
+                200, content=_response(script).model_dump_json(by_alias=True, exclude_none=True)
+            )
 
-        async def generate_content_stream(**kwargs: Any) -> Any:
-            self.requests.append(kwargs)
-            return iterate(chunks)
-
-        async def generate_content(**kwargs: Any) -> Any:
-            self.requests.append(kwargs)
-            return _response(script)
-
-        models = SimpleNamespace(
-            generate_content_stream=generate_content_stream, generate_content=generate_content
-        )
-        provider._client = SimpleNamespace(aio=SimpleNamespace(models=models))  # type: ignore[attr-defined]
-        return provider
+        self.endpoint.answer = answer
+        return self._build()
 
     def declared(self, request: Any) -> dict[str, dict[str, Any]]:
         return {
             declaration.name or "": _declared_schema(declaration)
-            for tool in request["config"].tools or []
+            for raw in request.get("tools", [])
+            for tool in [types.Tool.model_validate(raw)]
             for declaration in tool.function_declarations or []
         }
 
     def replayed(self, request: Any) -> list[Item]:
         items: list[Item] = []
-        for content in request["contents"]:
+        for raw in request["contents"]:
+            content = types.Content.model_validate(raw)
             for part in content.parts or []:
                 items.extend(self._part_items(content.role, part))
         return items

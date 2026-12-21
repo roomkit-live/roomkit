@@ -144,28 +144,26 @@ pip install roomkit[mcp]               # Model Context Protocol tools
 pip install roomkit[all]
 ```
 
-For chat on Python 3.12 or later, install `roomkit` and
-`roomkit-providers>=0.3.1`. Import the client directly to select the native
-implementation even when a vendor SDK is also installed.
+All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
+use the Rust clients in `roomkit-providers>=0.4.0`. Existing imports and
+configuration classes work with the corresponding extra. The offline
+catalogs remain available with just `roomkit`. For a new application,
+install `roomkit-providers` and import the client directly.
 
 ```python
 from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 ```
 
-Install `roomkit[mistral]` for Mistral chat or `roomkit[ollama]` for Ollama.
-The existing `MistralAIProvider` and `OllamaAIProvider` imports use the same
-native clients as `roomkit_providers.llm.mistral.Mistral` and
-`roomkit_providers.llm.ollama.Ollama`. Both offline catalogs work with just `roomkit`.
+OpenAI and eleven compatible clients accept a trusted
+`httpx2.AsyncBaseTransport` via `transport=`. It sees authenticated requests
+including redirects. Pass gateway URLs explicitly. Recreate clients when
+their settings change and call `await provider.close()` after their last use.
 
-Install `roomkit[llamacpp]` for local GGUF chat and System One classification.
-`LlamaCppAIProvider` and `LlamaCppClassifier` use the managed server in
-`roomkit-providers>=0.3.1`. Call `await provider.close()` when finished.
-These three extras are separate from `roomkit[providers]` and `roomkit[all]`.
-
-The other [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
-also use the native implementation when their vendor SDK is absent. They
-keep an installed vendor SDK. Keep that SDK for custom HTTP transports and
-provider subclasses. Close the provider after the last channel using it.
+The `providers` and `all` extras now include the native package. For a smaller
+installation, choose one extra such as `roomkit[anthropic]`, `roomkit[mistral]`,
+`roomkit[ollama]` or `roomkit[llamacpp]`. The last also supports local
+System One classification. Some extras retain vendor SDKs for other features
+such as images, voice or realtime sessions.
 
 For development:
 

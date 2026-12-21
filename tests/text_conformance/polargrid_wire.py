@@ -1,19 +1,11 @@
-"""The PolarGrid wire: Chat Completions through polargrid-sdk's own client.
-
-The driver keeps the SDK's client and replaces only its HTTP layer, which
-answers the script as PolarGrid's server writes it. The SDK itself then checks
-each request and builds the objects the provider reads: its
-``ChatCompletionResponse``, and a ``ChatCompletionChunk`` per streamed line; a
-stream's usage, which the SDK cannot carry, comes through the provider's SDK
-patch. ``requests`` holds the bodies posted.
-"""
+"""Serve scripted PolarGrid responses on a local TLS endpoint."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import json
 from typing import Any
 
-import polargrid
+import httpx
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
@@ -32,6 +24,7 @@ from tests.text_conformance.driver import (
     SIGNED_REASONING,
     Driver,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Call, Script
 
 _MODEL = "qwen-3.8-27b"
@@ -138,30 +131,6 @@ def _response(script: Script) -> dict[str, Any]:
     }
 
 
-def _client(script: Script, requests: list[Any]) -> polargrid.PolarGrid:
-    """polargrid-sdk's client whose HTTP layer answers *script*."""
-    # Nothing listens there: a request that misses the two seams fails at once.
-    client = polargrid.PolarGrid(api_key="k", base_url="http://127.0.0.1:1")
-
-    async def make_request(
-        endpoint: str,
-        method: str = "GET",
-        body: dict[str, Any] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        requests.append(body)
-        return _response(script)
-
-    async def stream_post(endpoint: str, body: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        requests.append(body)
-        for chunk in _stream(script, body):
-            yield chunk
-
-    client._make_request = make_request  # type: ignore[method-assign]
-    client._stream_post = stream_post  # type: ignore[method-assign]
-    return client
-
-
 class PolarGridWire(ChatDriver):
     label = "polargrid"
     covers = (PolarGridAIProvider,)
@@ -184,10 +153,25 @@ class PolarGridWire(ChatDriver):
     # PolarGrid states no tool name rule, and the provider checks none.
     accepted_names = ("lookup", "files.read")
 
+    endpoint: ChatServer
+
     def provider(self, script: Script) -> AIProvider:
-        provider = PolarGridAIProvider(PolarGridConfig(api_key="k", model=_MODEL))
-        provider._client = _client(script, self.requests)
-        return provider
+        def answer(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            self.requests.append(body)
+            if body.get("stream"):
+                events = "".join(
+                    f"data: {json.dumps(chunk)}\n\n" for chunk in _stream(script, body)
+                )
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    content=events + "data: [DONE]\n\n",
+                )
+            return httpx.Response(200, json=_response(script))
+
+        self.endpoint.answer = answer
+        return PolarGridAIProvider(PolarGridConfig(api_key="k", model=_MODEL, region="yul-02"))
 
 
 def wires() -> list[Driver]:

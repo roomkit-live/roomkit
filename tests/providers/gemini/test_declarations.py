@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -62,18 +61,24 @@ class TestADeclarationGeminiRefuses:
         assert AIChannel._is_context_overflow(raised.value) is False
 
     async def test_a_text_turn_raises_it(self) -> None:
-        provider = GeminiAIProvider(GeminiConfig(api_key="test-api-key"))
-        # Hermetic: a turn that got past the declaration would call nothing real.
-        provider._client = MagicMock()
-        provider._client.aio.models.generate_content_stream = AsyncMock()
         context = AIContext(
             messages=[AIMessage(role="user", content="Hi")],
             tools=[AITool(name="set_rate", description="d", parameters=_UNDECLARABLE)],
         )
 
-        with pytest.raises(ProviderError, match="'set_rate'"):
-            await provider.generate(context)
-        provider._client.aio.models.generate_content_stream.assert_not_called()
+        import httpx
+
+        from tests.text_conformance.loopback import chat_server
+
+        with pytest.MonkeyPatch.context() as patch:
+            async with chat_server(patch, "gemini") as server:
+                server.answer = lambda _: httpx.Response(400, json={})
+                provider = GeminiAIProvider(GeminiConfig(api_key="test-api-key"))
+                server.clients.append(provider)
+                with pytest.raises(ProviderError, match="set_rate") as caught:
+                    await provider.generate(context)
+                assert caught.value.before_request
+                assert server.requests == []
 
     def test_a_live_config_raises_it(self) -> None:
         tool = {"name": "set_rate", "description": "d", "parameters": _UNDECLARABLE}

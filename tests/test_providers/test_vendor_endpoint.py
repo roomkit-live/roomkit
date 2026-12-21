@@ -10,12 +10,14 @@ Any other URL is a server that decides for itself.
 
 from __future__ import annotations
 
+import asyncio
+
+import httpx2
 import pytest
 
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, ProviderError
 from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.providers.deepseek.ai import DeepSeekAIProvider
 from roomkit.providers.deepseek.config import DeepSeekConfig
 from roomkit.providers.kimi.ai import KimiAIProvider
@@ -26,13 +28,39 @@ from roomkit.providers.openai.live import OpenAILiveProvider
 from roomkit.providers.openai.live_config import HostedReasoning
 from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
 from roomkit.providers.vendor_endpoint import is_vendor_endpoint
+from tests.test_providers.chat_http import anthropic_body
 
 DOTTED = AITool(name="files.read", description="d")
 PROXY = "https://gateway.example.test/v1"
 
 
+def _checks_names(provider: OpenAIAIProvider) -> bool:
+    async def check() -> bool:
+        try:
+            context = AIContext(messages=[AIMessage(role="user", content="go")], tools=[DOTTED])
+            with pytest.raises(ProviderError) as error:
+                await provider.generate(context)
+            if error.value.before_request:
+                assert "files.read" in str(error.value)
+                return True
+            assert error.value.status_code == 400
+            return False
+        finally:
+            await provider.close()
+
+    return asyncio.run(check())
+
+
+def _transport() -> httpx2.MockTransport:
+    return httpx2.MockTransport(
+        lambda _: httpx2.Response(400, json={"error": {"message": "sent"}})
+    )
+
+
 def _openai(base_url: str | None) -> OpenAIAIProvider:
-    return OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-6-luna", base_url=base_url))
+    return OpenAIAIProvider(
+        OpenAIConfig(api_key="k", model="gpt-6-luna", base_url=base_url), transport=_transport()
+    )
 
 
 def _anthropic(base_url: str | None) -> AnthropicConfig:
@@ -51,29 +79,44 @@ def _live(base_url: str | None) -> OpenAILiveProvider:
 
 def _deepseek(base_url: str) -> DeepSeekAIProvider:
     config = DeepSeekConfig(api_key="k", model="deepseek-chat", base_url=base_url)
-    return DeepSeekAIProvider(config)
+    return DeepSeekAIProvider(config, transport=_transport())
 
 
 def _kimi(base_url: str) -> KimiAIProvider:
-    return KimiAIProvider(KimiConfig(api_key="k", model="kimi-k3", base_url=base_url))
+    return KimiAIProvider(
+        KimiConfig(api_key="k", model="kimi-k3", base_url=base_url), transport=_transport()
+    )
 
 
 def _anthropic_names_checked(base_url: str | None) -> bool:
     context = AIContext(messages=[AIMessage(role="user", content="go")], tools=[DOTTED])
     try:
-        build_kwargs(_anthropic(base_url), context)
+        anthropic_body(_anthropic(base_url), context)
     except ProviderError:
         return True
     return False
 
 
+def _uses_official_profile(url: str | None) -> bool:
+    from tests.test_providers.chat_http import Chat
+
+    chat = Chat(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-6-luna", base_url=url))
+    body = chat.sent(
+        AIContext(
+            messages=[AIMessage(role="user", content="go")],
+            tools=[AITool(name="lookup", description="d")],
+        )
+    )
+    return body.get("reasoning_effort") == "none"
+
+
 OWN = {
     "openai-text": (
-        lambda url: _openai(url)._tool_name_rule is not None,
+        lambda url: _checks_names(_openai(url)),
         [None, "https://api.openai.com/v1", "https://API.openai.com/v1/"],
     ),
     "openai-text-profile": (
-        lambda url: _openai(url)._is_openai_endpoint,
+        lambda url: _uses_official_profile(url),
         [None, "https://api.openai.com/v1"],
     ),
     "openai-max-tools": (
@@ -101,11 +144,11 @@ OWN = {
         [None, "wss://api.openai.com/v1/live/sessions"],
     ),
     "deepseek": (
-        lambda url: _deepseek(url)._tool_name_rule is not None,
+        lambda url: _checks_names(_deepseek(url)),
         ["https://api.deepseek.com/v1", "https://api.deepseek.com"],
     ),
     "kimi": (
-        lambda url: _kimi(url)._tool_name_rule is not None,
+        lambda url: _checks_names(_kimi(url)),
         ["https://api.moonshot.ai/v1", "https://api.moonshot.ai/v1/"],
     ),
 }

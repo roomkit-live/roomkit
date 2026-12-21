@@ -8,11 +8,11 @@ The vendor rules are the ones measured on the wire on 2026-10-02.
 
 from __future__ import annotations
 
-import sys
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 from google.genai import types as genai_types
 from pydantic import ValidationError
@@ -24,15 +24,17 @@ from roomkit.providers.ai.tool_declaration import (
     declared_parameters,
 )
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.providers.deepgram.settings import format_functions
 from roomkit.providers.gemini.realtime_config import _live_tools
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.schema import function_declaration
+from roomkit.providers.openai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openai.live_events import format_backend_tools
+from roomkit.providers.polargrid import PolarGridConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.tools.mcp import _definition
+from tests.test_providers.chat_http import Chat, anthropic_body
 
 NO_PARAMETERS = {"type": "object", "properties": {}}
 _ANTHROPIC = AnthropicConfig(api_key="k", model="claude-haiku-4-5")
@@ -106,47 +108,40 @@ class TestToolNameAnyVendorAccepts:
         assert raised.value.before_request is True
 
 
-def _openai(**config: Any) -> Any:
-    module = MagicMock()
-    module.APIStatusError = type("APIStatusError", (Exception,), {})
-    module.APIConnectionError = type("APIConnectionError", (Exception,), {})
-    with patch.dict(sys.modules, {"openai": module}):
-        from roomkit.providers.openai.ai import OpenAIAIProvider
-
-        provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-4.1-mini", **config))
-    provider._client = MagicMock()
-    provider._client.chat.completions.create = AsyncMock()
-    return provider
-
-
 class TestOpenAI:
     async def test_a_name_openai_refuses_fails_before_the_request(self) -> None:
-        provider = _openai()
-
-        with pytest.raises(ProviderError, match="tool 'files.read': openai accepts"):
-            await provider.generate(_context("files.read"))
-
-        provider._client.chat.completions.create.assert_not_awaited()
-
-    async def test_a_server_behind_a_base_url_decides_its_names(self) -> None:
-        provider = _openai(base_url="http://localhost:8000/v1")
-
-        assert provider._declare_tools(_context("files.read").tools)[0]["function"]["name"] == (
-            "files.read"
+        receive = MagicMock(return_value=httpx2.Response(400, json={}))
+        provider = OpenAIAIProvider(
+            OpenAIConfig(api_key="k", model="gpt-4.1-mini"),
+            transport=httpx2.MockTransport(receive),
         )
+        try:
+            with pytest.raises(ProviderError, match="files.read") as caught:
+                await provider.generate(_context("files.read"))
+            assert caught.value.before_request
+            receive.assert_not_called()
+        finally:
+            await provider.close()
+
+    def test_a_server_behind_a_base_url_decides_its_names(self) -> None:
+        chat = Chat(
+            OpenAIAIProvider,
+            OpenAIConfig(api_key="k", model="gpt-4.1-mini", base_url="http://localhost:8000/v1"),
+        )
+        assert chat.sent(_context("files.read"))["tools"][0]["function"]["name"] == "files.read"
 
     def test_a_tool_without_parameters_is_declared_as_an_object(self) -> None:
-        [declaration] = _openai()._declare_tools(_context("now").tools)
-        assert declaration["function"]["parameters"] == NO_PARAMETERS
+        chat = Chat(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1-mini"))
+        assert chat.sent(_context("now"))["tools"][0]["function"]["parameters"] == NO_PARAMETERS
 
 
 class TestAnthropic:
     def test_a_name_anthropic_refuses_fails_before_the_request(self) -> None:
         with pytest.raises(ProviderError, match="tool 'files.read': anthropic accepts"):
-            build_kwargs(_ANTHROPIC, _context("files.read"))
+            anthropic_body(_ANTHROPIC, _context("files.read"))
 
     def test_a_tool_without_parameters_is_declared_as_an_object(self) -> None:
-        kwargs = build_kwargs(_ANTHROPIC, _context("now"))
+        kwargs = anthropic_body(_ANTHROPIC, _context("now"))
         assert kwargs["tools"][0]["input_schema"] == NO_PARAMETERS
 
 
@@ -209,8 +204,10 @@ class TestMCP:
 
 class TestAServerBehindAURLDecides:
     def test_anthropic_behind_a_base_url_checks_no_name(self) -> None:
-        config = AnthropicConfig(api_key="k", model="claude-haiku-4-5", base_url="http://gw")
-        kwargs = build_kwargs(config, _context("files.read"))
+        config = AnthropicConfig(
+            api_key="k", model="claude-haiku-4-5", base_url="https://gateway.test"
+        )
+        kwargs = anthropic_body(config, _context("files.read"))
         assert kwargs["tools"][0]["name"] == "files.read"
 
 
@@ -223,7 +220,9 @@ class TestEveryDeclarationDeclaresAnEmptyObject:
 
     def test_polargrid(self) -> None:
         tools = [AITool(name="now", description="d")]
-        polargrid = PolarGridAIProvider._build_tools(SimpleNamespace(), tools)
+        polargrid = Chat(PolarGridAIProvider, PolarGridConfig(api_key="k")).sent(_context("now"))[
+            "tools"
+        ]
         assert polargrid == chat_tool_declarations(tools)
         assert polargrid[0]["function"]["parameters"] == NO_PARAMETERS
 

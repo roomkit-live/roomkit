@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import Any
 
 import httpx2
@@ -27,6 +26,7 @@ from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.vllm.config import VLLMConfig
 from roomkit.providers.xai.ai import XAIAIProvider
+from roomkit.providers.xai.config import XAIConfig
 
 _MODEL = "gpt-5.6-sol"
 _USAGE = {
@@ -163,39 +163,34 @@ async def test_a_count_reads_as_the_sdk_built_it(
         assert await _streamed_usage(provider) == read
 
 
-def _xai_usage(completion: int) -> dict[str, int]:
-    """xAI's usage for 279 prompt and 89 reasoning tokens, 374 in all."""
-    return XAIAIProvider._usage_from(
-        SimpleNamespace(
-            prompt_tokens=279,
-            completion_tokens=completion,
-            total_tokens=374,
-            prompt_tokens_details=None,
-            completion_tokens_details=SimpleNamespace(reasoning_tokens=89),
-        )
+async def _xai_usage(completion: int | None) -> dict[str, int]:
+    usage = {
+        "prompt_tokens": 279,
+        "completion_tokens": completion,
+        "total_tokens": 374 if completion else 368,
+        "completion_tokens_details": {"reasoning_tokens": 89},
+    }
+    provider = XAIAIProvider(
+        XAIConfig(api_key="key", model="grok-4"),
+        transport=httpx2.MockTransport(_stream([], usage)),
     )
+    try:
+        return await _streamed_usage(provider)
+    finally:
+        await provider.close()
 
 
-def test_xai_reasoning_reported_beside_the_completion_is_billed_as_output() -> None:
-    apart = _xai_usage(completion=6)
-    inside = _xai_usage(completion=95)
+async def test_xai_reasoning_reported_beside_the_completion_is_billed_as_output() -> None:
+    apart = await _xai_usage(completion=6)
+    inside = await _xai_usage(completion=95)
 
     assert apart == {"input_tokens": 279, "output_tokens": 95, "reasoning_tokens": 89}
     # Shaped like OpenAI's, the reasoning is already in the completion: never twice.
     assert inside == apart
 
 
-def test_xai_reasoning_beside_an_omitted_completion_leaves_the_output_unknown() -> None:
+async def test_xai_reasoning_beside_an_omitted_completion_leaves_the_output_unknown() -> None:
     """A completion the server leaves out stays unknown (RFC §6.4, RMK-1441),
     even where the total says the reasoning was reported apart."""
-    usage = XAIAIProvider._usage_from(
-        SimpleNamespace(
-            prompt_tokens=279,
-            completion_tokens=None,
-            total_tokens=368,
-            prompt_tokens_details=None,
-            completion_tokens_details=SimpleNamespace(reasoning_tokens=89),
-        )
-    )
-
+    usage = await _xai_usage(None)
     assert usage == {"input_tokens": 279, "reasoning_tokens": 89}

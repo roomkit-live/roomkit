@@ -22,8 +22,7 @@ from roomkit.models.event import TextContent, ToolCallContent
 from roomkit.models.room import Room
 from roomkit.providers.ai.base import AIContext, AIResponse, AITool, ProviderError
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.anthropic import AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
+from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.skills import SkillRegistry
 from roomkit.store import ConversationStore, InMemoryStore
 from tests.conftest import make_event
@@ -42,6 +41,7 @@ from tests.test_deferred_tools import (
     _turn,
 )
 from tests.test_framework import SimpleChannel
+from tests.test_providers.chat_http import Chat
 from tests.tool_loop_modes import respond
 
 _REVEAL = _round("c0", "find_tools", {"query": "track shipment", "max_results": 1})
@@ -72,9 +72,11 @@ def _references(context: AIContext) -> dict[str, list[str]]:
     return {part.tool_call_id: part.references for part in _results(context)}
 
 
-def _wire(context: AIContext) -> dict[str, Any]:
+async def _wire(context: AIContext) -> dict[str, Any]:
     config = AnthropicConfig(api_key="k", model="claude-haiku-5-5", enable_prompt_caching=False)
-    return build_kwargs(config, context.model_copy(update={"room": None}))
+    return await Chat(AnthropicAIProvider, config).capture(
+        context.model_copy(update={"room": None})
+    )
 
 
 def _skilled(provider: MockAIProvider, **kwargs: Any) -> AIChannel:
@@ -90,7 +92,7 @@ async def test_a_later_turn_s_anthropic_request_extends_the_one_before(streaming
 
     await _say(_searching(provider, tools=_CATALOGUE), "go", "again")
 
-    last, later = _wire(provider.calls[2]), _wire(provider.calls[3])
+    last, later = await _wire(provider.calls[2]), await _wire(provider.calls[3])
     assert later["tools"] == last["tools"]
     sent = [*last["messages"], {"role": "assistant", "content": "done"}]
     assert later["messages"][: len(sent)] == sent

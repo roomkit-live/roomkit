@@ -9,42 +9,27 @@ image models.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+
+from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from tests.text_conformance.loopback import chat_server
 
 
-class _Pager:
-    """Async-iterable stand-in for the SDK's model pager."""
-
-    def __init__(self, items: list[Any]) -> None:
-        self._items = items
-
-    def __aiter__(self) -> Any:
-        async def gen() -> Any:
-            for item in self._items:
-                yield item
-
-        return gen()
+async def _models(items: list[Any]) -> list[ModelInfo]:
+    with pytest.MonkeyPatch.context() as patch:
+        async with chat_server(patch, "gemini") as server:
+            server.answer = lambda _: httpx.Response(200, json={"models": items})
+            provider = GeminiAIProvider(GeminiConfig(api_key="test-key"))
+            server.clients.append(provider)
+            return await provider.list_models()
 
 
-def _provider(items: list[Any]) -> GeminiAIProvider:
-    provider = GeminiAIProvider(GeminiConfig(api_key="test-key"))
-    provider._client = SimpleNamespace(  # type: ignore[assignment]
-        aio=SimpleNamespace(models=SimpleNamespace(list=AsyncMock(return_value=_Pager(items))))
-    )
-    return provider
-
-
-def _entry(name: str, actions: list[str] | None = None) -> SimpleNamespace:
-    return SimpleNamespace(
-        name=name,
-        supported_actions=actions,
-        display_name=None,
-        input_token_limit=None,
-    )
+def _entry(name: str, actions: list[str] | None = None) -> dict[str, Any]:
+    return {"name": name, "supportedGenerationMethods": actions} if actions else {"name": name}
 
 
 async def test_vertex_ids_lose_their_publisher_prefix() -> None:
@@ -53,9 +38,7 @@ async def test_vertex_ids_lose_their_publisher_prefix() -> None:
     The prefixed form matches nothing in the curated catalog (so metadata comes
     back empty) and a caller storing it as a model name gets a rejected request.
     """
-    provider = _provider([_entry("publishers/google/models/gemini-2.5-flash")])
-
-    models = await provider.list_models()
+    models = await _models([_entry("publishers/google/models/gemini-2.5-flash")])
 
     assert [m.id for m in models] == ["gemini-2.5-flash"]
     # Proof the id now matches the curated entry: the backfill filled a window
@@ -64,29 +47,25 @@ async def test_vertex_ids_lose_their_publisher_prefix() -> None:
 
 
 async def test_developer_api_ids_lose_their_models_prefix() -> None:
-    provider = _provider([_entry("models/gemini-3.5-flash", ["generateContent"])])
-
-    models = await provider.list_models()
+    models = await _models([_entry("models/gemini-3.5-flash", ["generateContent"])])
 
     assert [m.id for m in models] == ["gemini-3.5-flash"]
 
 
 async def test_declared_actions_still_exclude_non_generative_models() -> None:
-    provider = _provider(
+    models = await _models(
         [
             _entry("models/gemini-3.5-flash", ["generateContent"]),
             _entry("models/text-embedding-004", ["embedContent"]),
         ]
     )
 
-    models = await provider.list_models()
-
     assert [m.id for m in models] == ["gemini-3.5-flash"]
 
 
 async def test_undeclared_actions_exclude_embedding_and_image_models() -> None:
     """Vertex declares no actions, so the family name is what separates them."""
-    provider = _provider(
+    models = await _models(
         [
             _entry("publishers/google/models/gemini-2.5-pro"),
             _entry("publishers/google/models/text-embedding-005"),
@@ -95,29 +74,23 @@ async def test_undeclared_actions_exclude_embedding_and_image_models() -> None:
         ]
     )
 
-    models = await provider.list_models()
-
     assert [m.id for m in models] == ["gemini-2.5-pro"]
 
 
 async def test_the_gemini_embedding_line_is_excluded_too() -> None:
     """``gemini-embedding-*`` carries the family name but answers embedContent."""
-    provider = _provider(
+    models = await _models(
         [
             _entry("publishers/google/models/gemini-3.5-flash"),
             _entry("publishers/google/models/gemini-embedding-2"),
         ]
     )
 
-    models = await provider.list_models()
-
     assert [m.id for m in models] == ["gemini-3.5-flash"]
 
 
 async def test_an_uncurated_gemini_model_is_kept() -> None:
     """A model newer than the curated catalog must not be filtered away."""
-    provider = _provider([_entry("publishers/google/models/gemini-9-flash")])
-
-    models = await provider.list_models()
+    models = await _models([_entry("publishers/google/models/gemini-9-flash")])
 
     assert [m.id for m in models] == ["gemini-9-flash"]
