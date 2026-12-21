@@ -1,5 +1,6 @@
 """Conversation storage backends."""
 
+from roomkit.store import written
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.postgres import PostgresSchemaError, PostgresStore
@@ -18,4 +19,5 @@ __all__ = [
     "PostgresStore",
     "SQLiteSchemaError",
     "SQLiteStore",
+    "written",
 ]

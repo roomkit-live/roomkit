@@ -1237,7 +1237,17 @@
     "PostgresSchemaError",
     "PostgresStore",
     "SQLiteSchemaError",
-    "SQLiteStore"
+    "SQLiteStore",
+    "written"
+  ],
+  "roomkit.store.written": [
+    "binding",
+    "delivery_results",
+    "event",
+    "private_state",
+    "record",
+    "room_metadata",
+    "texts"
   ],
   "roomkit.tasks": [
     "BACKGROUND_TOOL",

@@ -101,6 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- External conversation stores can validate writes and normalize timestamps and
+  JSON values before serialization with `roomkit.store.written`.
+
 - Test a custom conversation store with
   `await roomkit.testing.check_conversation_store(open_store)`. The async
   factory opens a fresh empty test store for each check.

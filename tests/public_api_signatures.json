@@ -5586,6 +5586,27 @@
     "update_verification_request": ["async def", "request"],
     "write_change_target": ["async def", "room_id", "target"]
   },
+  "roomkit.store.written.binding": {
+    "__call__": ["def", "binding"]
+  },
+  "roomkit.store.written.delivery_results": {
+    "__call__": ["def", "results"]
+  },
+  "roomkit.store.written.event": {
+    "__call__": ["def", "event"]
+  },
+  "roomkit.store.written.private_state": {
+    "__call__": ["def", "room_id", "key", "value"]
+  },
+  "roomkit.store.written.record": {
+    "__call__": ["def", "record"]
+  },
+  "roomkit.store.written.room_metadata": {
+    "__call__": ["def", "patch"]
+  },
+  "roomkit.store.written.texts": {
+    "__call__": ["def", "record", "members"]
+  },
   "roomkit.tasks.BackgroundSetup": {
     "__init__": ["def", "worker=None", "hand_back='relay'"]
   },
