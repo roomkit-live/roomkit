@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Test a custom conversation store with
+  `await roomkit.testing.check_conversation_store(open_store)`. The async
+  factory opens a fresh empty test store for each check.
+
 - External lock managers can use `roomkit.track_host_room_lock` to let nested
   calls reuse a held room lock until its owner releases it.
 

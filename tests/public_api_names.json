@@ -1278,6 +1278,7 @@
     "Delivery",
     "EchoAgent",
     "RecordingTransport",
+    "check_conversation_store",
     "check_turn_broker",
     "check_turn_registry"
   ],

@@ -17,18 +17,17 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
 
 from roomkit.channels._mark_copies import compile_mark_patterns
 from roomkit.store import PostgresAdvisoryLockManager, PostgresStore
-from roomkit.store.postgres import _MIGRATION_LOCK_KEY
 from tests.conformance._harness import Harness
 from tests.conformance._shape import unknown_members
 from tests.conformance.test_conformance import SCENARIOS as SCENARIO_FILES
 from tests.conformance.test_conformance import _cases
 from tests.conformance.test_scenario_timing import WORKER_BOUNDS, delay_child_preparation
+from tests.postgres_schema import fresh_schema
 from tests.test_store_postgres import POSTGRES_DSN
 
 try:
@@ -63,35 +62,11 @@ SCENARIOS = [
 _PROCESSES_KEY = (0x726B, 0x7072)
 
 
-def _in_schema(dsn: str, schema: str) -> str:
-    """*dsn* with its sessions writing to *schema*."""
-    separator = "&" if "?" in dsn else "?"
-    return f"{dsn}{separator}options=-csearch_path%3D{schema}"
-
-
 @pytest.fixture
 async def schema() -> AsyncIterator[str]:
-    """The connection string of a schema of the case's own, created before the
-    case and dropped after it."""
-    assert asyncpg is not None and POSTGRES_DSN is not None
-    name = f"rk_case_{uuid4().hex}"
-    conn = await asyncpg.connect(POSTGRES_DSN)
-    try:
-        await conn.execute(f"CREATE SCHEMA {name}")
-    finally:
-        await conn.close()
-    try:
-        yield _in_schema(POSTGRES_DSN, name)
-    finally:
-        conn = await asyncpg.connect(POSTGRES_DSN)
-        try:
-            # Under the lock PostgresStore.init() takes first: init reads
-            # catalogs a concurrent DROP makes it fail on.
-            async with conn.transaction():
-                await conn.execute("SELECT pg_advisory_xact_lock($1)", _MIGRATION_LOCK_KEY)
-                await conn.execute(f"DROP SCHEMA {name} CASCADE")
-        finally:
-            await conn.close()
+    assert POSTGRES_DSN is not None
+    async with fresh_schema(POSTGRES_DSN) as dsn:
+        yield dsn
 
 
 @asynccontextmanager

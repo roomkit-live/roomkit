@@ -5849,6 +5849,9 @@
     "trace_enabled": ["property"],
     "update_binding": ["def", "room_id", "binding"]
   },
+  "roomkit.testing.check_conversation_store": {
+    "__call__": ["async def", "open_store"]
+  },
   "roomkit.testing.check_turn_broker": {
     "__call__": ["async def", "broker"]
   },

@@ -47,6 +47,28 @@ pytestmark = [
 ]
 
 
+async def test_postgres_store_contract() -> None:
+    from contextlib import AsyncExitStack
+
+    from roomkit.store.postgres import PostgresStore
+    from roomkit.testing import check_conversation_store
+    from tests.postgres_schema import fresh_schema
+
+    async with AsyncExitStack() as schemas:
+
+        async def open_store() -> PostgresStore:
+            # The checker has closed the previous store. Keep at most one
+            # schema open. The stack also drops the final schema on failure.
+            await schemas.aclose()
+            assert POSTGRES_DSN is not None
+            dsn = await schemas.enter_async_context(fresh_schema(POSTGRES_DSN))
+            opened = PostgresStore(dsn=dsn)
+            await opened.init(min_size=1, max_size=2)
+            return opened
+
+        await check_conversation_store(open_store)
+
+
 @pytest.fixture
 async def store():
     from roomkit.store.postgres import PostgresStore
