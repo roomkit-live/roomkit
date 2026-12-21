@@ -8,7 +8,13 @@ import logging
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
+from contextlib import (
+    AbstractAsyncContextManager,
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+)
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -281,6 +287,28 @@ def _mark_room_locked(manager: RoomLockManager, room_id: str) -> Generator[None,
         _held_rooms.reset(rooms_token)
 
 
+@asynccontextmanager
+async def track_host_room_lock(
+    manager: RoomLockManager, room: str, acquire: AbstractAsyncContextManager[object]
+) -> AsyncGenerator[None, None]:
+    """Make a provider's room lock reentrant for calls into RoomKit (RFC §13.5).
+
+    Pass the context manager that acquires the lock on entry and releases
+    it on exit. A nested call for the same manager and room skips both
+    operations while the original acquisition is live. Child tasks inherit
+    that permission only until the outer block exits.
+
+    Use this inside ``RoomLockManager.locked``. The backend remains responsible
+    for cancellation-safe acquisition and release.
+    """
+    if _has_room_lock(room, manager):
+        yield
+        return
+    async with acquire:
+        with _mark_room_locked(manager, room):
+            yield
+
+
 class RoomLockManager(ABC):
     """Abstract base for per-room locking.
 
@@ -288,6 +316,7 @@ class RoomLockManager(ABC):
     advisory locks, etc.).  The library ships with ``InMemoryLockManager``
     for single-process deployments.
 
+    Use :func:`track_host_room_lock` around the backend acquisition.
     Implementations should be **reentrant** within the same execution
     context (including child tasks spawned by ``asyncio.gather``): if
     a coroutine already holds the lock for a room and awaits code that
@@ -381,17 +410,16 @@ class InMemoryLockManager(RoomLockManager):
     @asynccontextmanager
     async def locked(self, room_id: str) -> AsyncGenerator[None, None]:
         """Acquire the lock for a room (reentrant via ContextVar)."""
-        if _has_room_lock(room_id, self):
-            # Reentrant: this execution context already holds the lock.
+        async with track_host_room_lock(self, room_id, self._acquire(room_id)):
             yield
-            return
 
+    @asynccontextmanager
+    async def _acquire(self, room_id: str) -> AsyncGenerator[None, None]:
         async with self._mgr_lock:
             lock = self._get_lock(room_id)
         try:
             async with lock:
-                with _mark_room_locked(self, room_id):
-                    yield
+                yield
         finally:
             async with self._mgr_lock:
                 self._release_ref(room_id)

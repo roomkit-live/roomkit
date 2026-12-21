@@ -5966,6 +5966,9 @@
   "roomkit.tools.wait_for_steering": {
     "__call__": ["async def"]
   },
+  "roomkit.track_host_room_lock": {
+    "__call__": ["def", "manager", "room", "acquire"]
+  },
   "roomkit.video.AudioVideoBackend": {
     "accept": ["async def", "session", "connection"],
     "audio_received_callback": ["property"],

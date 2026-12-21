@@ -167,7 +167,7 @@ from roomkit.core.framework import (
 )
 from roomkit.core.hooks import TURN_TRIGGERS, HookEngine, HookRegistration
 from roomkit.core.inbound_router import DefaultInboundRoomRouter, InboundRoomRouter
-from roomkit.core.locks import InMemoryLockManager, RoomLockManager
+from roomkit.core.locks import InMemoryLockManager, RoomLockManager, track_host_room_lock
 from roomkit.core.visibility import visibility_allows, visible_events
 from roomkit.delivery import (
     DeliveryBackend,
@@ -761,6 +761,7 @@ __all__ = [
     # Locking (extension point — RFC §13.5)
     "InMemoryLockManager",
     "RoomLockManager",
+    "track_host_room_lock",
     # Inbound routing (extension point)
     "DefaultInboundRoomRouter",
     "InboundRoomRouter",

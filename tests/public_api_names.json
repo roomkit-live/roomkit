@@ -406,6 +406,7 @@
     "set_conversation_state",
     "setup_handoff",
     "split_turn_notes",
+    "track_host_room_lock",
     "visibility_allows",
     "visible_events"
   ],
