@@ -205,6 +205,7 @@ _ON_POSTGRES = (
     "store/identity-resolution-reads-the-organization-it-names-and-none-reads-none",
     "store/link-address-links-to-an-identity-of-the-organization-it-names",
     "store/unlink-address-removes-an-address-the-identity-holds-in-its-organization",
+    "store/a-write-to-a-missing-room-leaves-no-record-or-reserved-index",
     "store/a-voice-reservation-",
     "store/a-rewrite-onto-an-index-another-event-holds-is-refused-nothing-written",
     "store/a-rewrite-onto-a-key-another-event-holds-is-refused-nothing-written",

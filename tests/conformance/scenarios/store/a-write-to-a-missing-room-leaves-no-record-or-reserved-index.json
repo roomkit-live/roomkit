@@ -1,0 +1,199 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-write-to-a-missing-room-leaves-no-record-or-reserved-index",
+  "title": "A write to a missing room leaves no record or reserved index",
+  "rules": [
+    "§14.3",
+    "§14.1"
+  ],
+  "requirements": [
+    "RK-14.3-013"
+  ],
+  "notes": "Python tests/test_store_room_contract.py checks each write in isolation. A later room can use the same key at index zero.",
+  "steps": [
+    {
+      "call": "store.add_binding",
+      "binding": {
+        "room_id": "room-9",
+        "channel_id": "sms",
+        "channel_type": "sms"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.update_binding",
+      "binding": {
+        "room_id": "room-9",
+        "channel_id": "sms",
+        "channel_type": "sms"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.add_event",
+      "event": {
+        "id": "add_event",
+        "content": {
+          "type": "text",
+          "body": "Missing room"
+        },
+        "idempotency_key": "first",
+        "room_id": "room-9",
+        "index": 7
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "add_event",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.add_event_auto_index",
+      "room_id": "room-9",
+      "event": {
+        "id": "add_event_auto_index",
+        "content": {
+          "type": "text",
+          "body": "Missing room"
+        },
+        "idempotency_key": "first"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "add_event_auto_index",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-9",
+      "event": {
+        "id": "commit_event",
+        "content": {
+          "type": "text",
+          "body": "Missing room"
+        },
+        "idempotency_key": "first"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "commit_event",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.add_task",
+      "task": {
+        "id": "task-1",
+        "room_id": "room-9",
+        "title": "Check status"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.get_task",
+      "task_id": "task-1",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.add_observation",
+      "observation": {
+        "id": "o1",
+        "room_id": "room-9",
+        "channel_id": "sms",
+        "content": "Observation"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.room_exists",
+      "room_id": "room-9",
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-9"
+      }
+    },
+    {
+      "call": "store.list_bindings",
+      "room_id": "room-9",
+      "expect": {
+        "result": []
+      }
+    },
+    {
+      "call": "store.list_observations",
+      "room_id": "room-9",
+      "expect": {
+        "result": []
+      }
+    },
+    {
+      "call": "store.list_tasks",
+      "room_id": "room-9",
+      "expect": {
+        "result": []
+      }
+    },
+    {
+      "call": "store.get_timeline",
+      "room_id": "room-9",
+      "expect": {
+        "result": []
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-9",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "First message"
+        },
+        "idempotency_key": "first"
+      },
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "room-9": {
+        "event_count": 1,
+        "latest_index": 0
+      }
+    }
+  }
+}
