@@ -474,6 +474,8 @@ def _refuse(round_: Mapping[str, Any]) -> None:
             status_code=refusal["status"],
             context_overflow=refusal.get("context_overflow"),
             provider=refusal.get("provider", ""),
+            retry_after=refusal.get("retry_after"),
+            vendor_error=refusal.get("vendor_error"),
         )
 
 

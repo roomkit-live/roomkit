@@ -18,6 +18,7 @@ from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelMediaType, ToolCallOutcome
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.task import Observation, Task
+from roomkit.providers.ai._vendor_answer import asked_wait, vendor_error_of
 from roomkit.providers.ai.finish_reason import FinishReason
 from roomkit.providers.ai.json_schema import check_portable_schema
 from roomkit.providers.ai.model_tags import with_speech_tags
@@ -251,7 +252,20 @@ class ProviderError(Exception):
             it cannot declare: nothing reached the vendor, so the error says
             nothing of the turn's images (RFC §6.4). An image the provider
             cannot send is not one.
+        retry_after: Seconds the vendor asked to wait before another request,
+            ``None`` when it asked for none (RFC §6.7). It informs the host:
+            RoomKit's own retries keep their policy's delays.
+        vendor_error: The JSON error object the vendor answered, as it wrote
+            it, for what no attribute says (a router's reasons for finding no
+            route). Of an answer with no such object, only the numbers and
+            short texts that describe an error. ``None`` when it states
+            neither, or an object too large to keep. For the host and its
+            logs, never for a model.
     """
+
+    # Read on an error rebuilt from a record older than these attributes.
+    retry_after: float | None = None
+    vendor_error: dict[str, Any] | None = None
 
     def __init__(
         self,
@@ -262,6 +276,8 @@ class ProviderError(Exception):
         status_code: int | None = None,
         context_overflow: bool | None = None,
         before_request: bool = False,
+        retry_after: float | None = None,
+        vendor_error: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
@@ -269,6 +285,8 @@ class ProviderError(Exception):
         self.status_code = status_code
         self.context_overflow = context_overflow
         self.before_request = before_request
+        self.retry_after = retry_after
+        self.vendor_error = vendor_error
 
     def __str__(self) -> str:
         """The provider's message, led by the provider and the status it answered:
@@ -427,7 +445,8 @@ def provider_error(
     an answer that could not be read is final; anything else is retried only
     when its message names a transient failure. A :class:`ProviderError` is
     already read. Its text is *message* where the SDK's own leaves out what
-    the server said, else the SDK's."""
+    the server said, else the SDK's. It keeps the wait the answer's headers
+    ask for and what its body states of the error."""
     if isinstance(exc, ProviderError):
         return exc
     if status is None:
@@ -446,6 +465,9 @@ def provider_error(
         provider=provider,
         status_code=status,
         context_overflow=context_overflow,
+        retry_after=asked_wait(getattr(getattr(exc, "response", None), "headers", None)),
+        # google-genai keeps the answer's body as its error's ``details``.
+        vendor_error=vendor_error_of(getattr(exc, "body", None) or getattr(exc, "details", None)),
     )
 
 
@@ -463,6 +485,7 @@ def error_body_failure(body: Any, *, provider: str) -> ProviderError:
         retryable=status is not None and status in RETRYABLE_STATUS_CODES,
         provider=provider,
         status_code=status,
+        vendor_error=vendor_error_of(body),
     )
 
 

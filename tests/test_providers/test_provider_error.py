@@ -10,20 +10,30 @@ involved.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from roomkit.providers.ai._vendor_answer import VENDOR_ERROR_LIMIT, asked_wait
 from roomkit.providers.ai.base import error_body_failure, provider_error
 
 
 class _SDKError(Exception):
-    """An SDK's failure: a message, and the status or body it may carry."""
+    """An SDK's failure: a message, and the status, body or headers it may carry."""
 
-    def __init__(self, message: str = "failed", *, status_code: Any = None, body: Any = None):
+    def __init__(
+        self,
+        message: str = "failed",
+        *,
+        status_code: Any = None,
+        body: Any = None,
+        headers: dict[str, str] | None = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
         self.body = body
+        self.response = SimpleNamespace(headers=headers)
 
 
 @pytest.mark.parametrize(
@@ -101,3 +111,76 @@ def test_a_200_whose_body_is_an_error_object_reads_as_the_status_it_names(
     error = error_body_failure(body, provider="any")
 
     assert (error.status_code, error.retryable) == (status, retryable)
+
+
+@pytest.mark.parametrize(
+    ("headers", "wait"),
+    [
+        ({"retry-after": "7"}, 7.0),
+        ({"retry-after": "0"}, 0.0),
+        ({"retry-after": "1.5"}, 1.5),
+        ({"retry-after-ms": "250", "retry-after": "7"}, 0.25),
+        ({"retry-after-ms": "soon", "retry-after": "7"}, 7.0),
+        ({"retry-after": "Sun, 06 Nov 1994 08:49:47 GMT"}, 10.0),
+        ({"retry-after": "Sun, 06 Nov 1994 08:49:27 GMT"}, None),
+        ({"retry-after": "-1"}, None),
+        ({"retry-after": "inf"}, None),
+        ({"retry-after": "nan"}, None),
+        ({"retry-after": "later"}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_the_wait_the_answer_s_headers_ask_for(
+    headers: dict[str, str] | None, wait: float | None
+) -> None:
+    assert asked_wait(headers, now=784_111_777.0) == wait
+
+
+ASKED = [{"role": "user", "content": "the question"}]
+
+
+def test_a_failure_keeps_the_wait_and_the_vendor_s_error() -> None:
+    refused = {"message": "no route", "code": 429, "metadata": {"reasons": ["region"]}}
+    failure = _SDKError(status_code=429, body={"error": refused}, headers={"retry-after": "7"})
+    error = provider_error(failure, provider="any")
+
+    assert (error.retry_after, error.vendor_error) == (7.0, refused)
+    assert error.vendor_error is not refused
+
+
+@pytest.mark.parametrize(
+    ("body", "kept"),
+    [
+        ({"error": {"code": 400}, "messages": ASKED, "user_id": "someone"}, {"code": 400}),
+        # No object under "error": what describes an error, and nothing else.
+        (
+            {"message": "bad", "code": "x", "param": None, "messages": ASKED, "user": "someone"},
+            {"message": "bad", "code": "x"},
+        ),
+        ({"error": "not found", "request": {"messages": ASKED}}, {"error": "not found"}),
+        (
+            {"status": 409, "detail": "Taken.", "type": "conflict"},
+            {"detail": "Taken.", "type": "conflict"},
+        ),
+        ({"detail": [{"msg": "Field required", "input": {"messages": ASKED}}]}, None),
+        ({"status": "failed", "instructions": "the prompt", "output": ASKED}, None),
+        ({"message": {"content": "the answer"}, "code": True}, None),
+        ({"message": "m" * 501, "detail": "d" * 500}, {"detail": "d" * 500}),
+        ("<html>", None),
+        ([{"error": {"code": 400}}], None),
+        ({"error": {"message": "m" * VENDOR_ERROR_LIMIT}}, None),
+        ({"error": {"cost": float("nan")}}, None),
+        (None, None),
+    ],
+)
+def test_the_vendor_s_error_is_the_object_its_body_holds(body: Any, kept: Any) -> None:
+    assert provider_error(_SDKError(status_code=400, body=body), provider="any").vendor_error == (
+        kept
+    )
+
+
+def test_a_200_whose_body_is_an_error_object_keeps_it() -> None:
+    error = error_body_failure({"error": {"message": "slow down", "code": 429}}, provider="any")
+
+    assert (error.vendor_error, error.retry_after) == ({"message": "slow down", "code": 429}, None)

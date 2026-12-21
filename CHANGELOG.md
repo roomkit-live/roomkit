@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HTTP webhooks now require `roomkit-providers>=0.6.0` even when the application
   supplies a transport. Twilio WhatsApp uses the same package for both directions.
 
+### Added
+
+- `ProviderError` keeps what the vendor answered: `retry_after`, the seconds it
+  asked to wait, and `vendor_error`, its JSON error object, or what describes
+  the error where it answered none. Both are `None` unless the provider states
+  them, and both cross the turn backend.
+
 ### Deprecated
 
 - Public imports of migrated clients, their configurations and webhook readers

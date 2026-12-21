@@ -49,6 +49,8 @@ from tests.test_framework import SimpleChannel
 from tests.test_turns_backend import ScriptedChannel, _read_all, _run
 from tests.turn_errors import same_error
 
+REFUSED = {"code": 429, "metadata": {"reasons": ["region", None]}}
+
 
 class HostProviderError(ProviderError):
     """A host's classified provider failure, as an application defines one."""
@@ -148,6 +150,33 @@ def test_a_declared_class_comes_back_as_itself_with_its_attributes() -> None:
         False,
         402,
     )
+
+
+def test_a_provider_error_keeps_what_the_vendor_answered() -> None:
+    raised = ProviderError(
+        "slow down", provider="vendor", status_code=429, retry_after=7.5, vendor_error=REFUSED
+    )
+    written = error_record(raised).model_dump_json()
+    rebuilt = ErrorClasses().rebuild(ErrorRecord.model_validate_json(written))
+    assert type(rebuilt) is ProviderError
+    assert (rebuilt.retry_after, rebuilt.vendor_error) == (7.5, REFUSED)
+
+
+def test_a_host_s_undeclared_provider_error_keeps_what_the_vendor_answered() -> None:
+    raised = _host_error()
+    raised.retry_after, raised.vendor_error = 7.5, REFUSED
+    rebuilt = _crossed(raised)
+    assert isinstance(rebuilt, RemoteTurnError)
+    assert isinstance(rebuilt, ProviderError)
+    assert (rebuilt.retry_after, rebuilt.vendor_error) == (7.5, REFUSED)
+
+
+def test_a_provider_error_of_an_older_side_states_neither() -> None:
+    record = error_record(ProviderError("slow down", provider="vendor"))
+    del record.attributes["retry_after"], record.attributes["vendor_error"]
+    rebuilt = ErrorClasses().rebuild(record)
+    assert isinstance(rebuilt, ProviderError)
+    assert (rebuilt.retry_after, rebuilt.vendor_error) == (None, None)
 
 
 def test_a_subclass_of_a_declared_class_is_rebuilt_by_type() -> None:

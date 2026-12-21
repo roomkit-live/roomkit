@@ -379,7 +379,15 @@ MODEL_ROUND = {
     "stream",
     "whole_response",
 }
-REFUSES = {"status", "message", "context_overflow", "provider", "retryable"}
+REFUSES = {
+    "status",
+    "message",
+    "context_overflow",
+    "provider",
+    "retryable",
+    "retry_after",
+    "vendor_error",
+}
 AI_ROUTER = {"models", "turns", "retries", "name"}
 RETRY_POLICY = {"max_retries", "base_delay_ms", "max_delay_ms", "exponential_base"}
 MODEL_CALL = {"id", "name", "arguments", "cut", "metadata", "served"}

@@ -29,6 +29,8 @@ def test_invalidation_retains_provider_attributes() -> None:
         "status_code": None,
         "context_overflow": None,
         "before_request": False,
+        "retry_after": None,
+        "vendor_error": None,
         "recovery_authorized": False,
     }
 

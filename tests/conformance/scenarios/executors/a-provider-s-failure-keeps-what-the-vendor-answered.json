@@ -1,0 +1,200 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "executors/a-provider-s-failure-keeps-what-the-vendor-answered",
+  "title": "A provider's failure in a turn an executor runs keeps the wait the vendor asked for and the error object it answered, as the owner reads the failure; one whose vendor stated neither reads null for both",
+  "rules": [
+    "§6.7",
+    "§10.6.8"
+  ],
+  "requirements": [
+    "RK-10.6.8-042",
+    "RK-10.6.8-043",
+    "RK-6.7-119"
+  ],
+  "notes": "Python: providers/ai/base.py ProviderError (retry_after, vendor_error), turns/_error_codec.py error_record (the error's JSON attributes); roomkit-rs: roomkit-ai provider/error.rs ProviderError and rows.rs attributes_of. The worker's turn runs on an executor: its provider's first refusal carries both, a fraction, a null and a nested object among them, its second neither. The boss, at the owner, delegates each task and reads its exception through wait_task.",
+  "setup": {
+    "channels": [
+      {
+        "id": "email",
+        "type": "email",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "declared": true,
+        "agent": {},
+        "model": {
+          "rounds": [
+            {
+              "refuses": {
+                "status": 429,
+                "message": "upstream unavailable",
+                "provider": "mock",
+                "retry_after": 7.5,
+                "vendor_error": {
+                  "code": 429,
+                  "message": "upstream unavailable",
+                  "metadata": {
+                    "reasons": [
+                      "region",
+                      null
+                    ],
+                    "wait": 7.5
+                  }
+                }
+              }
+            },
+            {
+              "refuses": {
+                "status": 503,
+                "message": "upstream unavailable",
+                "provider": "mock"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "boss",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "go"
+            },
+            "do": [
+              {
+                "call": "host.delegate",
+                "room_id": "parent",
+                "agent_id": "worker",
+                "task": "Find it, try 1.",
+                "as": "d1",
+                "expect": {
+                  "result": {
+                    "$present": true
+                  }
+                }
+              },
+              {
+                "call": "host.wait_task",
+                "task_id": "$d1",
+                "as": "d1_waited",
+                "expect": {
+                  "result": {
+                    "result": {
+                      "status": "failed"
+                    },
+                    "exception": {
+                      "kind": {
+                        "$contains": "ProviderError"
+                      },
+                      "message": "mock (429): upstream unavailable",
+                      "attributes": {
+                        "status_code": 429,
+                        "retryable": false,
+                        "retry_after": 7.5,
+                        "vendor_error": {
+                          "code": 429,
+                          "message": "upstream unavailable",
+                          "metadata": {
+                            "reasons": [
+                              "region",
+                              null
+                            ],
+                            "wait": 7.5
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "call": "host.delegate",
+                "room_id": "parent",
+                "agent_id": "worker",
+                "task": "Find it, try 2.",
+                "as": "d2",
+                "expect": {
+                  "result": {
+                    "$present": true
+                  }
+                }
+              },
+              {
+                "call": "host.wait_task",
+                "task_id": "$d2",
+                "as": "d2_waited",
+                "expect": {
+                  "result": {
+                    "result": {
+                      "status": "failed"
+                    },
+                    "exception": {
+                      "kind": {
+                        "$contains": "ProviderError"
+                      },
+                      "message": "mock (503): upstream unavailable",
+                      "attributes": {
+                        "status_code": 503,
+                        "retryable": false,
+                        "retry_after": null,
+                        "vendor_error": null
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "executors": [
+      {
+        "id": "first",
+        "hosts": [
+          "worker"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "parent",
+        "bindings": [
+          {
+            "channel_id": "email"
+          },
+          {
+            "channel_id": "boss"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "parent",
+      "message": {
+        "channel_id": "email",
+        "sender_id": "alice@example.com",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ]
+}
