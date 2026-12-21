@@ -1,17 +1,13 @@
-"""Tests for the Gemini image provider (RFC §25).
-
-Offline: ``google.genai`` is replaced by a stub, so geometry translation,
-response mapping, the modality split of usage and error translation are all
-exercised without a key or a network.
-"""
+"""Exercise Gemini images through the SDK and native transport."""
 
 from __future__ import annotations
 
 import base64
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
+import httpx2
 import pytest
 
 from roomkit.providers.ai.base import AIImagePart, ProviderError
@@ -27,21 +23,13 @@ PNG = base64.b64decode(
 PNG_B64 = base64.b64encode(PNG).decode("ascii")
 
 
-def _mock_genai_module() -> MagicMock:
-    """A stub for ``from google import genai``."""
-    google = MagicMock()
-    google.genai = MagicMock()
-    return google
-
-
 def _provider(**overrides: Any) -> Any:
-    defaults: dict[str, Any] = {"api_key": "key", "model": "gemini-3.1-flash-image"}
-    defaults.update(overrides)
-    google = _mock_genai_module()
-    with patch.dict("sys.modules", {"google": google, "google.genai": google.genai}):
-        from roomkit.providers.gemini.image import GeminiImageProvider
+    from roomkit.providers.gemini.image import GeminiImageProvider
+    from tests.test_providers.image_wire import connected
 
-        return GeminiImageProvider(GeminiImageConfig(**defaults))
+    defaults: dict[str, Any] = {"api_key": "placeholder", "model": "gemini-3.1-flash-image"}
+    defaults.update(overrides)
+    return connected(GeminiImageProvider, GeminiImageConfig(**defaults))
 
 
 def _interaction(
@@ -75,10 +63,9 @@ def _usage(
     )
 
 
-def _arm(provider: Any, *interactions: SimpleNamespace) -> AsyncMock:
-    create = AsyncMock(side_effect=list(interactions) or [_interaction()])
-    provider._client.aio.interactions.create = create
-    return create
+def _arm(provider: Any, *interactions: SimpleNamespace) -> Any:
+    provider.wire.reply = list(interactions) or [_interaction()]
+    return provider.wire
 
 
 def test_the_default_model_is_nano_banana_2_1_with_known_capabilities() -> None:
@@ -106,7 +93,7 @@ async def test_the_default_model_refuses_what_it_cannot_produce_before_the_call(
     with pytest.raises(ValueError):
         await provider.generate("a fox", size=size)
 
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 async def test_an_image_with_no_declared_type_is_read_off_its_bytes() -> None:
@@ -146,7 +133,7 @@ async def test_generate_names_no_delivery_mode() -> None:
 
     await provider.generate("a fox")
 
-    response_format = create.await_args.kwargs["response_format"]
+    response_format = create.body["response_format"]
     assert "delivery" not in response_format
     assert response_format["type"] == "image"
 
@@ -176,8 +163,8 @@ async def test_the_prompt_becomes_a_text_content_block() -> None:
 
     await provider.generate("an origami fox")
 
-    assert create.await_args.kwargs["input"] == [{"type": "text", "text": "an origami fox"}]
-    assert create.await_args.kwargs["model"] == "gemini-3.1-flash-image"
+    assert create.body["input"][0]["content"] == [{"type": "text", "text": "an origami fox"}]
+    assert create.body["model"] == "gemini-3.1-flash-image"
 
 
 @pytest.mark.parametrize(
@@ -197,7 +184,7 @@ async def test_size_translates_to_gemini_geometry(size: str, aspect_ratio: str, 
 
     await provider.generate("a fox", size=size)
 
-    response_format = create.await_args.kwargs["response_format"]
+    response_format = create.body["response_format"]
     assert response_format["aspect_ratio"] == aspect_ratio
     assert response_format["image_size"] == tier
 
@@ -229,7 +216,7 @@ async def test_a_size_the_model_cannot_produce_is_refused_by_its_own_name(
     assert f"size {size!r}" in message
     assert names in message
     assert model in message
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 async def test_a_configured_output_type_the_model_lacks_is_refused_by_its_own_name() -> None:
@@ -242,7 +229,7 @@ async def test_a_configured_output_type_the_model_lacks_is_refused_by_its_own_na
     with pytest.raises(ValueError, match=refusal):
         await provider.generate("a fox")
 
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 async def test_a_size_the_model_offers_still_reaches_the_wire() -> None:
@@ -251,7 +238,7 @@ async def test_a_size_the_model_offers_still_reaches_the_wire() -> None:
 
     await provider.generate("a fox", size="512x512")
 
-    assert create.await_args.kwargs["response_format"]["image_size"] == "512"
+    assert create.body["response_format"]["image_size"] == "512"
 
 
 async def test_an_unofferable_ratio_is_refused_not_rounded() -> None:
@@ -260,7 +247,7 @@ async def test_an_unofferable_ratio_is_refused_not_rounded() -> None:
 
     with pytest.raises(ValueError, match="aspect ratio 7:3"):
         await provider.generate("a fox", size="700x300")
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 async def test_a_size_beyond_the_largest_tier_is_refused() -> None:
@@ -277,7 +264,7 @@ async def test_a_requested_size_wins_over_the_configured_tier() -> None:
 
     await provider.generate("a fox", size="1024x1024")
 
-    assert create.await_args.kwargs["response_format"]["image_size"] == "1K"
+    assert create.body["response_format"]["image_size"] == "1K"
 
 
 async def test_the_configured_tier_applies_when_no_size_is_asked_for() -> None:
@@ -286,7 +273,7 @@ async def test_the_configured_tier_applies_when_no_size_is_asked_for() -> None:
 
     await provider.generate("a fox")
 
-    response_format = create.await_args.kwargs["response_format"]
+    response_format = create.body["response_format"]
     assert response_format["image_size"] == "2K"
     assert "aspect_ratio" not in response_format
 
@@ -297,7 +284,7 @@ async def test_the_configured_output_type_is_forwarded() -> None:
 
     [result] = await provider.generate("a fox")
 
-    assert create.await_args.kwargs["response_format"]["mime_type"] == "image/jpeg"
+    assert create.body["response_format"]["mime_type"] == "image/jpeg"
     assert result.mime_type == "image/jpeg"
 
 
@@ -309,20 +296,22 @@ async def test_n_images_are_n_interactions() -> None:
     results = await provider.generate("three foxes", n=3)
 
     assert len(results) == 3
-    assert create.await_count == 3
+    assert len(create.requests) == 3
 
 
 async def test_one_failure_among_several_surfaces_as_a_provider_error() -> None:
     """Partial success remains accessible through a single provider error."""
     provider = _provider()
-    provider._client.aio.interactions.create = AsyncMock(
-        side_effect=[_interaction(), RuntimeError("429 rate limit exceeded"), _interaction()]
-    )
+    provider.wire.reply = [
+        _interaction(),
+        httpx2.Response(429, json={"error": {"message": "rate limit"}}),
+        _interaction(),
+    ]
 
     with pytest.raises(ProviderError) as exc_info:
         await provider.generate("three foxes", n=3)
     assert exc_info.value.retryable is False
-    # The SDK exception underneath survives the unwrapping.
+    # The caller retains successful siblings and all three attempts.
     assert len(exc_info.value.results) == 2
     assert len(exc_info.value.attempts) == 3
     assert exc_info.value.__cause__ is not None
@@ -334,7 +323,7 @@ async def test_generate_rejects_n_below_one() -> None:
 
     with pytest.raises(ValueError, match="at least 1"):
         await provider.generate("a fox", n=0)
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 async def test_an_interaction_without_an_image_is_an_error() -> None:
@@ -364,7 +353,7 @@ async def test_reference_images_ride_the_same_call_as_inline_bytes() -> None:
 
     await provider.generate("make it blue", reference_images=[reference])
 
-    content = create.await_args.kwargs["input"]
+    content = create.body["input"][0]["content"]
     assert content[0] == {"type": "text", "text": "make it blue"}
     assert content[1] == {"type": "image", "data": PNG_B64, "mime_type": "image/png"}
 
@@ -376,7 +365,7 @@ async def test_a_remote_reference_is_forwarded_as_a_uri() -> None:
 
     await provider.generate("make it blue", reference_images=[reference])
 
-    assert create.await_args.kwargs["input"][1] == {
+    assert create.body["input"][0]["content"][1] == {
         "type": "image",
         "uri": "https://example.com/fox.png",
         "mime_type": "image/png",
@@ -392,7 +381,7 @@ async def test_a_corrupt_reference_payload_is_refused() -> None:
             "make it blue",
             reference_images=[AIImagePart(url="data:image/png;base64,!!!")],
         )
-    create.assert_not_awaited()
+    assert not create.requests
 
 
 # --- Usage ---------------------------------------------------------------------
@@ -463,7 +452,7 @@ async def test_the_reported_usage_prices_against_the_catalog() -> None:
 )
 async def test_sdk_errors_do_not_repeat_paid_generations(message: str, retryable: bool) -> None:
     provider = _provider()
-    provider._client.aio.interactions.create = AsyncMock(side_effect=RuntimeError(message))
+    provider.wire.reply = httpx2.Response(int(message[:3]), json={"error": {"message": message}})
 
     with pytest.raises(ProviderError) as exc_info:
         await provider.generate("a fox")
@@ -472,10 +461,9 @@ async def test_sdk_errors_do_not_repeat_paid_generations(message: str, retryable
 
 
 async def test_a_status_code_drives_retryability_when_present() -> None:
-    error = RuntimeError("boom")
-    error.code = 503  # type: ignore[attr-defined]
+    error = httpx2.Response(503, json={"error": {"message": "boom", "code": 503}})
     provider = _provider()
-    provider._client.aio.interactions.create = AsyncMock(side_effect=error)
+    provider.wire.reply = error
 
     with pytest.raises(ProviderError) as exc_info:
         await provider.generate("a fox")
@@ -484,12 +472,8 @@ async def test_a_status_code_drives_retryability_when_present() -> None:
 
 
 async def test_missing_sdk_names_the_extra() -> None:
-    # Blocking ``google`` itself, not ``google.genai``: ``from google import
-    # genai`` resolves the submodule as an attribute of an already-imported
-    # ``google`` package, so masking only the submodule passes in isolation and
-    # fails once anything else in the suite has imported the SDK.
     with (
-        patch.dict("sys.modules", {"google": None}),
+        patch.dict("sys.modules", {"roomkit_providers.image.gemini": None}),
         pytest.raises(ImportError, match=r"roomkit\[gemini\]"),
     ):
         from roomkit.providers.gemini.image import GeminiImageProvider

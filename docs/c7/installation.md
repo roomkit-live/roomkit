@@ -20,10 +20,10 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 pip install roomkit[anthropic]    # Anthropic (Claude)
 pip install roomkit[openai]       # OpenAI chat and images
 pip install roomkit[gemini]       # Google Gemini
-pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.4.0
-pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.4.0
-pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.4.0
-pip install roomkit[vllm]         # vLLM local inference (uses openai SDK)
+pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.5.0
+pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.5.0
+pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.5.0
+pip install roomkit[vllm]         # vLLM local inference via RoomKit Providers
 pip install roomkit[azure]        # Azure OpenAI
 ```
 
@@ -97,7 +97,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-All chat extras, including `providers` and `all`, install `roomkit-providers>=0.4.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.5.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras

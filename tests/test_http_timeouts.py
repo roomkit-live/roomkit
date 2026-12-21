@@ -28,7 +28,6 @@ import httpx
 import httpx2
 import pytest
 
-from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
 from roomkit.providers.gemini.sdk import _restore_client_timeout, close_genai_client
@@ -96,13 +95,47 @@ async def _fluxions_tts() -> Any:
     return await read_and_close(provider._get_client())
 
 
+async def _media_timeout(provider_type: Any, config: Any, path: str) -> Any:
+    from importlib import import_module
+    from unittest.mock import patch
+
+    from roomkit.providers.ai import ProviderError
+    from roomkit.providers.image import ImageProvider
+    from roomkit.video import VideoFrame
+
+    module, name = path.rsplit(".", 1)
+    native = getattr(import_module(module), name)
+    seen = []
+
+    def receive(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx2.Response(403, json={"error": {"message": "refused"}})
+
+    def build(config: Any) -> Any:
+        return native(config, transport=httpx2.MockTransport(receive))
+
+    with patch(path, side_effect=build):
+        provider = provider_type(config)
+        try:
+            with pytest.raises(ProviderError):
+                if isinstance(provider, ImageProvider):
+                    await provider.generate("fox")
+                else:
+                    await provider.analyze_frame(
+                        VideoFrame(data=b"frame", codec="h264", width=2, height=2)
+                    )
+        finally:
+            await provider.close()
+    [split] = seen
+    return httpx2.Timeout(**split)
+
+
 async def _openai_vision() -> Any:
-    """On the installed ``openai`` SDK: its own ``Timeout``, httpx2's in openai 3.x."""
-    provider = OpenAIVisionProvider(OpenAIVisionConfig(**_TIMEOUTS))
-    try:
-        return provider._get_client().timeout
-    finally:
-        await provider.close()
+    return await _media_timeout(
+        OpenAIVisionProvider,
+        OpenAIVisionConfig(**_TIMEOUTS),
+        "roomkit_providers.vision.openai.OpenAIVision",
+    )
 
 
 async def _avatar_start() -> Any:
@@ -154,11 +187,7 @@ async def _sse() -> Any:
 
 
 async def _gemini_httpx_timeout(
-    provider: GeminiTTSProvider
-    | GeminiSTTProvider
-    | GeminiVisionProvider
-    | GeminiAIProvider
-    | GeminiImageProvider,
+    provider: GeminiTTSProvider | GeminiSTTProvider,
     client: Any,
 ) -> Any:
     """The timeout on the httpx2 client *provider* handed the SDK as *client*."""
@@ -188,18 +217,19 @@ async def _gemini_stt() -> Any:
 
 
 async def _gemini_vision() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiVisionProvider(GeminiVisionConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._get_client())
-
-
-# The chat, image and Vertex providers build their client in ``__init__``.
+    return await _media_timeout(
+        GeminiVisionProvider,
+        GeminiVisionConfig(api_key="k", **_TIMEOUTS),
+        "roomkit_providers.vision.gemini.GeminiVision",
+    )
 
 
 async def _gemini_image() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiImageProvider(GeminiImageConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._client)
+    return await _media_timeout(
+        GeminiImageProvider,
+        GeminiImageConfig(api_key="k", **_TIMEOUTS),
+        "roomkit_providers.image.gemini.GeminiImage",
+    )
 
 
 CASES: dict[str, tuple[Builder, float | None]] = {
@@ -360,9 +390,9 @@ async def test_the_sdk_s_sync_client_takes_the_split_on_its_own_package(
         monkeypatch.setenv("GOOGLE_GENAI_HTTP_CLIENT", backend)
     package = httpx if backend == "httpx" else httpx2
 
-    provider = GeminiImageProvider(GeminiImageConfig(api_key="k", **_TIMEOUTS))
+    provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
     try:
-        sync = provider._client._api_client._httpx_client
+        sync = provider._get_client()._api_client._httpx_client
         assert isinstance(sync, package.Client)
         assert sync.timeout == package.Timeout(TIMEOUT, connect=CONNECT)
     finally:

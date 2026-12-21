@@ -1,15 +1,8 @@
-"""Offline metadata for Meta's image-generation model (Muse Image).
+"""Offline capabilities of the Muse image models.
 
-Hand-maintained list returned by ``MetaImageProvider.available_models``,
-verified against the live Meta Model API on 2026-09-27: generation and JSON
-edits with up to six references, ``n`` up to 2 tried (Meta documents 10), the
-three output formats (WebP by default), ``size`` as an aspect ratio including
-3:1, and ``"auto"``.
-
-No ``pricing``: Meta bills a flat $0.01 per generated image, whatever the
-tokens the response reports. :class:`~roomkit.providers.ai.base.ModelPricing`
-states per-token rates, and a per-image charge restated per token would be a
-wrong number rather than a missing one — as for the xAI and DALL·E entries.
+The SDK exposes this catalog even without the native package. Keep it in
+sync with MetaImage.available_models(). Per-image charges do not fit the
+token-based ModelPricing fields.
 """
 
 from __future__ import annotations
@@ -26,7 +19,7 @@ _MUSE_IMAGE = ImageCapabilities(
     thinking_levels=["minimal", "high"],
     search_types=["web_search", "image_search"],
     # Any "WIDTHxHEIGHT" is taken as an aspect ratio; the provider checks the
-    # shape itself (see MetaImageProvider._size).
+    # shape itself.
     sizes=["auto"],
     flexible_size=True,
     max_images=10,
@@ -43,5 +36,19 @@ MODELS: list[ModelInfo] = [
         supports_vision=True,
         capabilities=[IMAGE_GEN_CAPABILITY, "edit"],
         image=_MUSE_IMAGE,
+    ),
+    ImageModelInfo(
+        id="muse-image-2.0",
+        display_name="Muse Image 2.0",
+        supports_vision=True,
+        capabilities=[IMAGE_GEN_CAPABILITY, "edit"],
+        image=ImageCapabilities(
+            options=["output_format"],
+            formats=["png", "jpeg", "webp"],
+            sizes=["auto"],
+            flexible_size=True,
+            max_references=10,
+            verified=date(2026, 12, 20),
+        ),
     ),
 ]

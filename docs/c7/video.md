@@ -68,7 +68,7 @@ A session's recording is encrypted at rest (RFC §17.6) with `encryption=`, the 
 | Resizer (`VideoResizerProvider`) | Downscale raw frames to fit target box | `PyAVVideoResizer`, mock |
 | Transform (`VideoTransformProvider`) | Per-frame pixel modification (fast, sync) | `VideoEffectTransform(effect=...)`: grayscale, sepia, invert, blur, cartoon, edges, sketch, pixelate; mock |
 | Filter (`VideoFilterProvider`) | Inspect/replace frames via `FilterContext` (latest vision result); emit `FilterEvent`s | `YOLODetectorFilter`, `WatermarkFilter`, `CensorVideoFilter`, `FaceTouchFilter` (MediaPipe), `OverlayFilter`, mocks |
-| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVisionProvider`, `GeminiVisionProvider`, mock |
+| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVision`, `GeminiVision`, mock |
 | Recorder (`VideoRecorder`) | Tap every frame to file | `PyAVVideoRecorder`, `OpenCVVideoRecorder`, mock |
 | Encoder (`VideoEncoderProvider`) | Outbound: raw → H.264 NALs (avatar path) | `PyAVVideoEncoder(width=512, height=512, fps=30, codec="libx264")` |
 
@@ -95,18 +95,18 @@ The combined A/V backends are `AudioVideoBackend`s: voice backends whose calls m
 ## Vision Providers
 
 ```python
-from roomkit.video import OpenAIVisionConfig, OpenAIVisionProvider
+from roomkit_providers.vision.openai import OpenAIVision, OpenAIVisionConfig
 
 # Defaults target Ollama: base_url="http://localhost:11434/v1", model="qwen3.5"
-vision = OpenAIVisionProvider(OpenAIVisionConfig(
+vision = OpenAIVision(OpenAIVisionConfig(
     api_key="sk-...", base_url="https://api.openai.com/v1",
     model="gpt-6.2-sol", detail="low", max_tokens=25000,
 ))  # transport=httpx2.AsyncBaseTransport: every request goes through it, for a
     # policy on a user-named base_url (as on OpenAIAIProvider)
-# GeminiVisionProvider(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
+# GeminiVision(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
 ```
 
-On OpenAI's own endpoint `OpenAIVisionProvider` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
+On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
 
 `await provider.analyze_frame(frame, prompt=None)` returns `VisionResult(description, labels, confidence, faces, text, metadata)` — `text` is OCR, `faces` are `FaceDetection` boxes. Results are cached per session (`channel.get_last_vision_result(session_id)`), emitted as `video_vision_result` framework events, and read by every `AIChannel` of the room in its turn's notes as a `<vision>` block (its system prompt and binding never change with the camera; the view ends with its video session, and with a result the provider returns with an empty description, which is not published). For realtime voice, `setup_realtime_vision(kit, room_id, voice_channel_id)` injects the same block via `inject_text(silent=True)`. On-demand tools: `DescribeWebcamTool`, `DescribeScreenTool`, `ListWebcamsTool`.
 

@@ -145,13 +145,16 @@ pip install roomkit[all]
 ```
 
 All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
-use the Rust clients in `roomkit-providers>=0.4.0`. Existing imports and
+and the six image providers use the Rust clients in `roomkit-providers>=0.5.0`.
+OpenAI and Gemini frame analysis use the same package. Existing imports and
 configuration classes work with the corresponding extra. The offline
 catalogs remain available with just `roomkit`. For a new application,
 install `roomkit-providers` and import the client directly.
 
 ```python
+from roomkit_providers.image.azure import AzureImage, AzureImageConfig
 from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+from roomkit_providers.vision.gemini import GeminiVision, GeminiVisionConfig
 ```
 
 OpenAI and eleven compatible clients accept a trusted
@@ -163,7 +166,7 @@ The `providers` and `all` extras now include the native package. For a smaller
 installation, choose one extra such as `roomkit[anthropic]`, `roomkit[mistral]`,
 `roomkit[ollama]` or `roomkit[llamacpp]`. The last also supports local
 System One classification. Some extras retain vendor SDKs for other features
-such as images, voice or realtime sessions.
+such as classification, speech or realtime sessions.
 
 For development:
 

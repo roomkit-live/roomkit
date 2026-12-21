@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
+from unittest.mock import patch
 
+import httpx2
 import pytest
 
 from roomkit.providers.ai.response_schema import ResponseSchemaError
@@ -13,6 +15,7 @@ from roomkit.video.vision.openai import (
     OpenAIVisionConfig,
     OpenAIVisionProvider,
 )
+from tests.test_providers.image_wire import ImageWire
 
 
 class TestOpenAIVisionProvider:
@@ -21,37 +24,16 @@ class TestOpenAIVisionProvider:
         assert provider.name == "openai-vision:gpt-4o"
 
     async def test_analyze_frame(self) -> None:
-        """Test analyze_frame with a mocked OpenAI client."""
-        provider = OpenAIVisionProvider(OpenAIVisionConfig(model="test-model"))
-
-        # Mock the openai module and client
-        mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = "A person sitting at a desk with a laptop"
-        mock_response.usage.prompt_tokens = 100
-        mock_response.usage.completion_tokens = 20
-
-        mock_client = AsyncMock()
-        mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
-        provider._client = mock_client
-
-        # Create a small raw frame
-        frame = VideoFrame(
-            data=b"\x00" * (64 * 48 * 3),
-            codec="raw_rgb24",
-            width=64,
-            height=48,
+        provider, wire = _openai_vision(
+            "A person sitting at a desk with a laptop", model="test-model"
         )
-
-        result = await provider.analyze_frame(frame)
+        result = await provider.analyze_frame(_frame())
 
         assert result.description == "A person sitting at a desk with a laptop"
         assert result.metadata["model"] == "test-model"
         assert result.metadata["usage"]["prompt_tokens"] == 100
-
-        # Verify the API was called correctly
-        mock_client.chat.completions.create.assert_called_once()
-        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert len(wire.requests) == 1
+        call_kwargs = wire.body
         assert call_kwargs["model"] == "test-model"
         messages = call_kwargs["messages"]
         assert len(messages) == 1
@@ -73,34 +55,13 @@ class TestOpenAIVisionProvider:
     ) -> None:
         """Reasoning that leaks into the answer is taken out, a block the output
         cap cut before its close included, as on the chat providers (RMK-484)."""
-        provider = OpenAIVisionProvider()
-        mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = content
-        mock_client = AsyncMock()
-        mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
-        provider._client = mock_client
-        frame = VideoFrame(data=b"\x00" * (64 * 48 * 3), codec="raw_rgb24", width=64, height=48)
-
-        result = await provider.analyze_frame(frame)
-
+        provider, _ = _openai_vision(content)
+        result = await provider.analyze_frame(_frame())
         assert result.description == description
 
     async def test_analyze_frame_empty_response(self) -> None:
-        provider = OpenAIVisionProvider()
-
-        mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = None
-        mock_response.usage.prompt_tokens = 50
-        mock_response.usage.completion_tokens = 0
-
-        mock_client = AsyncMock()
-        mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
-        provider._client = mock_client
-
-        frame = VideoFrame(data=b"\x00" * (64 * 48 * 3), codec="raw_rgb24", width=64, height=48)
-        result = await provider.analyze_frame(frame)
+        provider, _ = _openai_vision(None)
+        result = await provider.analyze_frame(_frame())
         assert result.description == ""
 
     @pytest.mark.parametrize(
@@ -120,34 +81,23 @@ class TestOpenAIVisionProvider:
         """OpenAI's endpoint refuses ``max_tokens`` from GPT-4.1 and the
         o-series, and any temperature but the default from GPT-5, as
         ``OpenAIConfig`` profiles them; another server gets both as set."""
-        provider = OpenAIVisionProvider(OpenAIVisionConfig(model=model, base_url=base_url))
-        response = MagicMock()
-        response.choices = [MagicMock()]
-        response.choices[0].message.content = "A desk"
-        client = AsyncMock()
-        client.chat.completions.create = AsyncMock(return_value=response)
-        provider._client = client
-
+        provider, wire = _openai_vision("A desk", model=model, base_url=base_url)
         await provider.analyze_frame(_frame())
-
-        kwargs = client.chat.completions.create.call_args.kwargs
+        kwargs = wire.body
         other = "max_tokens" if cap == "max_completion_tokens" else "max_completion_tokens"
         assert kwargs[cap] == 100
         assert other not in kwargs
         assert kwargs.get("temperature") == temperature
 
     async def test_close(self) -> None:
-        provider = OpenAIVisionProvider()
-        mock_client = AsyncMock()
-        provider._client = mock_client
-
+        provider, wire = _openai_vision("A desk")
+        await provider.analyze_frame(_frame())
         await provider.close()
-        mock_client.close.assert_called_once()
         assert provider._client is None
+        assert len(wire.requests) == 1
 
     async def test_close_no_client(self) -> None:
-        provider = OpenAIVisionProvider()
-        await provider.close()  # no-op, should not raise
+        await OpenAIVisionProvider().close()
 
 
 class TestFrameToJpegBase64:
@@ -191,18 +141,20 @@ _BUTTON: dict[str, object] = {
 
 
 def _openai_vision(
-    content: str, *, finish: str = "stop", refusal: str | None = None, **config: object
-) -> OpenAIVisionProvider:
-    provider = OpenAIVisionProvider(OpenAIVisionConfig(model="gpt-4o", **config))  # type: ignore[arg-type]
-    response = MagicMock()
-    response.choices = [MagicMock()]
-    response.choices[0].message.content = content
-    response.choices[0].message.refusal = refusal
-    response.choices[0].finish_reason = finish
-    client = AsyncMock()
-    client.chat.completions.create = AsyncMock(return_value=response)
-    provider._client = client
-    return provider
+    content: str | None, *, finish: str = "stop", refusal: str | None = None, **config: Any
+) -> tuple[OpenAIVisionProvider, ImageWire]:
+    wire = ImageWire()
+    wire.reply = {
+        "choices": [
+            {"message": {"content": content, "refusal": refusal}, "finish_reason": finish}
+        ],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 25},
+    }
+    config.setdefault("model", "gpt-4o")
+    provider = OpenAIVisionProvider(
+        OpenAIVisionConfig(**config), transport=httpx2.MockTransport(wire.receive)
+    )
+    return provider, wire
 
 
 def _frame() -> VideoFrame:
@@ -213,12 +165,12 @@ class TestResponseSchema:
     """RFC §6.7 for vision: the description answers the schema, or the call raises."""
 
     async def test_the_schema_rides_a_strict_json_schema_format(self) -> None:
-        provider = _openai_vision('{"found": false, "label": ""}')
+        provider, wire = _openai_vision('{"found": false, "label": ""}')
 
         result = await provider.analyze_frame(_frame(), response_schema=_BUTTON)
 
         assert result.description == '{"found": false, "label": ""}'
-        kwargs = provider._client.chat.completions.create.call_args.kwargs
+        kwargs = wire.body
         assert kwargs["response_format"]["json_schema"] == {
             "name": "response",
             "schema": _BUTTON,
@@ -226,7 +178,7 @@ class TestResponseSchema:
         }
 
     async def test_a_length_stop_raises_truncated(self) -> None:
-        provider = _openai_vision('{"found": fa', finish="length")
+        provider, wire = _openai_vision('{"found": fa', finish="length")
 
         with pytest.raises(ResponseSchemaError) as exc:
             await provider.analyze_frame(_frame(), response_schema=_BUTTON)
@@ -234,7 +186,7 @@ class TestResponseSchema:
         assert exc.value.reason == "truncated"
 
     async def test_a_refusal_raises_refusal(self) -> None:
-        provider = _openai_vision("", refusal="I can't help with that.")
+        provider, wire = _openai_vision("", refusal="I can't help with that.")
 
         with pytest.raises(ResponseSchemaError) as exc:
             await provider.analyze_frame(_frame(), response_schema=_BUTTON)
@@ -242,7 +194,7 @@ class TestResponseSchema:
         assert exc.value.reason == "refusal"
 
     async def test_a_content_filter_stop_raises_refusal(self) -> None:
-        provider = _openai_vision("", finish="content_filter")
+        provider, wire = _openai_vision("", finish="content_filter")
 
         with pytest.raises(ResponseSchemaError) as exc:
             await provider.analyze_frame(_frame(), response_schema=_BUTTON)
@@ -250,11 +202,11 @@ class TestResponseSchema:
         assert exc.value.reason == "refusal"
 
     async def test_a_server_declared_without_support_refuses_before_the_call(self) -> None:
-        provider = _openai_vision("{}", supports_response_schema=False)
+        provider, wire = _openai_vision("{}", supports_response_schema=False)
 
         assert provider.supports_response_schema is False
         with pytest.raises(ResponseSchemaError) as exc:
             await provider.analyze_frame(_frame(), response_schema=_BUTTON)
 
         assert exc.value.reason == "unsupported"
-        provider._client.chat.completions.create.assert_not_called()
+        assert not wire.requests

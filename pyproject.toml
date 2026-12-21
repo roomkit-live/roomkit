@@ -37,37 +37,37 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 [project.optional-dependencies]
 # Retained for existing install commands. httpx2 is a core dependency.
 httpx = []
-# Chat runs through the native providers. Keep vendor SDKs only where
-# other features in the same extra (images, vision, speech) use them.
-anthropic = ["roomkit-providers>=0.4.0"]
-openai = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
-azure = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
-vllm = ["roomkit-providers>=0.4.0"]
+# Chat, image generation and remote vision use native providers.
+# The OpenAI classifier and Gemini speech still require vendor SDKs.
+anthropic = ["roomkit-providers>=0.5.0"]
+openai = ["roomkit-providers>=0.5.0", "openai>=3,<4"]
+azure = ["roomkit-providers>=0.5.0"]
+vllm = ["roomkit-providers>=0.5.0"]
 # Managed GGUF chat and System One classification share the native runtime.
-llamacpp = ["roomkit-providers>=0.4.0"]
-openrouter = ["roomkit-providers>=0.4.0"]
+llamacpp = ["roomkit-providers>=0.5.0"]
+openrouter = ["roomkit-providers>=0.5.0"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
-litellm = ["roomkit-providers>=0.4.0"]
-xai = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
-meta = ["roomkit-providers>=0.4.0", "openai>=3,<4"]
-deepseek = ["roomkit-providers>=0.4.0"]
-minimax = ["roomkit-providers>=0.4.0"]
-kimi = ["roomkit-providers>=0.4.0"]
-cerebras = ["roomkit-providers>=0.4.0"]
+litellm = ["roomkit-providers>=0.5.0"]
+xai = ["roomkit-providers>=0.5.0"]
+meta = ["roomkit-providers>=0.5.0"]
+deepseek = ["roomkit-providers>=0.5.0"]
+minimax = ["roomkit-providers>=0.5.0"]
+kimi = ["roomkit-providers>=0.5.0"]
+cerebras = ["roomkit-providers>=0.5.0"]
 # Named `qwen-ai` rather than `qwen`: the Qwen *voice* extras below install
 # different packages for different subsystems, and an unqualified `qwen` would
 # read like the family's umbrella install rather than the chat provider.
-qwen-ai = ["roomkit-providers>=0.4.0"]
-ollama = ["roomkit-providers>=0.4.0"]
+qwen-ai = ["roomkit-providers>=0.5.0"]
+ollama = ["roomkit-providers>=0.5.0"]
 # No `httpx` extra: RoomKit hands the SDK its own httpx2 client
 # (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
 # its default since 3.0. 3.2 is the first with the Decisions API. Every
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
-gemini = ["roomkit-providers>=0.4.0", "google-genai>=3.2,<4"]
-mistral = ["roomkit-providers>=0.4.0"]
-polargrid = ["roomkit-providers>=0.4.0"]
+gemini = ["roomkit-providers>=0.5.0", "google-genai>=3.2,<4"]
+mistral = ["roomkit-providers>=0.5.0"]
+polargrid = ["roomkit-providers>=0.5.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["deepgram-sdk>=6.0.0"]

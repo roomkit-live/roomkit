@@ -16,8 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Image generation and remote vision now use RoomKit Providers.** Install
+  `roomkit-providers>=0.5.0` or the corresponding extra. Existing SDK
+  constructors delegate to the native clients for OpenAI, Azure, Gemini,
+  Meta, OpenRouter and xAI images and for OpenAI and Gemini frame analysis.
+  Use JSON-compatible options for Gemini vision and catch `ProviderError`
+  for service failures. Install the OpenAI package separately if you import
+  it directly and relied on the Azure, Meta or xAI extra.
+
 - **All 19 chat constructors use RoomKit Providers.** Install
-  `roomkit-providers>=0.4.0` or the corresponding RoomKit extra. The
+  `roomkit-providers>=0.5.0` or the corresponding RoomKit extra. The
   `providers` and `all` extras now install the native package too. The
   public constructors, subclasses and offline catalogs keep working.
   An installed vendor SDK no longer selects a different chat implementation.
@@ -28,20 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every request. PolarGrid reports the selected edge through `connected_region()`.
 
 - **Managed llama.cpp chat and System One classification use
-  `roomkit-providers>=0.4.0`.** Use `roomkit[llamacpp]` for a dedicated installation.
+  `roomkit-providers>=0.5.0`.** Use `roomkit[llamacpp]` for a dedicated installation.
   Keep the existing imports for `LlamaCppAIProvider`, `LlamaCppConfig` and
   `LlamaCppClassifier`. The native runtime owns the pinned build, checksums
   and server lifecycle. The child inherits a limited environment and startup
   errors omit raw server output. For an existing System One endpoint,
   `SystemOneClassifier` still uses `roomkit[typesafe]`.
 
-- **Mistral chat now uses `roomkit-providers>=0.4.0`.** Use `roomkit[mistral]` for Mistral alone. Keep the existing imports for `MistralAIProvider` and
+- **Mistral chat now uses `roomkit-providers>=0.5.0`.** Use `roomkit[mistral]` for Mistral alone. Keep the existing imports for `MistralAIProvider` and
   `MistralConfig`. Recreate the client after changing its configuration.
   The offline catalog still works with the SDK alone. A failed
   `list_models()` raises `ProviderError`. Install `mistralai` separately
   if your application imports it directly. The `mistral-voice` extra is unchanged.
 
-- **Ollama chat now runs through `roomkit-providers>=0.4.0`.** Use `roomkit[ollama]` for Ollama alone. The existing provider and configuration imports still
+- **Ollama chat now runs through `roomkit-providers>=0.5.0`.** Use `roomkit[ollama]` for Ollama alone. The existing provider and configuration imports still
   work. Recreate the client after a settings change. The offline catalog
   remains available with the SDK alone. Applications that import `ollama`
   directly must install it separately. A failed `list_models()` now raises

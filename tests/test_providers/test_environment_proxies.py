@@ -204,13 +204,13 @@ async def _openrouter_draws(vendor: str) -> None:
 
 
 async def _gemini_lists_models(vendor: str) -> None:
-    from roomkit.providers.gemini.image import GeminiImageConfig, GeminiImageProvider
+    from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("GOOGLE_GEMINI_BASE_URL", f"{vendor}/")
-        provider = GeminiImageProvider(GeminiImageConfig(api_key="k"))
+        provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k"))
         try:
-            page = await provider._client.aio.models.list()
+            page = await provider._get_client().aio.models.list()
             assert [model.name async for model in page] == ["models/gemini-x"]
         finally:
             await provider.close()

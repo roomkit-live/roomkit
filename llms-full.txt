@@ -76,10 +76,10 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 pip install roomkit[anthropic]    # Anthropic (Claude)
 pip install roomkit[openai]       # OpenAI chat and images
 pip install roomkit[gemini]       # Google Gemini
-pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.4.0
-pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.4.0
-pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.4.0
-pip install roomkit[vllm]         # vLLM local inference (uses openai SDK)
+pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.5.0
+pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.5.0
+pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.5.0
+pip install roomkit[vllm]         # vLLM local inference via RoomKit Providers
 pip install roomkit[azure]        # Azure OpenAI
 ```
 
@@ -153,7 +153,7 @@ pip install roomkit[opentelemetry]     # OpenTelemetry tracing
 
 ### Meta Extras
 
-All chat extras, including `providers` and `all`, install `roomkit-providers>=0.4.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.5.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -2309,7 +2309,7 @@ Provider notes:
 - **Gemini on Vertex AI** (`roomkit.providers.gemini.vertex`) — subclass of `GeminiAIProvider` serving the same Gemini models through a Google Cloud project with a pinned region (`GeminiVertexConfig` requires `project` and `location`, e.g. `"northamerica-northeast1"`; no API key — the identity is `impersonate_service_account`, else `service_account_json`, else ADC). Use it when data residency matters (Québec Law 25 / PIPEDA). Generation, streaming, thinking, and the model catalog are inherited; the one addition is billing labels: `GeminiVertexConfig.labels` (`{"tenant": "acme"}`) rides every request as `GenerateContentConfig.labels`, so Cloud Billing splits one project's spend per tenant or partner: metadata only, 24 to 48 h behind in the report, never a source of truth; Google's label rules (64 labels, 63 characters, lowercase letters, digits, `_`, `-`, a key starts with a letter) are enforced when the config is built, and the field is Vertex-only because the Developer API refuses it.
 - **OpenRouter** (`roomkit.providers.openrouter`) — subclass of `OpenAIAIProvider` pointed at `https://openrouter.ai/api/v1`; `OpenRouterConfig` subclasses `OpenAIConfig` (adds `site_url`/`app_name` attribution headers) and `model` is a required slug like `"anthropic/claude-sonnet-5"`. Reasoning is forwarded to any upstream model via OpenRouter's unified `reasoning` object. Model-listing nuance: OpenRouter's `/models` items omit the `object`/`owned_by` fields the OpenAI SDK expects, so `list_models()` reads the raw JSON instead.
 - **LiteLLM proxy** (`roomkit.providers.litellm`) — subclass of `OpenAIAIProvider` pointed at a self-hosted LiteLLM gateway (default `http://localhost:4000`); the extra installs the `openai` SDK, deliberately **not** the `litellm` package (the gateway keeps keys/budgets/routing server-side). `model` is the deployment's public alias and `api_key` a virtual or master key, both required. Reasoning rides LiteLLM's cross-provider normalisation: `reasoning_effort` passes through, `thinking_budget>0` maps to a `thinking` token budget, and the trace comes back in `reasoning_content`; `thinking_budget=0` sends no reasoning params at all (LiteLLM has no disable token every upstream translator accepts — force-off belongs in the proxy's per-model config or `extra_body`). `available_models()` is empty (the model list is the operator's config); `list_models()` reads the proxy's `/model/info` — context window, vision flag, and per-token costs per alias, with a load-balanced group merged into the one entry every deployment can honour (smallest window, vision and price only when unanimous) and LiteLLM's `0`-for-unknown costs mapped to "unpriced" rather than free.
-- **Outbound policy** (`transport=`) — `OpenAIAIProvider(config, transport=...)`, and every provider built on it (`AzureAIProvider`, `OpenRouterAIProvider`, `create_vllm_provider(config, transport=...)`, the inherited xAI, DeepSeek, Qwen, LiteLLM, Cerebras, Meta, MiniMax, Kimi), sends every request through an `httpx2.AsyncBaseTransport` placed inside the SDK's own default client (redirects followed, each hop through the transport; per-request timeout kept). The `openai` SDK 3.x runs on httpx2: a transport built on `httpx` raises `TypeError` when the provider is built. The transport owns its connection pool and limits, and httpx2 reads no environment proxy beside a transport. The seam for a policy that judges the address actually dialled when users name the endpoint, or a `MockTransport` in a test; closed with the provider. LiteLLM's and OpenRouter's `list_models()` go through it too. The image and vision clients on the `openai` SDK take the same `transport=` keyword: `OpenAIImageProvider`, `AzureImageProvider`, `XAIImageProvider`, `MetaImageProvider` (edits included) and `OpenAIVisionProvider(config, transport=...)`, whose client is built on first use and closes with it. `OpenRouterImageProvider`, whose httpx2 client RoomKit builds itself, takes the same keyword and refuses an httpx transport the same way. `OpenAIClassifier` takes a `client=` of the caller's instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
+- **Outbound policy** (`transport=`) — Give the OpenAI chat client and its compatible providers a trusted `httpx2.AsyncBaseTransport` to enforce destination policy on every request, including redirects. The transport handles connection pooling. The six native image clients and both remote vision clients accept it too. Use a separate transport per client and close the client after use. The SDK's `OpenAIClassifier` takes a `client=` instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
 - **xAI (Grok)** (`roomkit.providers.xai`) — subclass of `OpenAIAIProvider` pointed at `https://api.x.ai/v1`; defaults to `max_completion_tokens` and stream usage. `XAIRealtimeProvider` (Grok speech-to-speech) is a separate import from `roomkit.providers.xai.realtime`.
 - **PolarGrid** (`roomkit.providers.polargrid`) — Canadian-hosted inference network (edges in Toronto, Vancouver, Montréal) via the official `polargrid-sdk` async client; OpenAI-shaped chat-completions surface. Supports tool calling, thinking (`PolarGridConfig(thinking=True)` sets the `enable_thinking` request flag; reasoning is surfaced as `AIResponse.thinking` / `StreamThinkingDelta`), and vision (`image_url` content parts). Pin `region` in production when residency matters.
 
@@ -4740,9 +4740,9 @@ conversing through Anthropic draws with a Gemini, OpenAI, or xAI key. Nothing
 about `AIResponse` changes — images never ride the conversational response.
 
 ```python
-from roomkit.providers.openai import OpenAIImageConfig, OpenAIImageProvider
+from roomkit_providers.image.openai import OpenAIImageConfig, OpenAIImage
 
-images = OpenAIImageProvider(
+images = OpenAIImage(
     OpenAIImageConfig(api_key="sk-...", model="gpt-image-2", quality="high")
 )
 results = await images.generate("an origami fox", size="1024x1024", n=1)
@@ -4760,50 +4760,39 @@ another geometry.
 
 ## Providers
 
-| Provider | Import | Extra | Notes |
-|---|---|---|---|
-| `OpenAIImageProvider` | `roomkit.providers.openai` | `roomkit[openai]` | `/v1/images`; `gpt-image-2` takes near-arbitrary sizes, older models a fixed menu — the vendor judges |
-| `GeminiImageProvider` | `roomkit.providers.gemini` | `roomkit[gemini]` | Interactions API; size translated to aspect ratio + tier (`512`/`1K`/`2K`/`4K`); the default `gemini-nano-banana-2.1` has no `512` tier and returns JPEG only |
-| `XAIImageProvider` | `roomkit.providers.xai` | `roomkit[xai]` | Grok Imagine; size translated to ratio + `1k`/`2k`; edits go as JSON to `/v1/images/edits` |
-| `OpenRouterImageProvider` | `roomkit.providers.openrouter` | none | OpenRouter's Image API — 40+ aggregated models (Seedream, FLUX, Recraft, ...); billed cost surfaces as `usage["cost"]` |
-| `AzureImageProvider` | `roomkit.providers.azure` | `roomkit[azure]` | Azure OpenAI deployment; `model` is the deployment name |
-| `MockImageProvider` | `roomkit.providers.image` | none | Draws a real 1×1 PNG; records `calls`; whole path testable offline |
+Install `roomkit-providers>=0.5.0` for generation and editing. The offline
+`MockImageProvider` requires only RoomKit.
 
-Configs are per-vendor (`OpenAIImageConfig`, `GeminiImageConfig`,
-`XAIImageConfig`, `OpenRouterImageConfig`, `AzureImageConfig`) and carry the
-vendor knobs — OpenAI's `quality`/`background`/`output_format`, Gemini's
-`image_size`/`output_mime_type`, xAI's `quality`/`resolution`, Azure's
-`azure_endpoint`/`api_version`. The `generate()` call is identical everywhere.
+| Client | Module | Configuration |
+|---|---|---|
+| `OpenAIImage` | `roomkit_providers.image.openai` | `OpenAIImageConfig` |
+| `GeminiImage` | `roomkit_providers.image.gemini` | `GeminiImageConfig` |
+| `XAIImage` | `roomkit_providers.image.xai` | `XAIImageConfig` |
+| `MetaImage` | `roomkit_providers.image.meta` | `MetaImageConfig` |
+| `OpenRouterImage` | `roomkit_providers.image.openrouter` | `OpenRouterImageConfig` |
+| `AzureImage` | `roomkit_providers.image.azure` | `AzureImageConfig` |
 
-The OpenAI, Azure, xAI and Meta providers run on the `openai` SDK and take
-`transport=` as the OpenAI AI provider does; `OpenRouterImageProvider`, whose
-client RoomKit builds itself, takes it too. Each is an
-`httpx2.AsyncBaseTransport`: the clients run on httpx2, and an httpx transport
-raises `TypeError` when the provider is built. Every request, an edit's
-included, goes through it, the seam for a policy that judges the address
-dialled when users name `base_url` (`roomkit-examples/python/models/openai_outbound_policy.py`). A
-policy that refuses by raising `httpx2.ConnectError` or a subclass is read as
-a request that never left:
-OpenAI's and Azure's attempt is `failed`, not `unknown` (possibly billed),
-and xAI's, Meta's and OpenRouter's error is retryable, as for any connect
-failure. Any other exception reads as a request that may have left. No
-provider retries a generation, at the SDK or anywhere else: a paid generation
-is never sent twice, and the host decides what to do with a failure.
+Each client accepts a trusted `httpx2.AsyncBaseTransport` via `transport=`.
+Generation, edits and redirects pass through it. Use it to enforce a
+destination policy when callers choose the endpoint. A connection failure
+before sending differs from a lost response that might already be billed.
+Check the attempts on `ImageGenerationError` before deciding whether to retry.
+See `roomkit-examples/python/models/openai_outbound_policy.py`.
 
 ```python
-from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
+from roomkit_providers.image.xai import XAIImageConfig, XAIImage
 
-images = XAIImageProvider(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
+images = XAIImage(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
 
-from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
+from roomkit_providers.image.openrouter import OpenRouterImageConfig, OpenRouterImage
 
-images = OpenRouterImageProvider(
+images = OpenRouterImage(
     OpenRouterImageConfig(api_key="sk-or-...", model="bytedance-seed/seedream-5-0-pro")
 )
 
-from roomkit.providers.azure import AzureImageConfig, AzureImageProvider
+from roomkit_providers.image.azure import AzureImageConfig, AzureImage
 
-images = AzureImageProvider(
+images = AzureImage(
     AzureImageConfig(
         api_key="...",
         azure_endpoint="https://myresource.openai.azure.com",
@@ -4828,7 +4817,7 @@ Each provider absorbs its vendor's split (OpenAI: multipart `images.edit`;
 Gemini: same-call content; xAI: JSON `/images/edits`; OpenRouter:
 `input_references` on the same request). A provider that cannot edit reports
 `supports_editing == False` and **raises** on references rather than quietly
-generating from the prompt alone. `XAIImageProvider` answers per model:
+generating from the prompt alone. `XAIImage` answers per model:
 `grok-imagine-image-2.0` and `-quality` edit, the base `grok-imagine-image`
 does not.
 
@@ -6242,7 +6231,7 @@ A session's recording is encrypted at rest (RFC §17.6) with `encryption=`, the 
 | Resizer (`VideoResizerProvider`) | Downscale raw frames to fit target box | `PyAVVideoResizer`, mock |
 | Transform (`VideoTransformProvider`) | Per-frame pixel modification (fast, sync) | `VideoEffectTransform(effect=...)`: grayscale, sepia, invert, blur, cartoon, edges, sketch, pixelate; mock |
 | Filter (`VideoFilterProvider`) | Inspect/replace frames via `FilterContext` (latest vision result); emit `FilterEvent`s | `YOLODetectorFilter`, `WatermarkFilter`, `CensorVideoFilter`, `FaceTouchFilter` (MediaPipe), `OverlayFilter`, mocks |
-| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVisionProvider`, `GeminiVisionProvider`, mock |
+| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVision`, `GeminiVision`, mock |
 | Recorder (`VideoRecorder`) | Tap every frame to file | `PyAVVideoRecorder`, `OpenCVVideoRecorder`, mock |
 | Encoder (`VideoEncoderProvider`) | Outbound: raw → H.264 NALs (avatar path) | `PyAVVideoEncoder(width=512, height=512, fps=30, codec="libx264")` |
 
@@ -6269,18 +6258,18 @@ The combined A/V backends are `AudioVideoBackend`s: voice backends whose calls m
 ## Vision Providers
 
 ```python
-from roomkit.video import OpenAIVisionConfig, OpenAIVisionProvider
+from roomkit_providers.vision.openai import OpenAIVision, OpenAIVisionConfig
 
 # Defaults target Ollama: base_url="http://localhost:11434/v1", model="qwen3.5"
-vision = OpenAIVisionProvider(OpenAIVisionConfig(
+vision = OpenAIVision(OpenAIVisionConfig(
     api_key="sk-...", base_url="https://api.openai.com/v1",
     model="gpt-6.2-sol", detail="low", max_tokens=25000,
 ))  # transport=httpx2.AsyncBaseTransport: every request goes through it, for a
     # policy on a user-named base_url (as on OpenAIAIProvider)
-# GeminiVisionProvider(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
+# GeminiVision(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
 ```
 
-On OpenAI's own endpoint `OpenAIVisionProvider` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
+On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
 
 `await provider.analyze_frame(frame, prompt=None)` returns `VisionResult(description, labels, confidence, faces, text, metadata)` — `text` is OCR, `faces` are `FaceDetection` boxes. Results are cached per session (`channel.get_last_vision_result(session_id)`), emitted as `video_vision_result` framework events, and read by every `AIChannel` of the room in its turn's notes as a `<vision>` block (its system prompt and binding never change with the camera; the view ends with its video session, and with a result the provider returns with an empty description, which is not published). For realtime voice, `setup_realtime_vision(kit, room_id, voice_channel_id)` injects the same block via `inject_text(silent=True)`. On-demand tools: `DescribeWebcamTool`, `DescribeScreenTool`, `ListWebcamsTool`.
 

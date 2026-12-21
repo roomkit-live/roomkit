@@ -77,16 +77,6 @@ def _sdk_module() -> MagicMock:
     return mod
 
 
-async def _openai_sdk_timeout(provider: Any) -> Any:
-    """The timeout of the client *provider* built on the installed ``openai``
-    SDK, which the SDK applies to each request: its own ``Timeout``, httpx2's
-    in openai 3.x."""
-    try:
-        return provider._client.timeout
-    finally:
-        await provider.close()
-
-
 # ---------------------------------------------------------------------------
 # Builders: one per client construction site in ``providers/``
 # ---------------------------------------------------------------------------
@@ -102,11 +92,12 @@ async def _webhook_http() -> Any:
 
 async def _openrouter_image() -> Any:
     cfg = OpenRouterImageConfig(api_key="k", model="m", **_TIMEOUTS)
-    return await read_and_close(OpenRouterImageProvider(cfg)._http)
+    return await _native_timeout(OpenRouterImageProvider, cfg)
 
 
 async def _native_timeout(constructor: Any, config: Any) -> httpx2.Timeout:
     from roomkit.providers.ai import AIContext, AIMessage, ProviderError
+    from roomkit.providers.image import ImageProvider
 
     seen = []
 
@@ -117,7 +108,10 @@ async def _native_timeout(constructor: Any, config: Any) -> httpx2.Timeout:
     provider = constructor(config, transport=httpx2.MockTransport(receive))
     try:
         with pytest.raises(ProviderError):
-            await provider.generate(AIContext(messages=[AIMessage(role="user", content="hi")]))
+            if isinstance(provider, ImageProvider):
+                await provider.generate("fox")
+            else:
+                await provider.generate(AIContext(messages=[AIMessage(role="user", content="hi")]))
     finally:
         await provider.close()
     [split] = seen
@@ -168,8 +162,8 @@ async def _vllm() -> Any:
 
 
 async def _openai_image() -> Any:
-    return await _openai_sdk_timeout(
-        OpenAIImageProvider(OpenAIImageConfig(api_key="k", model="m", **_TIMEOUTS))
+    return await _native_timeout(
+        OpenAIImageProvider, OpenAIImageConfig(api_key="k", model="m", **_TIMEOUTS)
     )
 
 
@@ -177,11 +171,11 @@ async def _azure_image() -> Any:
     cfg = AzureImageConfig(
         api_key="k", azure_endpoint="https://paint.openai.azure.com", model="m", **_TIMEOUTS
     )
-    return await _openai_sdk_timeout(AzureImageProvider(cfg))
+    return await _native_timeout(AzureImageProvider, cfg)
 
 
 async def _xai_image() -> Any:
-    return await _openai_sdk_timeout(XAIImageProvider(XAIImageConfig(api_key="k", **_TIMEOUTS)))
+    return await _native_timeout(XAIImageProvider, XAIImageConfig(api_key="k", **_TIMEOUTS))
 
 
 CASES: dict[str, Builder] = {

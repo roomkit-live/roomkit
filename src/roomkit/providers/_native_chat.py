@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from importlib import import_module
@@ -13,6 +12,7 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel
 
+from roomkit.providers._native_media import check_destination
 from roomkit.providers._url_refusal import validate_environment_proxies
 from roomkit.providers.ai.base import (
     AIContext,
@@ -39,30 +39,6 @@ class ChatProvider(AIProvider):
             await _aclose_stream(stream)
 
 
-_GATEWAYS = {
-    "openai": "OPENAI_BASE_URL",
-    "anthropic": "ANTHROPIC_BASE_URL",
-    "gemini": "GOOGLE_GEMINI_BASE_URL",
-    "vertex": "GOOGLE_VERTEX_BASE_URL",
-}
-
-
-def _check_destination(vendor: str, config: BaseModel) -> None:
-    """Reject implicit routing the binding cannot honor before handing it a key."""
-    if vendor == "gemini":
-        mode = "GOOGLE_GENAI_USE_ENTERPRISE"
-        if mode not in os.environ:
-            mode = "GOOGLE_GENAI_USE_VERTEXAI"
-        if os.getenv(mode, "").lower() in {"true", "1"}:
-            raise ValueError(f"{mode} requires an explicit Vertex client")
-    gateway = _GATEWAYS.get(vendor)
-    if gateway and os.getenv(gateway) and not getattr(config, "base_url", None):
-        raise ValueError(
-            f"The native client cannot honor {gateway}. Set an explicit endpoint "
-            "on a configuration that supports it."
-        )
-
-
 class NativeChatProvider(ChatProvider):
     """Delegate to a native client while retaining the SDK's offline catalogue."""
 
@@ -75,7 +51,7 @@ class NativeChatProvider(ChatProvider):
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        _check_destination(vendor, config)
+        check_destination(vendor, config)
         if transport is None:
             validate_environment_proxies()
         path = f"roomkit_providers.llm.{vendor}"

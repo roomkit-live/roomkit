@@ -7,9 +7,9 @@ conversing through Anthropic draws with a Gemini, OpenAI, or xAI key. Nothing
 about `AIResponse` changes — images never ride the conversational response.
 
 ```python
-from roomkit.providers.openai import OpenAIImageConfig, OpenAIImageProvider
+from roomkit_providers.image.openai import OpenAIImageConfig, OpenAIImage
 
-images = OpenAIImageProvider(
+images = OpenAIImage(
     OpenAIImageConfig(api_key="sk-...", model="gpt-image-2", quality="high")
 )
 results = await images.generate("an origami fox", size="1024x1024", n=1)
@@ -27,50 +27,39 @@ another geometry.
 
 ## Providers
 
-| Provider | Import | Extra | Notes |
-|---|---|---|---|
-| `OpenAIImageProvider` | `roomkit.providers.openai` | `roomkit[openai]` | `/v1/images`; `gpt-image-2` takes near-arbitrary sizes, older models a fixed menu — the vendor judges |
-| `GeminiImageProvider` | `roomkit.providers.gemini` | `roomkit[gemini]` | Interactions API; size translated to aspect ratio + tier (`512`/`1K`/`2K`/`4K`); the default `gemini-nano-banana-2.1` has no `512` tier and returns JPEG only |
-| `XAIImageProvider` | `roomkit.providers.xai` | `roomkit[xai]` | Grok Imagine; size translated to ratio + `1k`/`2k`; edits go as JSON to `/v1/images/edits` |
-| `OpenRouterImageProvider` | `roomkit.providers.openrouter` | none | OpenRouter's Image API — 40+ aggregated models (Seedream, FLUX, Recraft, ...); billed cost surfaces as `usage["cost"]` |
-| `AzureImageProvider` | `roomkit.providers.azure` | `roomkit[azure]` | Azure OpenAI deployment; `model` is the deployment name |
-| `MockImageProvider` | `roomkit.providers.image` | none | Draws a real 1×1 PNG; records `calls`; whole path testable offline |
+Install `roomkit-providers>=0.5.0` for generation and editing. The offline
+`MockImageProvider` requires only RoomKit.
 
-Configs are per-vendor (`OpenAIImageConfig`, `GeminiImageConfig`,
-`XAIImageConfig`, `OpenRouterImageConfig`, `AzureImageConfig`) and carry the
-vendor knobs — OpenAI's `quality`/`background`/`output_format`, Gemini's
-`image_size`/`output_mime_type`, xAI's `quality`/`resolution`, Azure's
-`azure_endpoint`/`api_version`. The `generate()` call is identical everywhere.
+| Client | Module | Configuration |
+|---|---|---|
+| `OpenAIImage` | `roomkit_providers.image.openai` | `OpenAIImageConfig` |
+| `GeminiImage` | `roomkit_providers.image.gemini` | `GeminiImageConfig` |
+| `XAIImage` | `roomkit_providers.image.xai` | `XAIImageConfig` |
+| `MetaImage` | `roomkit_providers.image.meta` | `MetaImageConfig` |
+| `OpenRouterImage` | `roomkit_providers.image.openrouter` | `OpenRouterImageConfig` |
+| `AzureImage` | `roomkit_providers.image.azure` | `AzureImageConfig` |
 
-The OpenAI, Azure, xAI and Meta providers run on the `openai` SDK and take
-`transport=` as the OpenAI AI provider does; `OpenRouterImageProvider`, whose
-client RoomKit builds itself, takes it too. Each is an
-`httpx2.AsyncBaseTransport`: the clients run on httpx2, and an httpx transport
-raises `TypeError` when the provider is built. Every request, an edit's
-included, goes through it, the seam for a policy that judges the address
-dialled when users name `base_url` (`roomkit-examples/python/models/openai_outbound_policy.py`). A
-policy that refuses by raising `httpx2.ConnectError` or a subclass is read as
-a request that never left:
-OpenAI's and Azure's attempt is `failed`, not `unknown` (possibly billed),
-and xAI's, Meta's and OpenRouter's error is retryable, as for any connect
-failure. Any other exception reads as a request that may have left. No
-provider retries a generation, at the SDK or anywhere else: a paid generation
-is never sent twice, and the host decides what to do with a failure.
+Each client accepts a trusted `httpx2.AsyncBaseTransport` via `transport=`.
+Generation, edits and redirects pass through it. Use it to enforce a
+destination policy when callers choose the endpoint. A connection failure
+before sending differs from a lost response that might already be billed.
+Check the attempts on `ImageGenerationError` before deciding whether to retry.
+See `roomkit-examples/python/models/openai_outbound_policy.py`.
 
 ```python
-from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
+from roomkit_providers.image.xai import XAIImageConfig, XAIImage
 
-images = XAIImageProvider(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
+images = XAIImage(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
 
-from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
+from roomkit_providers.image.openrouter import OpenRouterImageConfig, OpenRouterImage
 
-images = OpenRouterImageProvider(
+images = OpenRouterImage(
     OpenRouterImageConfig(api_key="sk-or-...", model="bytedance-seed/seedream-5-0-pro")
 )
 
-from roomkit.providers.azure import AzureImageConfig, AzureImageProvider
+from roomkit_providers.image.azure import AzureImageConfig, AzureImage
 
-images = AzureImageProvider(
+images = AzureImage(
     AzureImageConfig(
         api_key="...",
         azure_endpoint="https://myresource.openai.azure.com",
@@ -95,7 +84,7 @@ Each provider absorbs its vendor's split (OpenAI: multipart `images.edit`;
 Gemini: same-call content; xAI: JSON `/images/edits`; OpenRouter:
 `input_references` on the same request). A provider that cannot edit reports
 `supports_editing == False` and **raises** on references rather than quietly
-generating from the prompt alone. `XAIImageProvider` answers per model:
+generating from the prompt alone. `XAIImage` answers per model:
 `grok-imagine-image-2.0` and `-quality` edit, the base `grok-imagine-image`
 does not.
 

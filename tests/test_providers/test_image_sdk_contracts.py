@@ -1,11 +1,10 @@
-"""Exercise optional real SDK serialization offline, including retry boundaries."""
+"""Exercise native client serialization offline, including retry boundaries."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx2
@@ -13,6 +12,7 @@ import pytest
 
 from roomkit.providers.ai.base import AIImagePart
 from roomkit.providers.image import ImageGenerationError, ImageOptions
+from tests.test_providers.image_wire import event
 from tests.test_providers.test_gemini_image import _interaction
 from tests.test_providers.test_gemini_image import _provider as gemini
 from tests.test_providers.test_openai_image import PNG_B64, _response
@@ -20,10 +20,9 @@ from tests.test_providers.test_openai_image import _provider as openai
 
 
 @pytest.mark.parametrize("failure", ["200", "503", "timeout"])
-async def test_real_gemini_sdk_does_not_repeat_503(
+async def test_real_gemini_native_does_not_repeat_503(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    pytest.importorskip("google.genai")
     from roomkit.providers.gemini.config import GeminiImageConfig
     from roomkit.providers.gemini.image import GeminiImageProvider
 
@@ -51,12 +50,12 @@ async def test_real_gemini_sdk_does_not_repeat_503(
             )
         return httpx2.Response(503, json={"error": {"code": 503, "message": "unavailable"}})
 
-    # A class, not a function: the SDK reads httpx2.AsyncClient with isinstance.
-    class ThroughFake(httpx2.AsyncClient):
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(transport=httpx2.MockTransport(respond), **kwargs)
+    from roomkit_providers.image.gemini import GeminiImage
 
-    monkeypatch.setattr(httpx2, "AsyncClient", ThroughFake)
+    monkeypatch.setattr(
+        "roomkit_providers.image.gemini.GeminiImage",
+        lambda config: GeminiImage(config, transport=httpx2.MockTransport(respond)),
+    )
     # Pinned: the default (Nano Banana 2.1) returns JPEG only, and this answers PNG.
     provider = GeminiImageProvider(
         GeminiImageConfig(api_key="test", model="gemini-3.1-flash-image")
@@ -73,20 +72,10 @@ async def test_real_gemini_sdk_does_not_repeat_503(
         await provider.close()
 
 
-async def test_real_openai_sdk_edit_moderation_multipart() -> None:
-    sdk = pytest.importorskip("openai")
-    calls = []
-
-    async def respond(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        return httpx2.Response(200, json={"data": [{"b64_json": PNG_B64}]})
-
+async def test_real_openai_native_edit_moderation_multipart() -> None:
     provider = openai()
-    provider._client = sdk.AsyncOpenAI(
-        api_key="test",
-        max_retries=0,
-        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)),
-    )
+    provider.wire.reply = _response()
+    calls = provider.wire.requests
     try:
         [result] = await provider.generate_with_options(
             "a fox",
@@ -109,10 +98,7 @@ async def test_cancellation_survives_failed_notification(factory) -> None:
         entered.set()
         await asyncio.Event().wait()
 
-    if factory is openai:
-        provider._client.images.generate = blocked
-    else:
-        provider._client.aio.interactions.create = blocked
+    provider.wire.reply = blocked
 
     async def progress(attempt):
         if attempt.status == "unknown":
@@ -127,11 +113,11 @@ async def test_cancellation_survives_failed_notification(factory) -> None:
 
 async def test_legacy_geometry_and_gemini_batch_remain_supported() -> None:
     provider = openai(model="gpt-image-1")
-    provider._client.images.generate = AsyncMock(return_value=_response())
+    provider.wire.reply = _response()
     await provider.generate("a fox", size=" 1024X1024 ")
-    assert provider._client.images.generate.await_args.kwargs["size"] == "1024x1024"
+    assert provider.wire.body["size"] == "1024x1024"
     provider = gemini(model="custom-image")
-    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    provider.wire.reply = _interaction()
     assert len(await provider.generate("a fox", n=11, size="1024x1024")) == 11
 
 
@@ -149,18 +135,22 @@ async def test_a_model_without_fidelity_refuses_it_before_started() -> None:
 
 
 async def test_stream_network_loss_keeps_request_id_and_unknown_status() -> None:
-    class Stream:
+    class Stream(httpx2.AsyncByteStream):
         response = SimpleNamespace(headers={"x-request-id": "req-image"})
 
         async def __aiter__(self):
-            yield SimpleNamespace(type="image_generation.partial_image", b64_json=PNG_B64)
+            yield event(type="image_generation.partial_image", b64_json=PNG_B64)
             raise httpx2.ReadError("connection lost")
 
-        async def close(self):
+        async def aclose(self):
             pass
 
     provider = openai()
-    provider._client.images.generate = AsyncMock(return_value=Stream())
+    provider.wire.reply = httpx2.Response(
+        200,
+        stream=Stream(),
+        headers={"content-type": "text/event-stream", "x-request-id": "req-image"},
+    )
     with pytest.raises(ImageGenerationError) as caught:
         await provider.generate_with_options(
             "a fox", options=ImageOptions(partial_images=1), on_progress=AsyncMock()

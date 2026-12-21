@@ -219,8 +219,7 @@ def test_base_catalog_is_empty_and_lookup_returns_none() -> None:
 
 
 def test_catalog_entry_resolves_the_active_model() -> None:
-    provider = OpenAIImageProvider.__new__(OpenAIImageProvider)
-    provider._config = OpenAIImageConfig(api_key=SecretStr("k"), model="gpt-image-2")
+    provider = OpenAIImageProvider(OpenAIImageConfig(api_key=SecretStr("k"), model="gpt-image-2"))
     entry = provider.catalog_entry()
     assert entry is not None
     assert entry.display_name == "GPT Image 2"
@@ -459,3 +458,13 @@ def test_parse_data_uri_takes_the_media_type_from_the_header_then_the_fallback()
 def test_parse_data_uri_refuses_what_it_cannot_repair(url: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         parse_data_uri(url)
+
+
+@pytest.mark.parametrize("vendor", ["OpenAI", "Gemini", "Azure", "Meta", "XAI", "OpenRouter"])
+def test_offline_catalog_matches_native_image_client(vendor: str) -> None:
+    from importlib import import_module
+
+    sdk = import_module(f"roomkit.providers.{vendor.lower()}")
+    native = import_module(f"roomkit_providers.image.{vendor.lower()}")
+    client = getattr(native, f"{vendor}Image")
+    assert getattr(sdk, f"{vendor}ImageProvider").available_models() == client.available_models()

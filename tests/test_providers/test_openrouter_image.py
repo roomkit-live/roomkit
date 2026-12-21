@@ -1,19 +1,9 @@
-"""Tests for the OpenRouter image provider (RFC §25).
-
-Offline: the HTTP client is a stub, so request building — the pixels-through
-``size``, the ``input_references`` blocks, the per-request fan-out for ``n`` —
-response mapping and error translation are exercised without a key or a
-network. ``httpx2`` itself is imported for its exception types only. A
-transport failure goes through a real client, in
-``test_ai_image_transport_failures.py``.
-"""
+"""Exercise OpenRouter images through the SDK and native transport."""
 
 from __future__ import annotations
 
 import base64
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
@@ -32,10 +22,12 @@ JPEG_B64 = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 20).decode("ascii")
 
 
 def _provider(**overrides: Any) -> Any:
-    defaults: dict[str, Any] = {"api_key": "or-test", "model": "google/gemini-3.1-flash-image"}
+    from roomkit.providers.openrouter.image import OpenRouterImageProvider
+    from tests.test_providers.image_wire import connected
+
+    defaults: dict[str, Any] = {"api_key": "placeholder", "model": "google/gemini-3.1-flash-image"}
     defaults.update(overrides)
-    with patch("httpx2.AsyncClient"):
-        return OpenRouterImageProvider(OpenRouterImageConfig(**defaults))
+    return connected(OpenRouterImageProvider, OpenRouterImageConfig(**defaults))
 
 
 def _payload(
@@ -59,12 +51,9 @@ def _payload(
     return payload
 
 
-def _respond(provider: Any, payload: dict[str, Any]) -> AsyncMock:
-    response = MagicMock()
-    response.raise_for_status = MagicMock()
-    response.json = MagicMock(return_value=payload)
-    provider._http.post = AsyncMock(return_value=response)
-    return provider._http.post
+def _respond(provider: Any, payload: dict[str, Any]) -> Any:
+    provider.wire.reply = payload
+    return provider.wire
 
 
 async def test_generate_posts_one_image_request() -> None:
@@ -75,9 +64,8 @@ async def test_generate_posts_one_image_request() -> None:
 
     assert result.mime_type == "image/png"
     assert result.decoded() == PNG
-    args, kwargs = post.await_args
-    assert args == ("/images",)
-    assert kwargs["json"] == {"model": "google/gemini-3.1-flash-image", "prompt": "an origami fox"}
+    assert post.requests[0].url.path == "/api/v1/images"
+    assert post.body == {"model": "google/gemini-3.1-flash-image", "prompt": "an origami fox"}
 
 
 async def test_size_goes_through_as_pixels() -> None:
@@ -86,7 +74,7 @@ async def test_size_goes_through_as_pixels() -> None:
 
     [result] = await provider.generate("a fox", size="1664X936")
 
-    body = post.await_args.kwargs["json"]
+    body = post.body
     assert body["size"] == "1664x936"
     assert body["quality"] == "high"
     assert body["output_format"] == "webp"
@@ -100,7 +88,7 @@ async def test_a_malformed_size_is_refused_locally() -> None:
 
     with pytest.raises(ValueError, match="WIDTHxHEIGHT"):
         await provider.generate("a fox", size="big")
-    post.assert_not_awaited()
+    assert not post.requests
 
 
 async def test_n_fans_out_into_n_billed_requests() -> None:
@@ -111,7 +99,7 @@ async def test_n_fans_out_into_n_billed_requests() -> None:
     results = await provider.generate("three foxes", n=3)
 
     assert len(results) == 3
-    assert post.await_count == 3
+    assert len(post.requests) == 3
     assert all(r.usage == {"output_image_tokens": 100, "cost": 0.01} for r in results)
 
 
@@ -130,7 +118,7 @@ async def test_generate_rejects_n_above_the_batch_cap() -> None:
 
     with pytest.raises(ValueError, match="between 1 and 10"):
         await provider.generate("a fox", n=11)
-    post.assert_not_awaited()
+    assert not post.requests
 
 
 async def test_more_than_one_image_per_request_is_an_error() -> None:
@@ -167,7 +155,7 @@ async def test_revised_prompt_is_carried_when_reported() -> None:
     assert result.revised_prompt == "a fox folded from red paper"
 
 
-def test_attribution_and_override_headers_are_sent() -> None:
+async def test_attribution_and_override_headers_are_sent() -> None:
     config = OpenRouterImageConfig(
         api_key="or-test",
         model="openai/gpt-image-2",
@@ -175,7 +163,12 @@ def test_attribution_and_override_headers_are_sent() -> None:
         app_name="Example",
         default_headers={"X-Extra": "1"},
     )
-    headers = OpenRouterImageProvider._headers(config)
+    from tests.test_providers.image_wire import connected
+
+    provider = connected(OpenRouterImageProvider, config)
+    _respond(provider, _payload())
+    await provider.generate("one")
+    headers = provider.wire.requests[0].headers
     assert headers["Authorization"] == "Bearer or-test"
     assert headers["HTTP-Referer"] == "https://example.app"
     assert headers["X-Title"] == "Example"
@@ -193,7 +186,7 @@ async def test_references_ride_the_same_request() -> None:
 
     await provider.generate("blend them", reference_images=[inline, remote])
 
-    body = post.await_args.kwargs["json"]
+    body = post.body
     assert body["input_references"] == [
         {"type": "image_url", "image_url": {"url": to_data_uri(PNG, "image/png")}},
         {"type": "image_url", "image_url": {"url": "https://example.com/fox.png"}},
@@ -209,7 +202,7 @@ async def test_a_corrupt_reference_is_the_callers_error() -> None:
             "make it blue",
             reference_images=[AIImagePart(url="data:image/png;base64,!!!")],
         )
-    post.assert_not_awaited()
+    assert not post.requests
 
 
 # --- Usage ---------------------------------------------------------------------
@@ -240,15 +233,7 @@ async def test_usage_is_empty_when_the_vendor_reports_none() -> None:
 
 
 def _status_response(provider: Any, status: int, text: str = "err") -> None:
-    response = MagicMock()
-    response.raise_for_status = MagicMock(
-        side_effect=httpx2.HTTPStatusError(
-            "boom",
-            request=MagicMock(),
-            response=SimpleNamespace(status_code=status, text=text),
-        )
-    )
-    provider._http.post = AsyncMock(return_value=response)
+    provider.wire.reply = httpx2.Response(status, text=text)
 
 
 @pytest.mark.parametrize(
@@ -277,7 +262,7 @@ async def test_status_errors_map_to_retryability(status: int, retryable: bool) -
 
 async def test_an_unexpected_error_is_wrapped_not_retryable() -> None:
     provider = _provider()
-    provider._http.post = AsyncMock(side_effect=RuntimeError("weird"))
+    provider.wire.reply = RuntimeError("weird")
 
     with pytest.raises(ProviderError) as exc_info:
         await provider.generate("a fox")
@@ -296,11 +281,7 @@ async def test_a_fan_out_failure_surfaces_as_one_provider_error() -> None:
 
 async def test_a_non_object_payload_is_an_error() -> None:
     provider = _provider()
-    response = MagicMock()
-    response.raise_for_status = MagicMock()
-    response.json = MagicMock(return_value=["not", "an", "object"])
-    provider._http.post = AsyncMock(return_value=response)
-
+    provider.wire.reply = httpx2.Response(200, json=["not", "an", "object"])
     with pytest.raises(ProviderError, match="non-object"):
         await provider.generate("a fox")
 
