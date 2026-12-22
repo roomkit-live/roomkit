@@ -253,6 +253,27 @@ def test_context_window_none_when_model_absent() -> None:
     assert _Bare().context_window is None
 
 
+@pytest.mark.parametrize(
+    ("model_id", "expected"),
+    [("claude-opus-5-6", 0.0071), ("claude-sonnet-5-6", 0.00355)],
+)
+def test_claude_5_6_prices_cache_reads_and_writes(model_id: str, expected: float) -> None:
+    model = next(m for m in AnthropicAIProvider.available_models() if m.id == model_id)
+    assert model.context_window == 1_000_000
+    assert model.supports_vision
+    assert "reasoning_floor_low" in model.capabilities
+    assert "thinking_bound" in model.capabilities
+    assert model.pricing is not None
+    assert model.pricing.cost_for(
+        {
+            "input_tokens": 1_000,
+            "output_tokens": 100,
+            "cache_read_input_tokens": 500,
+            "cache_creation_input_tokens": 200,
+        }
+    ) == pytest.approx(expected)
+
+
 def test_fable_5_2_has_its_context_and_prices_cached_usage() -> None:
     fable = next(
         model for model in AnthropicAIProvider.available_models() if model.id == "claude-fable-5-2"

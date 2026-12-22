@@ -8,6 +8,9 @@ about what Anthropic currently offers. Call
 Sourced from the Anthropic models overview
 (platform.claude.com/docs/en/about-claude/models), verified 2026-09-03;
 Claude Fable 5.2's model and pricing pages were read on 2026-11-09.
+The Opus 5.6 and Sonnet 5.6 entries follow the Claude Platform model
+overviews, migration guides and pricing page as of 2026-12-21.
+Both models always use adaptive thinking and preserve thinking blocks.
 
 All current Claude models accept image input; context windows are 1M for the
 4.6+/Opus 5/Fable/Mythos tier and Haiku 5.5 on the Claude API and 200K for the
@@ -20,11 +23,11 @@ Prices are the first-party Claude API rates from Anthropic's pricing page
 ``cache_write`` is the 5-minute write (1.25x input) because that is the TTL
 ``AnthropicAIProvider`` asks for — its markers are ``{"type": "ephemeral"}``,
 never the 1-hour variant, which costs 2x. ``cache_read`` is 0.1x input on
-every model but five: Claude Fable 5.1 and Claude Mythos 5.1, where a hit
+every model but seven: Claude Fable 5.1 and Claude Mythos 5.1, where a hit
 bills 0.025x ($0.25 per million), Claude Fable 5.2 at the same ratio ($0.20),
-and Claude Opus 5.5 and Claude Sonnet 5.5,
-where it bills 0.05x ($0.20 and $0.10 per million; pricing page, read
-2026-09-22 and 2026-10-09). Modifiers that are per-request rather than
+and Claude Opus and Sonnet 5.5 and 5.6, where it bills 0.05x ($0.20
+and $0.10 per million respectively, checked on 2026-09-22 and 2026-10-09
+for 5.5 and 2026-12-21 for 5.6). Modifiers that are per-request rather than
 per-model are absent by construction: the Batch API's 50%, fast mode's 2x,
 and the 1.1x for ``inference_geo: "us"``. Claude Haiku 5.5 is the one model
 priced by prompt length: $0.10 / $0.50 per million up to 100,000 input tokens,
@@ -90,6 +93,20 @@ Mythos 5.1 as documented, not measured). Each reasons when ``thinking`` is left
 out."""
 
 MODELS: list[ModelInfo] = [
+    ModelInfo(
+        id="claude-opus-5-6",
+        display_name="Claude Opus 5.6",
+        context_window=1_000_000,
+        supports_vision=True,
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
+        pricing=ModelPricing(
+            input_per_million=4.0,
+            output_per_million=20.0,
+            cache_read_per_million=0.2,
+            cache_write_per_million=5.0,
+            verified=date(2026, 12, 21),
+        ),
+    ),
     ModelInfo(
         id="claude-opus-5-5",
         display_name="Claude Opus 5.5",
@@ -205,6 +222,20 @@ MODELS: list[ModelInfo] = [
             cache_read_per_million=0.5,
             cache_write_per_million=6.25,
             verified=_VERIFIED,
+        ),
+    ),
+    ModelInfo(
+        id="claude-sonnet-5-6",
+        display_name="Claude Sonnet 5.6",
+        context_window=1_000_000,
+        supports_vision=True,
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
+        pricing=ModelPricing(
+            input_per_million=2.0,
+            output_per_million=10.0,
+            cache_read_per_million=0.1,
+            cache_write_per_million=2.5,
+            verified=date(2026, 12, 21),
         ),
     ),
     # Claude Sonnet 5.5 added 2026-09-30 at Sonnet 5's rates; its
