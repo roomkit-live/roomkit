@@ -4,9 +4,12 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from roomkit import (
     HookExecution,
     HookTrigger,
+    RoomContext,
     RoomKit,
     VoiceChannel,
 )
@@ -34,6 +37,21 @@ async def _settled(channel: VoiceChannel) -> None:
     """Until the tasks the channel started for what it heard have run: the
     utterance's transcription and routing, a reply's speech, a barge-in."""
     await settled(channel)
+
+
+def _delay_first_read(kit: RoomKit, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a second observer overtake the first if the channel races its store reads."""
+    build = kit._build_context
+    first = True
+
+    async def slow_read(room_id: str, **kwargs: object) -> RoomContext:
+        nonlocal first
+        if first:
+            first = False
+            await asyncio.sleep(0.05)
+        return await build(room_id, **kwargs)
+
+    monkeypatch.setattr(kit, "_build_context", slow_read)
 
 
 def _speech_events(audio: bytes = b"fake-audio-data\x00") -> list[VADEvent | None]:
@@ -95,7 +113,7 @@ class TestVoicePipelineIntegration:
 
         await kit.close()
 
-    async def test_voice_hooks_fire_in_order(self) -> None:
+    async def test_voice_hooks_fire_in_order(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test that voice hooks fire in the correct order."""
         stt = MockSTTProvider(transcripts=["Test message"])
         tts = MockTTSProvider()
@@ -148,6 +166,8 @@ class TestVoicePipelineIntegration:
 
         session = await kit.connect_voice(room.id, "user-1", "voice-1")
 
+        await trace.wait_for(HookTrigger.ON_SESSION_STARTED)
+        _delay_first_read(kit, monkeypatch)
         # Three frames (matching the three VAD events). The transcription's
         # broadcast is the last hook of the turn: wait for it, not for time.
         await backend.play(session, tone(60), realtime=False)
@@ -529,7 +549,7 @@ class TestVoicePipelineIntegration:
 class TestPipelineVADHooksIntegration:
     """Integration tests for VAD events flowing through the pipeline to hooks."""
 
-    async def test_vad_silence_hook_fires(self) -> None:
+    async def test_vad_silence_hook_fires(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ON_VAD_SILENCE hook fires when pipeline detects silence."""
         from roomkit.models.channel import ChannelBinding
         from roomkit.models.enums import ChannelType
@@ -563,6 +583,7 @@ class TestPipelineVADHooksIntegration:
         async def on_silence(event, context):
             silence_events.append(event)
 
+        _delay_first_read(kit, monkeypatch)
         # Two frames -> two SILENCE events
         await backend.simulate_audio_received(session, AudioFrame(data=b"f1"))
         await backend.simulate_audio_received(session, AudioFrame(data=b"f2"))
@@ -575,7 +596,7 @@ class TestPipelineVADHooksIntegration:
 
         await kit.close()
 
-    async def test_vad_audio_level_hook_fires(self) -> None:
+    async def test_vad_audio_level_hook_fires(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ON_VAD_AUDIO_LEVEL hook fires with audio level updates."""
         from roomkit.models.channel import ChannelBinding
         from roomkit.models.enums import ChannelType
@@ -609,6 +630,7 @@ class TestPipelineVADHooksIntegration:
         async def on_level(event, context):
             levels.append(event)
 
+        _delay_first_read(kit, monkeypatch)
         await backend.simulate_audio_received(session, AudioFrame(data=b"f1"))
         await backend.simulate_audio_received(session, AudioFrame(data=b"f2"))
         await _settled(channel)

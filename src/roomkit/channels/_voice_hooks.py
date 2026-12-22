@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -13,6 +14,8 @@ from roomkit.models.enums import HookTrigger
 from roomkit.telemetry.context import reset_span, set_current_span
 
 if TYPE_CHECKING:
+    from weakref import WeakValueDictionary
+
     from roomkit.core.framework import RoomKit
     from roomkit.voice.base import VoiceSession
     from roomkit.voice.events import SpeakerChangeEvent
@@ -52,6 +55,7 @@ class VoiceHooksMixin:
     _framework: RoomKit | None
     _pipeline_config: Any  # AudioPipelineConfig | None — see VoiceHookHost
     _note_heard: Any  # VoiceChannel._note_heard
+    _vad_hook_locks: WeakValueDictionary[tuple[str, HookTrigger], asyncio.Lock]
 
     @contextmanager
     def _voice_span_ctx(self, session: VoiceSession) -> Generator[None, None, None]:
@@ -147,13 +151,28 @@ class VoiceHooksMixin:
         except Exception:
             logger.exception("Error firing ON_SESSION_STARTED hook")
 
+    async def _run_vad_hook(
+        self, session_id: str, hooks: RoomHooks, trigger: HookTrigger, event: Any
+    ) -> None:
+        """Read each session's VAD notifications in order, off the audio path.
+
+        Start and end form one sequence. A slow meter or silence observer
+        must not hold up the transcript. Idle locks expire between calls.
+        """
+        group = HookTrigger.ON_SPEECH_START if trigger == HookTrigger.ON_SPEECH_END else trigger
+        async with self._vad_hook_locks.setdefault((session_id, group), asyncio.Lock()):
+            await hooks.run_async(trigger, event)
+
     async def _fire_speech_start_hooks(self, session: VoiceSession, room_id: str) -> None:
         if not self._framework:
             return
         try:
             with self._voice_span_ctx(session):
-                await RoomHooks(self._framework, room_id).run_async(
-                    HookTrigger.ON_SPEECH_START, session
+                await self._run_vad_hook(
+                    session.id,
+                    RoomHooks(self._framework, room_id),
+                    HookTrigger.ON_SPEECH_START,
+                    session,
                 )
         except Exception:
             logger.exception("Error firing ON_SPEECH_START hooks")
@@ -195,8 +214,11 @@ class VoiceHooksMixin:
                     session=session,
                     silence_duration_ms=silence_duration_ms,
                 )
-                await RoomHooks(self._framework, room_id).run_async(
-                    HookTrigger.ON_VAD_SILENCE, event
+                await self._run_vad_hook(
+                    session.id,
+                    RoomHooks(self._framework, room_id),
+                    HookTrigger.ON_VAD_SILENCE,
+                    event,
                 )
         except Exception:
             logger.exception("Error firing ON_VAD_SILENCE hook")
@@ -217,8 +239,11 @@ class VoiceHooksMixin:
                     level_db=level_db,
                     is_speech=is_speech,
                 )
-                await RoomHooks(self._framework, room_id).run_async(
-                    HookTrigger.ON_VAD_AUDIO_LEVEL, event
+                await self._run_vad_hook(
+                    session.id,
+                    RoomHooks(self._framework, room_id),
+                    HookTrigger.ON_VAD_AUDIO_LEVEL,
+                    event,
                 )
         except Exception:
             logger.exception("Error firing ON_VAD_AUDIO_LEVEL hook")

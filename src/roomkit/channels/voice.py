@@ -590,6 +590,9 @@ class VoiceChannel(
         self._batch_mode = batch_mode
         self._batch_audio_buffers: dict[str, BatchBuffer] = {}
         # Throttle audio level hooks to ~10/sec per direction per session
+        self._vad_hook_locks: WeakValueDictionary[tuple[str, HookTrigger], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
         self._last_input_level_at: dict[str, float] = {}
         self._last_output_level_at: dict[str, float] = {}
         # Cached event loop for cross-thread scheduling (e.g. PortAudio callback)
