@@ -328,7 +328,6 @@ async def test_stream_hook_effects_without_persistence_or_source_binding(detache
             kit._get_router(),
             response,
             "r1",
-            await kit._build_context("r1"),
             cascade=DeliveryCascade("r1", reentry_budget=1),
         )
         assert await kit.store.list_tasks("r1") == [task]

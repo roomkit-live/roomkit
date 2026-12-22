@@ -163,12 +163,22 @@ class InboundStreamingMixin(HelpersMixin):
         router: EventRouter,
         sr: StreamingResponse,
         room_id: str,
-        context: RoomContext,
         *,
         cascade: DeliveryCascade,
         response_events: list[RoomEvent] | None = None,
     ) -> _StreamingResult | None:
         """Consume a streaming response, pipe to streaming channels, store segments."""
+        # A nested reader and its caller start in lane order. A slow
+        # store read must not hand the caller's stream to the target
+        # first. Release before any model, transport or segment work.
+        async with cascade.budget.stream_setup:
+            context = await self._stream_context(room_id, sr)
+            if context is None:
+                return None
+            # The rows take the trigger's thread parent, rooted once for the run
+            # (RFC §10.1 step 8): a root deleted since is not named.
+            scope = TurnScope.answering(await self._with_thread_root(room_id, sr.trigger_event))
+            follows_index = await self._latest_index(room_id)
         streaming_targets = self._find_streaming_targets(router, sr, context)
 
         logger.debug(
@@ -188,10 +198,6 @@ class InboundStreamingMixin(HelpersMixin):
             {streaming_targets[0][1].channel_id} if streaming_targets else set()
         )
         correlation_id = uuid4().hex
-        # The rows take the trigger's thread parent, rooted once for the run
-        # (RFC §10.1 step 8): a root deleted since is not named.
-        scope = TurnScope.answering(await self._with_thread_root(room_id, sr.trigger_event))
-        follows_index = await self._latest_index(room_id)
         writer = self._segment_writer(
             sr,
             room_id,
@@ -639,8 +645,16 @@ class InboundStreamingMixin(HelpersMixin):
         record = ResponseMetadata()
         read = 0
         try:
+            # Wait only here, off the lane and outside the room lock. Both
+            # must stay available for the earlier answer to commit.
+            for answered in cascade.preceding_releases:
+                await answered.wait()
             while read < len(cascade.streams) and cascade.cancelled is None:
                 sr = cascade.streams[read]
+                if sr.chained and cascade.released_answer is not None:
+                    # Only direct answers precede the hook's own answer.
+                    # A chained turn can itself be queued behind that answer.
+                    cascade.released_answer.set()
                 read += 1
                 if sr.chained and not await self._admit_chained_stream(sr, cascade, room_id):
                     continue
@@ -689,19 +703,10 @@ class InboundStreamingMixin(HelpersMixin):
         """
         try:
             await until_turn_starts(sr.stream)
-        except asyncio.CancelledError:
-            _record_cancelled_read(cascade, record, sr)
-            raise
-        context = await self._stream_context(room_id, sr)
-        if context is None:
-            await _aclose_stream(sr.stream)
-            return None
-        try:
             result = await self._handle_streaming_response(
                 router,
                 sr,
                 room_id,
-                context,
                 cascade=cascade,
                 response_events=response_events,
             )

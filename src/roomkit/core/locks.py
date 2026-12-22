@@ -37,6 +37,8 @@ class _LockLease:
     room_id: str
     active: bool = True
     _ended: asyncio.Event | None = field(default=None, compare=False, repr=False)
+    # Answers released by verification hooks in this locked section (§11.7.6).
+    released_answers: tuple[asyncio.Event, ...] = field(default=(), compare=False, repr=False)
 
     def end(self) -> None:
         """The hold is over: revoked for every copy of the context, and the

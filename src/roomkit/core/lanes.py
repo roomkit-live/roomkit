@@ -210,6 +210,8 @@ class DeliveryCascade:
         "_when_over",
         "_over",
         "reader_detached",
+        "preceding_releases",
+        "released_answer",
         # The kit holds its cascades weakly (core._closing.Cascades).
         "__weakref__",
     )
@@ -266,6 +268,20 @@ class DeliveryCascade:
         # A reader nobody awaits reads its streams: the delivery is over when
         # that reader ends, not when its call returns.
         self.reader_detached = False
+        self.preceding_releases: tuple[asyncio.Event, ...] = ()
+        self.released_answer: asyncio.Event | None = None
+
+    def order_release(self, lease: _LockLease) -> None:
+        """Keep this release ahead of later answers from the same lock hold.
+
+        The lane orders delivery sets, but their streams have independent
+        readers. Wake the next reader even on refusal, cancellation or an
+        answer without a stream (RFC §11.7.6).
+        """
+        self.preceding_releases = lease.released_answers
+        self.released_answer = asyncio.Event()
+        self.when_over(self.released_answer.set)
+        lease.released_answers += (self.released_answer,)
 
     @property
     def drained(self) -> bool:
