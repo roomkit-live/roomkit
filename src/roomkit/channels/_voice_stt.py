@@ -337,7 +337,7 @@ class VoiceSTTMixin:
     _supersede_unheard_turn: Any  # VoiceTurnMixin._supersede_unheard_turn
     _release_unheard_turn: Any  # VoiceTurnMixin._release_unheard_turn
     _expect_transcript: Any  # VoiceTurnMixin._expect_transcript
-    _run_vad_hook: Any  # VoiceHooksMixin
+    _run_ordered_voice_hook: Any  # VoiceHooksMixin
     _fire_speech_start_hooks: Any  # see STTHost — VoiceHooksMixin
     _resolve_session_backend: Any  # see STTHost — VoiceChannel._resolve_session_backend
     _broadcast_bridge_transcription: Any  # see STTHost — VoiceChannel
@@ -1600,7 +1600,9 @@ class VoiceSTTMixin:
         hook is registered.
         """
         try:
-            await self._run_vad_hook(session.id, hooks, HookTrigger.ON_SPEECH_END, session)
+            await self._run_ordered_voice_hook(
+                session.id, hooks, HookTrigger.ON_SPEECH_END, session
+            )
         except Exception:
             logger.warning("ON_SPEECH_END hooks skipped for session %s", session.id, exc_info=True)
 

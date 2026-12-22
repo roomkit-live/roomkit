@@ -644,7 +644,7 @@ class TestPipelineVADHooksIntegration:
 
         await kit.close()
 
-    async def test_speaker_change_hook_fires(self) -> None:
+    async def test_speaker_change_hook_fires(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ON_SPEAKER_CHANGE hook fires when diarization detects a new speaker."""
         from roomkit.models.channel import ChannelBinding
         from roomkit.models.enums import ChannelType
@@ -681,6 +681,7 @@ class TestPipelineVADHooksIntegration:
         async def on_speaker(event, context):
             speaker_events.append(event)
 
+        _delay_first_read(kit, monkeypatch)
         await backend.simulate_audio_received(session, AudioFrame(data=b"f1"))
         await backend.simulate_audio_received(session, AudioFrame(data=b"f2"))
         await _settled(channel)

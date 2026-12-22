@@ -55,7 +55,7 @@ class VoiceHooksMixin:
     _framework: RoomKit | None
     _pipeline_config: Any  # AudioPipelineConfig | None — see VoiceHookHost
     _note_heard: Any  # VoiceChannel._note_heard
-    _vad_hook_locks: WeakValueDictionary[tuple[str, HookTrigger], asyncio.Lock]
+    _voice_hook_locks: WeakValueDictionary[tuple[str, HookTrigger], asyncio.Lock]
 
     @contextmanager
     def _voice_span_ctx(self, session: VoiceSession) -> Generator[None, None, None]:
@@ -151,16 +151,17 @@ class VoiceHooksMixin:
         except Exception:
             logger.exception("Error firing ON_SESSION_STARTED hook")
 
-    async def _run_vad_hook(
+    async def _run_ordered_voice_hook(
         self, session_id: str, hooks: RoomHooks, trigger: HookTrigger, event: Any
     ) -> None:
-        """Read each session's VAD notifications in order, off the audio path.
+        """Keep session notifications ordered across asynchronous context reads.
 
-        Start and end form one sequence. A slow meter or silence observer
-        must not hold up the transcript. Idle locks expire between calls.
+        Speech start and end form one sequence. Speaker changes from the
+        pipeline and STT share another. Independent observers never wait
+        for each other. Idle locks expire between calls.
         """
         group = HookTrigger.ON_SPEECH_START if trigger == HookTrigger.ON_SPEECH_END else trigger
-        async with self._vad_hook_locks.setdefault((session_id, group), asyncio.Lock()):
+        async with self._voice_hook_locks.setdefault((session_id, group), asyncio.Lock()):
             await hooks.run_async(trigger, event)
 
     async def _fire_speech_start_hooks(self, session: VoiceSession, room_id: str) -> None:
@@ -168,7 +169,7 @@ class VoiceHooksMixin:
             return
         try:
             with self._voice_span_ctx(session):
-                await self._run_vad_hook(
+                await self._run_ordered_voice_hook(
                     session.id,
                     RoomHooks(self._framework, room_id),
                     HookTrigger.ON_SPEECH_START,
@@ -214,7 +215,7 @@ class VoiceHooksMixin:
                     session=session,
                     silence_duration_ms=silence_duration_ms,
                 )
-                await self._run_vad_hook(
+                await self._run_ordered_voice_hook(
                     session.id,
                     RoomHooks(self._framework, room_id),
                     HookTrigger.ON_VAD_SILENCE,
@@ -239,7 +240,7 @@ class VoiceHooksMixin:
                     level_db=level_db,
                     is_speech=is_speech,
                 )
-                await self._run_vad_hook(
+                await self._run_ordered_voice_hook(
                     session.id,
                     RoomHooks(self._framework, room_id),
                     HookTrigger.ON_VAD_AUDIO_LEVEL,
@@ -292,8 +293,11 @@ class VoiceHooksMixin:
             return
         try:
             with self._voice_span_ctx(session):
-                await RoomHooks(self._framework, room_id).run_async(
-                    HookTrigger.ON_SPEAKER_CHANGE, event
+                await self._run_ordered_voice_hook(
+                    session.id,
+                    RoomHooks(self._framework, room_id),
+                    HookTrigger.ON_SPEAKER_CHANGE,
+                    event,
                 )
         except Exception:
             logger.exception("Error firing ON_SPEAKER_CHANGE hook")
