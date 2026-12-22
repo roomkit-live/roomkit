@@ -27,7 +27,6 @@ import pytest
 
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
-from roomkit.voice.stt.meta import MetaSTTConfig, MetaSTTProvider
 from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts import rime
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
@@ -103,7 +102,6 @@ VOICE_VIDEO_SOURCE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
     "voxtral-stt": lambda: _first_use(
         VoxtralSTTProvider(VoxtralSTTConfig(api_key="k")), "_http_client"
     ),
-    "meta-stt": lambda: _first_use(MetaSTTProvider(MetaSTTConfig(api_key="k")), "_http_client"),
     "sse-source": _sse_starts,
     "websocket-avatar": _avatar_starts,
 }

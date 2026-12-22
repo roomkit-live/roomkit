@@ -8479,10 +8479,11 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.MetaSTTConfig": {
-    "__init__": ["def", "api_key", "model='muse-voice-transcribe-1.0'", "mode='ENDPOINTING'", "keywords=<factory>", "language_bias=<factory>", "base_url='https://api.meta.ai/v1'", "realtime_url='wss://api.meta.ai/v1/asr/realtime'", "timeout_s=60.0", "handshake_timeout_s=10.0"]
+    "__init__": ["def", "*", "api_key", "model='muse-voice-transcribe-1.0'", "mode='ENDPOINTING'", "keywords=<factory>", "language_bias=<factory>", "base_url='https://api.meta.ai/v1'", "realtime_url='wss://api.meta.ai/v1/asr/realtime'", "timeout_s=60", "handshake_timeout_s=10"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.MetaSTTError": {
-    "__init__": ["def", "message", "*", "code=None", "error_type=None", "retryable=False", "status_code=None"]
+    "__init__": ["def", "message", "*", "provider='STT'", "code=None", "error_type=None", "retryable=False", "status_code=None"]
   },
   "roomkit.voice.stt.MetaSTTProvider": {
     "__init__": ["def", "config"],

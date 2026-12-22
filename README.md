@@ -136,6 +136,9 @@ pip install "roomkit[teams]"           # Microsoft Teams
 pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
+# Speech recognition
+pip install "roomkit-providers>=0.8.0"  # Meta Muse Voice Transcribe
+
 # Infrastructure
 pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
 pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
@@ -144,6 +147,11 @@ pip install roomkit[mcp]               # Model Context Protocol tools
 # Compatible SDK extras
 pip install roomkit[all]
 ```
+
+**Meta speech recognition.** Import `MetaSttConfig` and `MetaSttProvider` from
+`roomkit_providers.stt.meta`. Pass the key as `api_key=` and timeouts in whole
+seconds. The [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#meta-speech-recognition)
+covers the deprecated SDK imports and error handling.
 
 **SQLite breaking change.** The SDK no longer includes a SQLite driver.
 Install `roomkit-providers>=0.7.0` and import `SQLiteStore` and

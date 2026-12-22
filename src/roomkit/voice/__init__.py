@@ -398,7 +398,7 @@ def get_gradium_stt_config() -> type:
 
 
 def get_meta_stt_provider() -> type:
-    """Get MetaSTTProvider class (requires websockets)."""
+    """Get the native Meta STT provider (requires roomkit-providers>=0.8.0)."""
     from roomkit.voice.stt.meta import MetaSTTProvider
 
     return MetaSTTProvider

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Meta speech recognition requires `roomkit-providers>=0.8.0`. Import
+  `MetaSttConfig` and `MetaSttProvider` from `roomkit_providers.stt.meta`.
+  Use `api_key=` and positive whole seconds for both timeouts. The old
+  imports warn and resolve to the native classes, including `MetaSTTError`
+  as `roomkit_providers.stt.STTError`. See the
+  [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#meta-speech-recognition).
 - SQLite now requires `roomkit-providers>=0.7.0`. The Python driver has been
   removed. Import `SQLiteStore` and `SQLiteSchemaError` from
   `roomkit_providers.store`. The previous names load the same native classes

@@ -157,7 +157,7 @@ websocket = ["websockets>=14.2"]
 # install line naming it still resolves.
 sse = []
 gradium = ["gradium>=0.5.7", "websockets>=14.2"]
-meta-stt = ["websockets>=14.2"]
+meta-stt = ["roomkit-providers>=0.8.0"]
 # Microsoft Foundry speech: MAI-Transcribe (realtime WebSocket) and Azure Speech
 # TTS, MAI-Voice included (REST). No Azure SDK: both speak the wire protocol.
 azure-speech = ["websockets>=14.2"]
@@ -229,7 +229,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.7.0",
+    "roomkit-providers>=0.8.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

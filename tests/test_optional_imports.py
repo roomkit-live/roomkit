@@ -83,9 +83,10 @@ def test_openai_clients_build_without_httpx() -> None:
 # built as an integrator builds it, and the client it builds on first use
 # opened. google-genai builds its sync client on httpx2 as well, unless
 # GOOGLE_GENAI_HTTP_CLIENT names httpx.
-_PROVIDERS_ON_HTTPX2 = """
+_PROVIDERS_WITHOUT_HTTPX = """
 import asyncio
 import os
+import secrets
 import sys
 sys.modules['httpx'] = None
 os.environ.pop('GOOGLE_GENAI_HTTP_CLIENT', None)
@@ -94,6 +95,7 @@ from tests.ai_image_providers import HTTPX2_AI_IMAGE_PROVIDERS
 import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
+from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 
 
 async def build_and_close_all():
@@ -103,6 +105,8 @@ async def build_and_close_all():
     ]
     providers += [await build() for build in HTTPX2_AI_IMAGE_PROVIDERS.values()]
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
+    # Meta uses its own Rust transport. It must also work without httpx.
+    providers.append(MetaSttProvider(MetaSttConfig(api_key=secrets.token_hex(16))))
     for provider in providers:
         await provider.close()
     return len(providers)
@@ -112,12 +116,10 @@ print(asyncio.run(build_and_close_all()))
 """
 
 
-def test_the_providers_on_httpx2_build_without_httpx() -> None:
-    """The messaging, AI, image and voice providers, the SSE source and the
-    WebSocket avatar, whose client RoomKit builds on httpx2, a base
-    dependency, are built in a host without httpx."""
+def test_httpx2_and_native_clients_build_without_httpx() -> None:
+    """Construct and close the httpx2 clients and native Meta STT without httpx."""
     proc = subprocess.run(
-        [sys.executable, "-c", _PROVIDERS_ON_HTTPX2],
+        [sys.executable, "-c", _PROVIDERS_WITHOUT_HTTPX],
         capture_output=True,
         text=True,
         timeout=120,

@@ -16,6 +16,13 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "MetaSTTConfig", "stt.meta", "MetaSttConfig"),
+        ("roomkit.voice.stt", "MetaSTTProvider", "stt.meta", "MetaSttProvider"),
+        ("roomkit.voice.stt", "MetaSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.meta", "MetaSTTConfig", "stt.meta", "MetaSttConfig"),
+        ("roomkit.voice.stt.meta", "MetaSTTProvider", "stt.meta", "MetaSttProvider"),
+        ("roomkit.voice.stt.meta", "MetaSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.meta_protocol", "MetaSTTError", "stt", "STTError"),
         ("roomkit", "SQLiteStore", "store", "SQLiteStore"),
         ("roomkit", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
         ("roomkit.store", "SQLiteStore", "store", "SQLiteStore"),
@@ -56,7 +63,9 @@ def test_migrated_export_names_the_replacement(
     assert Path(caught[0].filename) == Path(__file__)
     assert callable(exported)
     message = str(caught[0].message)
-    if old.startswith("SQLite"):
+    if old.startswith("MetaSTT"):
+        assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
+    elif old.startswith("SQLite"):
         from roomkit_providers import store
 
         assert exported is getattr(store, new)
@@ -150,6 +159,33 @@ except ImportError as exc:
 else:
     raise AssertionError("loaded SQLite without the native package")
 """,
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_meta_stt_explains_missing_or_old_native_package(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+if sys.argv[1] == "True":
+    sys.modules["roomkit_providers.stt"] = ModuleType("roomkit_providers.stt")
+else:
+    sys.modules["roomkit_providers"] = None
+from roomkit.voice.stt import MockSTTProvider
+try:
+    from roomkit.voice.stt import MetaSTTConfig
+except ImportError as exc:
+    assert "roomkit-providers>=0.8.0" in str(exc), exc
+else:
+    raise AssertionError("loaded Meta without the required native package")
+""",
+            str(installed),
         ],
         check=True,
     )

@@ -54,8 +54,6 @@ from roomkit.voice.stt import (
     AzureMAISTTProvider,
     GeminiTranscribeConfig,
     GeminiTranscribeProvider,
-    MetaSTTConfig,
-    MetaSTTProvider,
     RimeSTTConfig,
     RimeSTTProvider,
     VoxtralSTTConfig,
@@ -334,10 +332,6 @@ _OPENINGS: dict[str, Opening] = {
     ),
     "rime-stt": _opens(
         lambda: RimeSTTProvider(RimeSTTConfig(api_key="k")),
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
-    ),
-    "meta-stt": _opens(
-        lambda: MetaSTTProvider(MetaSTTConfig(api_key="k")),
         lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "voxtral-stt": _opens(
