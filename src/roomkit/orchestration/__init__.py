@@ -5,6 +5,7 @@ ConversationPipeline, orchestration strategies, and supporting models
 for multi-agent routing, handoff, and pipeline workflows.
 """
 
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.orchestration.base import Orchestration
 from roomkit.orchestration.handoff import (
     HANDOFF_TOOL,
@@ -145,3 +146,10 @@ try:
     __all__ += ["RedisStatusBackend"]
 except ImportError:
     pass
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "RedisStatusBackend": "roomkit_providers.orchestration.RedisStatusBackend",
+    },
+)

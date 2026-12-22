@@ -330,7 +330,7 @@ from roomkit.speaking import (
     Thought,
     ThoughtEvent,
 )
-from roomkit.store import ConversationStore, InMemoryStore, SQLiteSchemaError, SQLiteStore
+from roomkit.store import ConversationStore, InMemoryStore
 from roomkit.telemetry.redaction import content_logging_enabled, set_content_logging
 from roomkit.tools.base import Tool, ToolSource
 from roomkit.tools.human_input import HumanInputHandler, HumanInputToolHandler
@@ -454,6 +454,7 @@ if TYPE_CHECKING:
         SystemOneClassifier,
     )
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
+    from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
 else:
     __getattr__ = lazy_exports(
         __name__,
@@ -462,6 +463,8 @@ else:
             "JevClassifier": "roomkit.classifiers",
             "LlamaCppClassifier": "roomkit.classifiers",
             "OpenAIClassifier": "roomkit.classifiers",
+            "SQLiteSchemaError": "roomkit.store.sqlite",
+            "SQLiteStore": "roomkit.store.sqlite",
             "SystemOneClassifier": "roomkit.classifiers",
             "CerebrasAIProvider": "roomkit.providers.cerebras",
             "CerebrasConfig": "roomkit.providers.cerebras",
@@ -916,6 +919,9 @@ _deprecate_provider_exports(
         "JevClassifier": "roomkit_providers.classifiers.jev.JevClassifier",
         "LlamaCppClassifier": "roomkit_providers.classifiers.llamacpp.LlamaCppClassifier",
         "OpenAIClassifier": "roomkit_providers.classifiers.openai.OpenAIClassifier",
+        "RedisTurnBackend": "roomkit_providers.turns.RedisTurnBackend",
+        "SQLiteSchemaError": "roomkit_providers.store.SQLiteSchemaError",
+        "SQLiteStore": "roomkit_providers.store.SQLiteStore",
         "SystemOneClassifier": "roomkit_providers.classifiers.system_one.SystemOneClassifier",
     },
 )

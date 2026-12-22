@@ -11,23 +11,26 @@ from roomkit.telemetry.pyroscope import PyroscopeProfiler
 
 class TestPyroscopeProfiler:
     def test_init_defaults(self):
-        profiler = PyroscopeProfiler()
-        assert profiler._application_name == "roomkit"
-        assert profiler._server_address == "http://localhost:4040"
-        assert profiler._sample_rate == 100
-        assert not profiler._started
+        module = MagicMock()
+        with patch.dict("sys.modules", {"pyroscope": module}):
+            profiler = PyroscopeProfiler()
+            module.configure.assert_not_called()
+            profiler.start()
+            settings = module.configure.call_args.kwargs
+            assert settings["application_name"] == "roomkit"
+            assert settings["server_address"] == "http://localhost:4040"
+            assert settings["sample_rate"] == 100
 
-    def test_init_custom(self):
-        profiler = PyroscopeProfiler(
-            application_name="my-app",
-            server_address="http://pyroscope:4040",
-            sample_rate=50,
-            tags={"env": "test"},
-        )
-        assert profiler._application_name == "my-app"
-        assert profiler._server_address == "http://pyroscope:4040"
-        assert profiler._sample_rate == 50
-        assert profiler._tags == {"env": "test"}
+    def test_stop_then_restart(self):
+        module = MagicMock()
+        with patch.dict("sys.modules", {"pyroscope": module}):
+            profiler = PyroscopeProfiler()
+            profiler.start()
+            profiler.stop()
+            profiler.stop()
+            module.shutdown.assert_called_once()
+            profiler.start()
+            assert module.configure.call_count == 2
 
     def test_start_without_pyroscope_raises(self):
         profiler = PyroscopeProfiler()
@@ -37,15 +40,10 @@ class TestPyroscopeProfiler:
         ):
             profiler.start()
 
-    @patch("roomkit.telemetry.pyroscope.pyroscope", create=True)
-    def test_start_calls_configure(self, mock_pyroscope: MagicMock):
+    def test_start_calls_configure(self):
         """start() calls pyroscope.configure with expected args."""
-        import sys
-
         mock_mod = MagicMock()
-        sys.modules["pyroscope"] = mock_mod
-
-        try:
+        with patch.dict("sys.modules", {"pyroscope": mock_mod}):
             profiler = PyroscopeProfiler(
                 application_name="test-app",
                 server_address="http://localhost:4040",
@@ -60,25 +58,15 @@ class TestPyroscopeProfiler:
             assert call_kwargs["server_address"] == "http://localhost:4040"
             assert call_kwargs["sample_rate"] == 200
             assert call_kwargs["tags"] == {"env": "test"}
-            assert profiler._started
-        finally:
-            sys.modules.pop("pyroscope", None)
 
-    @patch("roomkit.telemetry.pyroscope.pyroscope", create=True)
-    def test_start_idempotent(self, mock_pyroscope: MagicMock):
+    def test_start_idempotent(self):
         """Calling start() twice doesn't reconfigure."""
-        import sys
-
         mock_mod = MagicMock()
-        sys.modules["pyroscope"] = mock_mod
-
-        try:
+        with patch.dict("sys.modules", {"pyroscope": mock_mod}):
             profiler = PyroscopeProfiler()
             profiler.start()
             profiler.start()  # second call should be no-op
             assert mock_mod.configure.call_count == 1
-        finally:
-            sys.modules.pop("pyroscope", None)
 
     def test_stop_without_start(self):
         """stop() without start() is a no-op."""
@@ -99,12 +87,8 @@ class TestPyroscopeProfiler:
 
     def test_tag_session_builds_tags(self):
         """tag_session passes well-known keys to tag()."""
-        import sys
-
         mock_mod = MagicMock()
-        sys.modules["pyroscope"] = mock_mod
-
-        try:
+        with patch.dict("sys.modules", {"pyroscope": mock_mod}):
             profiler = PyroscopeProfiler()
             profiler.start()
 
@@ -116,17 +100,11 @@ class TestPyroscopeProfiler:
                 mock_mod.tag_wrapper.assert_called_once_with(
                     {"room_id": "room-1", "session_id": "sess-1", "backend": "sip"}
                 )
-        finally:
-            sys.modules.pop("pyroscope", None)
 
     def test_grafana_cloud_config(self):
         """Auth params are passed to configure for Grafana Cloud."""
-        import sys
-
         mock_mod = MagicMock()
-        sys.modules["pyroscope"] = mock_mod
-
-        try:
+        with patch.dict("sys.modules", {"pyroscope": mock_mod}):
             profiler = PyroscopeProfiler(
                 server_address="https://profiles-prod.grafana.net",
                 basic_auth_username="12345",
@@ -139,8 +117,6 @@ class TestPyroscopeProfiler:
             assert call_kwargs["basic_auth_username"] == "12345"
             assert call_kwargs["basic_auth_password"] == "token-abc"
             assert call_kwargs["tenant_id"] == "my-tenant"
-        finally:
-            sys.modules.pop("pyroscope", None)
 
 
 class _CurrentPyroscope:
@@ -179,7 +155,6 @@ class TestPyroscopeVersions:
             profiler = PyroscopeProfiler(application_name="app")
             profiler.start()
 
-        assert profiler._started
         assert fake.calls[0]["application_name"] == "app"
 
     def test_asking_for_subprocesses_on_a_version_without_them_warns(self, caplog):
@@ -189,7 +164,7 @@ class TestPyroscopeVersions:
             with caplog.at_level("WARNING", logger="roomkit.telemetry.pyroscope"):
                 profiler.start()
 
-        assert profiler._started
+        assert len(fake.calls) == 1
         assert "detect_subprocesses" in caplog.text
 
     def test_a_version_that_takes_it_still_receives_it(self):

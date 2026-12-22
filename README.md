@@ -137,13 +137,24 @@ pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
 # Infrastructure
-pip install roomkit[postgres]          # PostgreSQL storage
-pip install roomkit[opentelemetry]     # Distributed tracing
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 pip install roomkit[mcp]               # Model Context Protocol tools
 
 # Compatible SDK extras
 pip install roomkit[all]
 ```
+
+**SQLite breaking change.** The SDK no longer includes a SQLite driver.
+Install `roomkit-providers>=0.7.0` and import `SQLiteStore` and
+`SQLiteSchemaError` from `roomkit_providers.store`. For schemas 1 through 11,
+[upgrade a copy with RoomKit 0.126.0](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database) before switching.
+The native store upgrades 12 and 13 and opens 14.
+
+The native stores need a RoomKit SDK that exports `roomkit.store.written`.
+PostgreSQL room locking also requires `roomkit.track_host_room_lock`.
+If your application shares an `asyncpg` pool or a `redis.asyncio` client,
+keep the previous SDK imports until you can switch to URLs.
 
 All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
 and the six image providers use the Rust clients in `roomkit-providers>=0.6.0`.

@@ -173,7 +173,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `InMemoryTurnBackend` | Default turn backend: in this process, every message serialized but a request's events, which reach the executor as they are |
 | `DistributedTurnBackend` | Turn backend across processes over two services it reaches by their ports, `DistributedTurnBackend(broker, registry, timeouts=None)`: one node per process, the nodes given the same broker and registry reaching each other; an executor declared with `hosts={...}` (ids, or prefixes as `{"acme-*"}`) takes turns from every process, beating from a thread; a killed executor fails its turn with `executor_lost` |
 | `TurnBroker` / `TurnRegistry` | The two ports of `DistributedTurnBackend`: a `TurnBroker` carries the messages between processes, one inbox a node (`post(node, messages)`, `inbox(node, block)` a `TurnInbox` whose `read(last)` gives `InboxEntry`s, `acknowledge(node, ids)`), a `TurnRegistry` keeps what they share (beats as `Beat`s, written by the heartbeat's `BeatWriter`, read back as a `RegistryView` and as `Beats`; a room's holder; the presence last published). A call either cuts by its own bound raises `TimeoutError`, tried again at once. `InMemoryTurnBroker` / `InMemoryTurnRegistry` keep both in one process; `roomkit.testing.check_turn_broker(broker)` / `check_turn_registry(registry)` check a service's own against the contract |
-| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install roomkit[redis]`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
+| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install 'roomkit-providers>=0.7.0'`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
 | `TurnExecutor` | Builds a channel and runs its turns; the kit owns one reading its registered channels. One a host builds (`TurnExecutor(build_channel, hosts={...}, organizations={...}, media_resolver=, attached_media=, telemetry=, error_classes=, max_channels=)`, `hosts` the set of channel ids it runs, prefixes ending in `*` among them (`"acme-*"`, `"*"` for every id), or a predicate for its own process only; `organizations` the organization ids whose rooms it serves, `{"*"}` for every one, the rooms without an organization alone when omitted, a room's work going only to an executor serving its organization; a channel its factory builds nothing for fails its turn and channel calls with `no_executor`; it builds a channel at its first turn, channel call or committed event, never for a room's attach, and `max_channels` keeps that many built at most, letting go of the one used least recently; with an `OpenTelemetryProvider` as `telemetry=`, a turn from another process continues the owner's trace) builds each channel when first needed, wires it as the kit wires the ones it registers (its hooks fire, what the channel publishes during a turn crosses as `ephemeral` / `framework_event` frames), and closes what it built; `executor.room_hook(name, trigger)(fn)` defines a room hook by name; `executor.watch_closed(listener)` has a listener run once the executor closed, for the backend that serves it |
 | `ExecutorInfo` / `AgentPresence` | What `kit.executors()` (`TurnBackend.executors()`, none for a custom backend by default, which then has no presence published for declared agents) and `kit.agent_presence(room_id)` return: an executor's `executor_id`, `node`, `hosts` (ids and prefixes; `None` for a predicate), `organizations` (`None`: the rooms without an organization alone), `room_hooks`, `last_beat`, `online`; an agent's `channel_id`, `online` and the `executors` covering it in the room (serving its organization). A backend of your own builds the entry of an executor it serves with `ExecutorInfo.of(executor, node=None)`, which covers what the executor hosts, a predicate included. `TurnBackend.claim_presence(channel_id, room_id, online)` records the presence last published, so one room owner publishes each change (in process by default, in Redis for `RedisTurnBackend`) |
 | `ChannelDeclaration` | What the room's owner knows of a channel without its object: `channel_id`, `channel_type`, `category`, `capabilities`, `identity`, `thinks_while_listening`, `recent_events_window`; `channel.declaration()` gives a live channel's |
@@ -206,8 +206,8 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 |--------|-------------|
 | `ConversationStore` | ABC for persistent room/event/binding/participant storage |
 | `InMemoryStore` | Dict-based in-memory store for development and testing |
-| `SQLiteStore` | Embedded stdlib SQLite store for single-process persistence |
-| `SQLiteSchemaError` | Unsupported or unsafe SQLite schema migration error |
+| `SQLiteStore` | Native single-process store from `roomkit_providers.store` |
+| `SQLiteSchemaError` | Unsupported schema error from `roomkit_providers.store` |
 | `RoomLockManager` | ABC for per-room locking |
 | `InMemoryLockManager` | In-process per-room asyncio locks with LRU eviction |
 | `EventFilter` | Filter criteria for querying room events |
@@ -530,7 +530,8 @@ from roomkit.orchestration import (
 ### Storage
 
 ```python
-from roomkit.store import ConversationStore, InMemoryStore, PostgresStore
+from roomkit.store import ConversationStore, InMemoryStore
+from roomkit_providers.store import PostgresStore
 ```
 
 ### Content Types

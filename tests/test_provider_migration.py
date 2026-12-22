@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import subprocess
+import sys
 import warnings
 from pathlib import Path
 
@@ -14,6 +16,23 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit.store", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit.store", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit.store.sqlite", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit.store.sqlite", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit", "RedisTurnBackend", "turns", "RedisTurnBackend"),
+        ("roomkit.turns", "RedisTurnBackend", "turns", "RedisTurnBackend"),
+        ("roomkit.delivery", "RedisDeliveryBackend", "delivery", "RedisDeliveryBackend"),
+        ("roomkit.orchestration", "RedisStatusBackend", "orchestration", "RedisStatusBackend"),
+        ("roomkit.realtime", "RedisRealtimeBackend", "realtime", "RedisRealtimeBackend"),
+        ("roomkit.knowledge", "PostgresKnowledgeSource", "knowledge", "PostgresKnowledgeSource"),
+        ("roomkit.store", "PostgresAdvisoryLockManager", "store", "PostgresAdvisoryLockManager"),
+        ("roomkit.store", "PostgresSchemaError", "store", "PostgresSchemaError"),
+        ("roomkit.store", "PostgresStore", "store", "PostgresStore"),
+        ("roomkit.telemetry", "OpenTelemetryProvider", "telemetry", "OpenTelemetryProvider"),
+        ("roomkit.telemetry", "PyroscopeProfiler", "telemetry", "PyroscopeProfiler"),
         ("roomkit.providers.openai", "OpenAIAIProvider", "llm.openai", "OpenAI"),
         (
             "roomkit.providers.twilio",
@@ -36,6 +55,15 @@ def test_migrated_export_names_the_replacement(
     assert "will be removed" in str(caught[0].message)
     assert Path(caught[0].filename) == Path(__file__)
     assert callable(exported)
+    message = str(caught[0].message)
+    if old.startswith("SQLite"):
+        from roomkit_providers import store
+
+        assert exported is getattr(store, new)
+    elif old.startswith("Redis"):
+        assert "client=" in message
+    elif old.startswith("Postgres") and old != "PostgresSchemaError":
+        assert "pool=" in message
 
 
 def test_from_import_warns_once_and_keeps_its_type() -> None:
@@ -90,3 +118,38 @@ def test_vllm_factory_keeps_resolvable_type_hints() -> None:
         from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 
     assert get_type_hints(create_vllm_provider)["config"] is VLLMConfig
+
+
+def test_telemetry_uses_the_installed_provider_classes() -> None:
+    from roomkit_providers.telemetry import OpenTelemetryProvider, PyroscopeProfiler
+
+    telemetry = importlib.import_module("roomkit.telemetry")
+    for provider in (OpenTelemetryProvider, PyroscopeProfiler):
+        with pytest.warns(FutureWarning, match="roomkit_providers.telemetry") as caught:
+            alias = getattr(telemetry, provider.__name__)
+        assert len(caught) == 1
+        assert alias is provider
+
+
+def test_sqlite_is_required_only_when_requested() -> None:
+    """A minimal installation keeps the in-memory store and explains the upgrade."""
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+sys.modules["roomkit_providers"] = None
+from roomkit import InMemoryStore, RoomKit
+from roomkit.store import written
+try:
+    from roomkit import SQLiteStore
+except ImportError as exc:
+    assert "roomkit-providers>=0.7.0" in str(exc), exc
+    assert "0.126.0" in str(exc), exc
+else:
+    raise AssertionError("loaded SQLite without the native package")
+""",
+        ],
+        check=True,
+    )

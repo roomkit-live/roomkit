@@ -7,6 +7,19 @@ import warnings
 from typing import Any
 
 
+def _connection_note(name: str) -> str:
+    if name in {
+        "RedisDeliveryBackend",
+        "RedisRealtimeBackend",
+        "RedisStatusBackend",
+        "RedisTurnBackend",
+    }:
+        return " Keep the old import while sharing a Redis connection via client=."
+    if name in {"PostgresAdvisoryLockManager", "PostgresKnowledgeSource", "PostgresStore"}:
+        return " Keep the old import while sharing an asyncpg pool via pool=."
+    return ""
+
+
 def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str, str]) -> None:
     """Warn on public access to migrated names, including lazy exports.
 
@@ -32,7 +45,7 @@ def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str
                 module, _, symbol = target.rpartition(".")
                 warnings.warn(
                     f"{package}.{name} is deprecated and will be removed in a future release. "
-                    f"Use 'from {module} import {symbol}' instead.",
+                    f"Use 'from {module} import {symbol}' instead.{_connection_note(name)}",
                     FutureWarning,
                     stacklevel=2,
                 )

@@ -527,11 +527,12 @@ async def test_a_store_without_verification_refuses_by_name() -> None:
         await ConversationStore.put_verification(store, Verification(identity_id="x"))
 
 
-async def test_a_v4_sqlite_file_gains_the_verification_tables(tmp_path) -> None:
+async def test_a_v4_sqlite_file_requires_migration_before_verification(tmp_path) -> None:
     import sqlite3
 
+    from roomkit_providers.store import SQLiteSchemaError
+
     from roomkit.models.identity import Identity
-    from roomkit.store.sqlite import _SCHEMA_VERSION
 
     path = tmp_path / "v4.db"
     store = SQLiteStore(path)
@@ -543,22 +544,14 @@ async def test_a_v4_sqlite_file_gains_the_verification_tables(tmp_path) -> None:
     )
     conn.close()
 
+    before = path.read_bytes()
     store = SQLiteStore(path)
-    kit, _ = _kit(store)
-    room = await _room(kit)
-    request, secret = await kit.request_verification("id-alice", room_id=room, channel_id="sms")
-    verified = await kit.complete_verification(request.id, secret)
-    kept = await store.get_identity("id-alice")
-    await kit.close()
-
-    conn = sqlite3.connect(path)
     try:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        with pytest.raises(SQLiteSchemaError, match="version 4 is older"):
+            await store.get_identity("id-alice")
     finally:
-        conn.close()
-    assert version == _SCHEMA_VERSION
-    assert verified.status == VerificationStatus.VERIFIED
-    assert kept is not None
+        await store.close()
+    assert path.read_bytes() == before
 
 
 async def test_a_failed_check_of_your_own_counts_against_the_request(

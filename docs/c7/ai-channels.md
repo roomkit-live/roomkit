@@ -2081,7 +2081,7 @@ ai = AIChannel(
 For production use without a vector database, use `PostgresKnowledgeSource`:
 
 ```python
-from roomkit.knowledge import PostgresKnowledgeSource
+from roomkit_providers.knowledge import PostgresKnowledgeSource
 
 source = PostgresKnowledgeSource(dsn="postgresql://localhost/mydb")
 await source.init()

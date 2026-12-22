@@ -220,7 +220,7 @@ await kit.process_delivery_status(status)
 ```python
 from roomkit import RoomKit
 from roomkit.models import RateLimit, RetryPolicy
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 kit = RoomKit(
     store=PostgresStore("postgresql://user:pass@localhost/roomkit"),

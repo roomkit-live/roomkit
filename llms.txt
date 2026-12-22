@@ -9,6 +9,11 @@
 > AI, and other channels with pluggable storage, identity resolution, hooks, and realtime events.
 > Python 3.12+, Pydantic 2.x, fully typed, requiring only Pydantic, PyYAML and httpx2.
 
+SQLite on the development branch requires `roomkit-providers>=0.7.0`.
+Import `SQLiteStore` and `SQLiteSchemaError` from `roomkit_providers.store`.
+Before switching, [migrate a copy of any schema 1–11 database with RoomKit 0.126.0](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+Schemas 12 and 13 upgrade automatically to 14.
+
 RoomKit follows a pluggable architecture pattern where core abstractions (ConversationStore,
 RoomLockManager, RealtimeBackend, IdentityResolver) have in-memory defaults but can be replaced
 with distributed implementations (Redis, PostgreSQL, etc.) for production deployments.

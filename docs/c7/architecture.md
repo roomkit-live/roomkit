@@ -127,8 +127,9 @@ Every core component follows the ABC + default pattern:
 Replace any component at construction:
 
 ```python
-from roomkit import RoomKit, SQLiteStore
-from roomkit.store import PostgresStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
+from roomkit_providers.store import PostgresStore
 
 embedded = RoomKit(store=SQLiteStore("roomkit.db"))
 kit = RoomKit(store=PostgresStore("postgresql://..."))

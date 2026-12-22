@@ -143,9 +143,9 @@ pip install roomkit[websocket]         # WebSocket source
 ### Storage & Infrastructure
 
 ```bash
-pip install roomkit[postgres]          # PostgreSQL persistence (asyncpg)
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
 pip install roomkit[mcp]               # Model Context Protocol tools
-pip install roomkit[opentelemetry]     # OpenTelemetry tracing
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 ```
 
 ### Meta Extras
@@ -458,8 +458,9 @@ Every core component follows the ABC + default pattern:
 Replace any component at construction:
 
 ```python
-from roomkit import RoomKit, SQLiteStore
-from roomkit.store import PostgresStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
+from roomkit_providers.store import PostgresStore
 
 embedded = RoomKit(store=SQLiteStore("roomkit.db"))
 kit = RoomKit(store=PostgresStore("postgresql://..."))
@@ -4299,7 +4300,7 @@ ai = AIChannel(
 For production use without a vector database, use `PostgresKnowledgeSource`:
 
 ```python
-from roomkit.knowledge import PostgresKnowledgeSource
+from roomkit_providers.knowledge import PostgresKnowledgeSource
 
 source = PostgresKnowledgeSource(dsn="postgresql://localhost/mydb")
 await source.init()
@@ -8321,7 +8322,7 @@ await kit.process_delivery_status(status)
 ```python
 from roomkit import RoomKit
 from roomkit.models import RateLimit, RetryPolicy
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 kit = RoomKit(
     store=PostgresStore("postgresql://user:pass@localhost/roomkit"),
@@ -8383,12 +8384,18 @@ await kit.store.update_room(room.model_copy(update={"status": RoomStatus.PAUSED}
 
 ## SQLiteStore
 
-`SQLiteStore` is included in the core package and uses only Python's stdlib
-`sqlite3`. It is suited to desktop applications, edge deployments, and small
-bots running in one process.
+Use `roomkit-providers>=0.7.0` with an SDK that exports `roomkit.store.written`
+for the native SQLite and PostgreSQL stores. For SQLite, close the previous
+driver and back up the file before switching. The native driver opens
+schema 14 and upgrades 12 or 13. The bundled Python driver has been removed.
+Read `PRAGMA user_version` before switching. For versions 1 through 11, use
+RoomKit 0.126.0 in an isolated environment to open a copy and trigger the
+upgrade. Check [the migration procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+Do not set the version by hand.
 
 ```python
-from roomkit import RoomKit, SQLiteStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
 
 kit = RoomKit(store=SQLiteStore("roomkit.db"))
 ```
@@ -8404,11 +8411,13 @@ manager for horizontal scaling.
 
 ## PostgresStore
 
-Install: `pip install roomkit[postgres]`
+Install `roomkit-providers>=0.7.0`. The native store owns its pool.
+For a shared `asyncpg` pool, keep the SDK import and the `postgres` extra
+until the application can use a separate pool.
 
 ```python
 from roomkit import RoomKit
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 store = PostgresStore("postgresql://user:pass@localhost/roomkit")
 await store.init()  # Creates connection pool and tables
@@ -8481,7 +8490,7 @@ import asyncio
 import os
 
 from roomkit import InboundMessage, RoomKit, TextContent, WebSocketChannel
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 
 async def main() -> None:
@@ -8589,8 +8598,7 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   holds in the room for another event raises `IdempotencyKeyTakenError`,
   nothing written, its target included (RFC §13.4); the framework checks the
   key under the room lock first, so only a direct caller meets it. An event
-  under an id the store holds is the database's own error
-  (`asyncpg.UniqueViolationError`, `sqlite3.IntegrityError`).
+  under an ID the store already holds raises a storage error.
 - Each write of an event writes each member that takes any value in its JSON
   form (RFC §1.4), pydantic's: its `metadata`, its channel data's `extra`, its
   source's `raw_payload`, its `delivery_results` (and
@@ -9185,7 +9193,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `InMemoryTurnBackend` | Default turn backend: in this process, every message serialized but a request's events, which reach the executor as they are |
 | `DistributedTurnBackend` | Turn backend across processes over two services it reaches by their ports, `DistributedTurnBackend(broker, registry, timeouts=None)`: one node per process, the nodes given the same broker and registry reaching each other; an executor declared with `hosts={...}` (ids, or prefixes as `{"acme-*"}`) takes turns from every process, beating from a thread; a killed executor fails its turn with `executor_lost` |
 | `TurnBroker` / `TurnRegistry` | The two ports of `DistributedTurnBackend`: a `TurnBroker` carries the messages between processes, one inbox a node (`post(node, messages)`, `inbox(node, block)` a `TurnInbox` whose `read(last)` gives `InboxEntry`s, `acknowledge(node, ids)`), a `TurnRegistry` keeps what they share (beats as `Beat`s, written by the heartbeat's `BeatWriter`, read back as a `RegistryView` and as `Beats`; a room's holder; the presence last published). A call either cuts by its own bound raises `TimeoutError`, tried again at once. `InMemoryTurnBroker` / `InMemoryTurnRegistry` keep both in one process; `roomkit.testing.check_turn_broker(broker)` / `check_turn_registry(registry)` check a service's own against the contract |
-| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install roomkit[redis]`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
+| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install 'roomkit-providers>=0.7.0'`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
 | `TurnExecutor` | Builds a channel and runs its turns; the kit owns one reading its registered channels. One a host builds (`TurnExecutor(build_channel, hosts={...}, organizations={...}, media_resolver=, attached_media=, telemetry=, error_classes=, max_channels=)`, `hosts` the set of channel ids it runs, prefixes ending in `*` among them (`"acme-*"`, `"*"` for every id), or a predicate for its own process only; `organizations` the organization ids whose rooms it serves, `{"*"}` for every one, the rooms without an organization alone when omitted, a room's work going only to an executor serving its organization; a channel its factory builds nothing for fails its turn and channel calls with `no_executor`; it builds a channel at its first turn, channel call or committed event, never for a room's attach, and `max_channels` keeps that many built at most, letting go of the one used least recently; with an `OpenTelemetryProvider` as `telemetry=`, a turn from another process continues the owner's trace) builds each channel when first needed, wires it as the kit wires the ones it registers (its hooks fire, what the channel publishes during a turn crosses as `ephemeral` / `framework_event` frames), and closes what it built; `executor.room_hook(name, trigger)(fn)` defines a room hook by name; `executor.watch_closed(listener)` has a listener run once the executor closed, for the backend that serves it |
 | `ExecutorInfo` / `AgentPresence` | What `kit.executors()` (`TurnBackend.executors()`, none for a custom backend by default, which then has no presence published for declared agents) and `kit.agent_presence(room_id)` return: an executor's `executor_id`, `node`, `hosts` (ids and prefixes; `None` for a predicate), `organizations` (`None`: the rooms without an organization alone), `room_hooks`, `last_beat`, `online`; an agent's `channel_id`, `online` and the `executors` covering it in the room (serving its organization). A backend of your own builds the entry of an executor it serves with `ExecutorInfo.of(executor, node=None)`, which covers what the executor hosts, a predicate included. `TurnBackend.claim_presence(channel_id, room_id, online)` records the presence last published, so one room owner publishes each change (in process by default, in Redis for `RedisTurnBackend`) |
 | `ChannelDeclaration` | What the room's owner knows of a channel without its object: `channel_id`, `channel_type`, `category`, `capabilities`, `identity`, `thinks_while_listening`, `recent_events_window`; `channel.declaration()` gives a live channel's |
@@ -9218,8 +9226,8 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 |--------|-------------|
 | `ConversationStore` | ABC for persistent room/event/binding/participant storage |
 | `InMemoryStore` | Dict-based in-memory store for development and testing |
-| `SQLiteStore` | Embedded stdlib SQLite store for single-process persistence |
-| `SQLiteSchemaError` | Unsupported or unsafe SQLite schema migration error |
+| `SQLiteStore` | Native single-process store from `roomkit_providers.store` |
+| `SQLiteSchemaError` | Unsupported schema error from `roomkit_providers.store` |
 | `RoomLockManager` | ABC for per-room locking |
 | `InMemoryLockManager` | In-process per-room asyncio locks with LRU eviction |
 | `EventFilter` | Filter criteria for querying room events |
@@ -9542,7 +9550,8 @@ from roomkit.orchestration import (
 ### Storage
 
 ```python
-from roomkit.store import ConversationStore, InMemoryStore, PostgresStore
+from roomkit.store import ConversationStore, InMemoryStore
+from roomkit_providers.store import PostgresStore
 ```
 
 ### Content Types

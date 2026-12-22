@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- SQLite now requires `roomkit-providers>=0.7.0`. The Python driver has been
+  removed. Import `SQLiteStore` and `SQLiteSchemaError` from
+  `roomkit_providers.store`. The previous names load the same native classes
+  and warn. **Before upgrading**, migrate SQLite schemas 1 through 11 on
+  a copy with RoomKit 0.126.0. The native store upgrades 12 and 13 and
+  opens 14. See the [SQLite migration procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+
 - HTTP webhooks now require `roomkit-providers>=0.6.0` even when the application
   supplies a transport. Twilio WhatsApp uses the same package for both directions.
 
@@ -20,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md).
 
 ### Provider migration
+
+- Import the native SQL stores, PostgreSQL advisory locks and knowledge source,
+  four Redis backends and telemetry integrations from `roomkit-providers>=0.7.0`.
+  The SDK telemetry extras install the new providers. Previous telemetry names
+  are lazy aliases. Applications that supply an `asyncpg` pool or a
+  `redis.asyncio` client can keep the old SDK imports during migration.
 
 - **WhatsApp Personal uses a linked device from `roomkit-providers>=0.6.0`.**
   Import from `roomkit_providers.whatsapp.personal`. Pair a test account
@@ -39,6 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `roomkit[all]`. `roomkit[neutts]` also uses Pillow 13. The separate
   `qwen-asr` and `qwen-tts` extras still use Pillow 12 through Gradio.
   Neither Gradio nor Pillow is a core dependency.
+
+### Fixed
+
+- A verification hook that releases a message now lets the agent answer it
+  before the hook's own message, even when a database read takes longer.
+- A deferred message sent by a hook keeps its streaming target during a slow
+  read. Cancelling that delivery preserves its partial reply and turn record.
+- History reads keep the first event when the channel has no earlier cursor.
+  Audio level hooks receive samples in order within each voice session.
 
 ### Changed
 

@@ -97,8 +97,13 @@ async def read_history_rows(
         ],
         source_channel_id=channel_id,
     )
+    # -1 means there is no preceding message. The store accepts an event
+    # index or no cursor, which starts at the oldest row (including index 0).
     return await store.get_timeline(
-        room_id, event_filter=own, limit=limit, after_index=after_index
+        room_id,
+        event_filter=own,
+        limit=limit,
+        after_index=None if after_index == -1 else after_index,
     )
 
 

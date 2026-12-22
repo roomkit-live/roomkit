@@ -33,12 +33,18 @@ await kit.store.update_room(room.model_copy(update={"status": RoomStatus.PAUSED}
 
 ## SQLiteStore
 
-`SQLiteStore` is included in the core package and uses only Python's stdlib
-`sqlite3`. It is suited to desktop applications, edge deployments, and small
-bots running in one process.
+Use `roomkit-providers>=0.7.0` with an SDK that exports `roomkit.store.written`
+for the native SQLite and PostgreSQL stores. For SQLite, close the previous
+driver and back up the file before switching. The native driver opens
+schema 14 and upgrades 12 or 13. The bundled Python driver has been removed.
+Read `PRAGMA user_version` before switching. For versions 1 through 11, use
+RoomKit 0.126.0 in an isolated environment to open a copy and trigger the
+upgrade. Check [the migration procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+Do not set the version by hand.
 
 ```python
-from roomkit import RoomKit, SQLiteStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
 
 kit = RoomKit(store=SQLiteStore("roomkit.db"))
 ```
@@ -54,11 +60,13 @@ manager for horizontal scaling.
 
 ## PostgresStore
 
-Install: `pip install roomkit[postgres]`
+Install `roomkit-providers>=0.7.0`. The native store owns its pool.
+For a shared `asyncpg` pool, keep the SDK import and the `postgres` extra
+until the application can use a separate pool.
 
 ```python
 from roomkit import RoomKit
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 store = PostgresStore("postgresql://user:pass@localhost/roomkit")
 await store.init()  # Creates connection pool and tables
@@ -131,7 +139,7 @@ import asyncio
 import os
 
 from roomkit import InboundMessage, RoomKit, TextContent, WebSocketChannel
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 
 async def main() -> None:
@@ -239,8 +247,7 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   holds in the room for another event raises `IdempotencyKeyTakenError`,
   nothing written, its target included (RFC §13.4); the framework checks the
   key under the room lock first, so only a direct caller meets it. An event
-  under an id the store holds is the database's own error
-  (`asyncpg.UniqueViolationError`, `sqlite3.IntegrityError`).
+  under an ID the store already holds raises a storage error.
 - Each write of an event writes each member that takes any value in its JSON
   form (RFC §1.4), pydantic's: its `metadata`, its channel data's `extra`, its
   source's `raw_payload`, its `delivery_results` (and

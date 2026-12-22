@@ -87,9 +87,9 @@ pip install roomkit[websocket]         # WebSocket source
 ### Storage & Infrastructure
 
 ```bash
-pip install roomkit[postgres]          # PostgreSQL persistence (asyncpg)
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
 pip install roomkit[mcp]               # Model Context Protocol tools
-pip install roomkit[opentelemetry]     # OpenTelemetry tracing
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 ```
 
 ### Meta Extras

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.delivery.base import DeliveryBackend, DeliveryItem, DeliveryItemStatus
 from roomkit.delivery.memory import InMemoryDeliveryBackend
 from roomkit.delivery.serialization import deserialize_strategy, serialize_strategy
@@ -26,3 +27,10 @@ try:
     __all__ += ["RedisDeliveryBackend"]
 except ImportError:
     pass
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "RedisDeliveryBackend": "roomkit_providers.delivery.RedisDeliveryBackend",
+    },
+)

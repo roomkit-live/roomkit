@@ -1,5 +1,9 @@
 """Conversation storage backends."""
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.store import written
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
@@ -7,7 +11,17 @@ from roomkit.store.postgres import PostgresSchemaError, PostgresStore
 from roomkit.store.postgres_lock import PostgresAdvisoryLockManager
 from roomkit.store.postgres_schema import SCHEMA as POSTGRES_SCHEMA
 from roomkit.store.postgres_schema import SCHEMA_VERSION as POSTGRES_SCHEMA_VERSION
-from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
+
+if TYPE_CHECKING:
+    from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "SQLiteSchemaError": "roomkit.store.sqlite",
+            "SQLiteStore": "roomkit.store.sqlite",
+        },
+    )
 
 __all__ = [
     "ConversationStore",
@@ -21,3 +35,14 @@ __all__ = [
     "SQLiteStore",
     "written",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "PostgresAdvisoryLockManager": "roomkit_providers.store.PostgresAdvisoryLockManager",
+        "PostgresSchemaError": "roomkit_providers.store.PostgresSchemaError",
+        "PostgresStore": "roomkit_providers.store.PostgresStore",
+        "SQLiteSchemaError": "roomkit_providers.store.SQLiteSchemaError",
+        "SQLiteStore": "roomkit_providers.store.SQLiteStore",
+    },
+)

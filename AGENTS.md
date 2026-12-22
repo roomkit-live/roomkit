@@ -2,6 +2,16 @@
 
 > Pure async Python library for multi-channel conversations with rooms, hooks, and pluggable backends.
 
+## SQLite migration
+
+The SDK no longer ships its own SQLite driver. Install `roomkit-providers>=0.7.0`
+and import `SQLiteStore` and `SQLiteSchemaError` from `roomkit_providers.store`.
+For an existing file, check `PRAGMA user_version` before switching. Stop writers
+and back up the database. Migrate schemas 1 through 11 on a copy using
+`roomkit==0.126.0` in isolation. The native driver upgrades 12 and 13 and
+opens 14. Never change the version by hand. Follow the
+[upgrade procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+
 ## Related Repositories
 
 The SDK uses these repositories in a side-by-side checkout.
@@ -136,7 +146,7 @@ src/roomkit/
 ├── store/
 │   ├── base.py              # ConversationStore ABC
 │   ├── memory.py            # InMemoryStore (default)
-│   ├── sqlite.py            # SQLiteStore (embedded, single-process)
+│   ├── sqlite.py            # Deprecated imports for roomkit_providers.store
 │   └── postgres.py          # PostgresStore (asyncpg, multi-process)
 ├── realtime/
 │   ├── base.py              # RealtimeBackend ABC, EphemeralEvent, EphemeralEventType

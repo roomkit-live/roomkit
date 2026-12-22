@@ -28,7 +28,7 @@ from roomkit.models.steering import Cancel
 from roomkit.providers.ai import AITool, AIToolCall
 from roomkit.providers.ai.base import AIResponse
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.store.memory import InMemoryStore
+from roomkit.store.base import ConversationStore
 from roomkit.turns import TurnExecutor
 from roomkit.turns._wiring_env import TurnWiringEnv, read_channel_rows, set_turn_request
 from roomkit.turns.host import set_turn_host
@@ -368,8 +368,11 @@ async def test_a_new_executor_keeps_the_latest_calls_and_replays_only_the_histor
     await two.close()
 
 
-async def test_the_room_sends_what_the_channel_read_just_before_the_history() -> None:
-    store = InMemoryStore()
+@pytest.mark.parametrize("preceding_message", [False, True])
+async def test_the_room_sends_what_the_channel_read_just_before_the_history(
+    contract_store: ConversationStore, preceding_message: bool
+) -> None:
+    store = contract_store
     await store.create_room(Room(id="r"))
 
     async def add(kind: EventType, channel: str) -> RoomEvent:
@@ -377,7 +380,8 @@ async def test_the_room_sends_what_the_channel_read_just_before_the_history() ->
         event = RoomEvent(room_id="r", type=kind, source=source, content=TextContent(body="x"))
         return await store.add_event_auto_index("r", event)
 
-    await add(EventType.MESSAGE, "you")
+    if preceding_message:
+        await add(EventType.MESSAGE, "you")
     read = await add(EventType.INSTRUCTION_READ, "agent")
     first = await add(EventType.MESSAGE, "you")
 

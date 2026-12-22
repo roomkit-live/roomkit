@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 import pytest
+from roomkit_providers.store import SQLiteStore
 
-from roomkit.store.sqlite import SQLiteStore
 from tests.conformance._harness import Harness
 
 
@@ -32,10 +33,10 @@ async def test_regeneration_uses_the_named_kit_without_closing_the_other(
             {"call": "get_room", "room_id": "r1", "expect": {"result": {"id": "r1"}}},
         ],
     }
-    on = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    reader = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    reader = factory() if factory else None
     try:
-        problems = await Harness(scenario, on, observation_store=reader).run()
+        problems = await Harness(scenario, store_factory=factory, observation_store=reader).run()
         assert not problems, "\n".join(problems)
     finally:
         if reader is not None:

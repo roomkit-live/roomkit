@@ -5,6 +5,9 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+import pytest
+from roomkit_providers.store import SQLiteSchemaError, SQLiteStore
+
 from roomkit import HookExecution, HookResult, HookTrigger, RoomKit
 from roomkit.channels.ai import AIChannel
 from roomkit.core.event_router import unanswered
@@ -17,7 +20,6 @@ from roomkit.models.store_filter import EventFilter
 from roomkit.orchestration.strategies.supervisor.delegate import _results_event
 from roomkit.providers.ai.base import AIContext, AIResponse, AIToolCall
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.store.sqlite import _SCHEMA, _SCHEMA_VERSION, SQLiteStore
 from tests.conference.test_conference_realtime import until
 from tests.test_framework import AILikeChannel, SimpleChannel
 
@@ -209,7 +211,7 @@ async def test_sqlite_keeps_and_finds_what_an_answer_answers(tmp_path) -> None:
     assert [e.responds_to for e in answers] == [asked.id]
 
 
-async def test_a_v3_sqlite_file_gains_the_column_and_keeps_its_events(tmp_path) -> None:
+async def test_a_v3_sqlite_file_requires_migration_before_reading_its_events(tmp_path) -> None:
     path = tmp_path / "v3.db"
     store = SQLiteStore(path)
     kit = RoomKit(store=store)
@@ -225,26 +227,11 @@ async def test_a_v3_sqlite_file_gains_the_column_and_keeps_its_events(tmp_path) 
     """)
     conn.close()
 
+    before = path.read_bytes()
     store = SQLiteStore(path)
-    kit = RoomKit(store=store)
-    kit.register_channel(SimpleChannel("sms"))
-    kit.register_channel(AILikeChannel("ai"))
-    kept = await store.list_events("r", offset=0, limit=10)
-    answers = await store.list_events(
-        "r", offset=0, limit=10, event_filter=EventFilter(responds_to=old.id)
-    )
-    await kit.close()
-
-    conn = sqlite3.connect(path)
     try:
-        # Up to the current version, through v4 (the column) and every later step.
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(events)")}
+        with pytest.raises(SQLiteSchemaError, match="version 3 is older"):
+            await store.list_events("r", event_filter=EventFilter(responds_to=old.id))
     finally:
-        conn.close()
-    assert "responds_to" in columns
-    assert old.id in {e.id for e in kept}
-    # The JSON of the event kept what it named; the new column was filled for
-    # nothing written before it existed, so the filter reads only new rows.
-    assert answers == []
-    assert "responds_to TEXT" in _SCHEMA
+        await store.close()
+    assert path.read_bytes() == before

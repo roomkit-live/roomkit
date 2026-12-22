@@ -7,8 +7,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from opentelemetry import trace
 
-import roomkit.telemetry.opentelemetry as otel_module
 from roomkit.channels.ai import AIChannel
 from roomkit.core.framework import RoomKit
 from roomkit.models.channel import ChannelBinding
@@ -50,20 +50,21 @@ class TestOpenTelemetryProvider:
         assert len(span_id) == 16  # 8-byte hex
 
     def test_end_span_ok(self) -> None:
-        tp = _make_tracer_provider()
-        provider = OpenTelemetryProvider(tracer_provider=tp)
+        provider, exporter = _exporting_provider()
         span_id = provider.start_span(SpanKind.CUSTOM, "test.ok")
         provider.end_span(span_id)
-        assert span_id not in provider._active_spans
-        assert span_id in provider._ended_spans
+        (span,) = exporter.get_finished_spans()
+        assert span.status.status_code == trace.StatusCode.OK
+        assert provider.get_span_context(span_id) is not None
 
     def test_end_span_error(self) -> None:
-        tp = _make_tracer_provider()
-        provider = OpenTelemetryProvider(tracer_provider=tp)
+        provider, exporter = _exporting_provider()
         span_id = provider.start_span(SpanKind.CUSTOM, "test.err")
         provider.end_span(span_id, status="error", error_message="boom")
-        assert span_id not in provider._active_spans
-        assert span_id in provider._ended_spans
+        (span,) = exporter.get_finished_spans()
+        assert span.status.status_code == trace.StatusCode.ERROR
+        assert provider.get_span_context(span_id) is not None
+        assert span.status.description == "boom"
 
     def test_end_span_nonexistent_is_noop(self) -> None:
         tp = _make_tracer_provider()
@@ -84,24 +85,23 @@ class TestOpenTelemetryProvider:
         provider.record_metric("stt.duration", 42.5, unit="ms")
 
     def test_close_ends_active_spans(self) -> None:
-        tp = _make_tracer_provider()
-        provider = OpenTelemetryProvider(tracer_provider=tp)
-        sid1 = provider.start_span(SpanKind.CUSTOM, "active.1")
-        sid2 = provider.start_span(SpanKind.CUSTOM, "active.2")
-        assert sid1 in provider._active_spans
-        assert sid2 in provider._active_spans
+        provider, exporter = _exporting_provider()
+        provider.start_span(SpanKind.CUSTOM, "active.1")
+        provider.start_span(SpanKind.CUSTOM, "active.2")
+        assert not exporter.get_finished_spans()
         provider.close()
-        assert len(provider._active_spans) == 0
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert sorted(names) == ["roomkit.active.1", "roomkit.active.2"]
 
     def test_reset_clears_all(self) -> None:
-        tp = _make_tracer_provider()
-        provider = OpenTelemetryProvider(tracer_provider=tp)
+        provider, _ = _exporting_provider()
         sid = provider.start_span(SpanKind.CUSTOM, "test")
         provider.end_span(sid)
-        assert len(provider._ended_spans) > 0
+        active = provider.start_span(SpanKind.CUSTOM, "active")
+        assert provider.get_span_context(sid) is not None
         provider.reset()
-        assert len(provider._active_spans) == 0
-        assert len(provider._ended_spans) == 0
+        assert provider.get_span_context(active) is None
+        assert provider.get_span_context(sid) is None
 
     def test_a_late_child_nests_under_its_ended_parent(self) -> None:
         """A span started after its parent ended still has it as parent: the
@@ -119,20 +119,16 @@ class TestOpenTelemetryProvider:
         assert format(late.parent.span_id, "016x") == parent
         assert late.context.trace_id == spans["roomkit.voice.session"].context.trace_id
 
-    def test_ended_spans_kept_are_bounded(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Past the bound the oldest ended span is forgotten: memory stays
-        bounded for a provider that lives for days (RMK-877)."""
-        monkeypatch.setattr(otel_module, "_ENDED_SPANS_KEPT", 3)
-        provider, _ = _exporting_provider()
-        ended = []
-        for n in range(4):
-            span_id = provider.start_span(SpanKind.CUSTOM, f"span.{n}")
-            provider.end_span(span_id)
-            ended.append(span_id)
-
-        assert list(provider._ended_spans) == ended[1:]
-        assert provider.get_span_context(ended[0]) is None
-        assert provider.get_span_context(ended[3]) is not None
+    def test_ended_spans_kept_are_bounded(self) -> None:
+        """Only the most recent ten thousand parents are retained."""
+        provider = OpenTelemetryProvider(tracer_provider=_make_tracer_provider())
+        oldest = provider.start_span(SpanKind.CUSTOM, "oldest")
+        provider.end_span(oldest)
+        for _ in range(10_000):
+            sid = provider.start_span(SpanKind.CUSTOM, "span")
+            provider.end_span(sid)
+        assert provider.get_span_context(oldest) is None
+        assert provider.get_span_context(sid) is not None
 
     def test_an_ended_span_is_kept_as_its_context_alone(self) -> None:
         """What is kept of an ended span records nothing and carries none of
@@ -141,7 +137,7 @@ class TestOpenTelemetryProvider:
         span_id = provider.start_span(SpanKind.CUSTOM, "big", attributes={"blob": "x" * 10_000})
         provider.end_span(span_id)
 
-        kept = provider._ended_spans[span_id]
+        kept = trace.get_current_span(provider.get_span_context(span_id))
         assert not kept.is_recording()
         assert format(kept.get_span_context().span_id, "016x") == span_id
         assert not hasattr(kept, "attributes")
@@ -155,18 +151,15 @@ class TestOpenTelemetryProvider:
         provider.end_span(sid)
 
     def test_metadata_in_constructor(self) -> None:
-        tp = _make_tracer_provider()
-        provider = OpenTelemetryProvider(
-            tracer_provider=tp,
-            metadata={"env": "test", "version": "1.0"},
-        )
-        # Metadata should be included in span attributes
+        provider, exporter = _exporting_provider(metadata={"env": "test", "version": "1.0"})
         sid = provider.start_span(SpanKind.CUSTOM, "test.meta")
-        assert sid in provider._active_spans
         provider.end_span(sid)
+        (span,) = exporter.get_finished_spans()
+        assert span.attributes["roomkit.env"] == "test"
+        assert span.attributes["roomkit.version"] == "1.0"
 
 
-def _exporting_provider() -> tuple[OpenTelemetryProvider, Any]:
+def _exporting_provider(**options: Any) -> tuple[OpenTelemetryProvider, Any]:
     """A provider whose spans land in an in-memory exporter, parent links intact."""
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -175,7 +168,7 @@ def _exporting_provider() -> tuple[OpenTelemetryProvider, Any]:
     exporter = InMemorySpanExporter()
     tracer_provider = TracerProvider()
     tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
-    return OpenTelemetryProvider(tracer_provider=tracer_provider), exporter
+    return OpenTelemetryProvider(tracer_provider=tracer_provider, **options), exporter
 
 
 class TestTraceContinuity:
