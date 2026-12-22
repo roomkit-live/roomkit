@@ -2,6 +2,19 @@
 
 RoomKit is a pure async Python library for multi-channel conversations with rooms, hooks, and pluggable backends. It provides a unified abstraction for orchestrating messages across SMS, RCS, Email, WhatsApp, Messenger, Teams, Telegram, Voice, WebSocket, HTTP, and AI channels.
 
+## Storage upgrades
+
+SQLite now requires `roomkit-providers>=0.7.0`. Import `SQLiteStore` and
+`SQLiteSchemaError` from `roomkit_providers.store`. The old imports also
+load the native driver. Before opening an existing database, stop writers,
+back it up and check `PRAGMA user_version`. For schemas 1 through 11, use
+`roomkit==0.126.0` in isolation to upgrade a copy. Never edit the version
+by hand. See the [SQLite migration instructions](AGENTS.md#sqlite-migration)
+and the [tested upgrade procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+
+Use the native PostgreSQL and Redis providers with a URL. Keep the SDK
+imports while sharing an existing `asyncpg` pool or `redis.asyncio` client.
+
 ## Related Repositories
 
 The SDK uses these repositories in a side-by-side checkout.
