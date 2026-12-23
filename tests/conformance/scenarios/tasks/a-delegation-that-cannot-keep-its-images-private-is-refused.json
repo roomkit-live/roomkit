@@ -1,0 +1,152 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-delegation-that-cannot-keep-its-images-private-is-refused",
+  "title": "A delegation refuses images it would run in the background, share a channel beside, or re-prompt for a structured result, and a media that is no image, before anything is created, announced or run",
+  "rules": [
+    "§23.3 step 4"
+  ],
+  "requirements": [
+    "RK-23.3-126"
+  ],
+  "notes": "Python: tests/orchestration/test_supervisor_media.py test_refuse_unsupported_image_delivery_before_start; core/mixins/delegation.py delegate.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "share_channels": [
+        "sms"
+      ],
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "require_structured_result": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        },
+        {
+          "type": "media",
+          "url": "https://example.com/notes.pdf",
+          "mime_type": "application/pdf",
+          "filename": "notes.pdf"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "status.recent",
+      "expect": {
+        "result": []
+      }
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "$r1": null
+    },
+    "timeline": {
+      "room-1": []
+    },
+    "hooks": {
+      "delegated": [],
+      "completed": []
+    }
+  }
+}
