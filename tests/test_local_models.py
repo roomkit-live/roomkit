@@ -391,6 +391,21 @@ class TestOfflineResolution:
 
 
 class TestConfigsFromLocalModel:
+    def test_qwen3_asr(self, tmp_path: Path) -> None:
+        name = "qwen3-asr-0.6b-int8"
+        target = _mark_downloaded(find_local_model(name), tmp_path)
+        config = SherpaOnnxSTTConfig.from_local_model(name, models_dir=tmp_path)
+        directory = target / "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
+        assert config.mode == "qwen3_asr"
+        assert config.language == ""
+        assert config.conv_frontend == str(directory / "conv_frontend.onnx")
+        assert config.encoder == str(directory / "encoder.int8.onnx")
+        assert config.decoder == str(directory / "decoder.int8.onnx")
+        assert config.tokenizer == str(directory / "tokenizer")
+        assert config.provider == "cpu"
+        french = SherpaOnnxSTTConfig.from_local_model(name, models_dir=tmp_path, language="fr")
+        assert french.language == "fr"
+
     def test_stt(self, tmp_path: Path) -> None:
         target = _mark_downloaded(find_local_model("zipformer-fr-kroko-2025-08-06"), tmp_path)
 

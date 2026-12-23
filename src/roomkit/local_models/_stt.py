@@ -78,6 +78,7 @@ def _moonshine(size: str, sha256: str, *, description: str, size_mb: int) -> Loc
     )
 
 
+_QWEN3 = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
 _NEMOTRON = "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
 _ZIPFORMER_EN_SUFFIX = "epoch-99-avg-1-chunk-16-left-128"
 
@@ -227,5 +228,24 @@ STT_MODELS = (
         "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
         description="Offline STT, EN, Moonshine v2 base (quantized)",
         size_mb=111,
+    ),
+    LocalModel(
+        name="qwen3-asr-0.6b-int8",
+        kind=SHERPA_ONNX_STT,
+        description="Offline STT, multilingual, Qwen3-ASR 0.6B (int8)",
+        size_mb=879,
+        files=(
+            ModelFile(
+                f"{_RELEASES}/asr-models/{_QWEN3}.tar.bz2",
+                "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96",
+            ),
+        ),
+        paths={
+            "conv_frontend": f"{_QWEN3}/conv_frontend.onnx",
+            "encoder": f"{_QWEN3}/encoder.int8.onnx",
+            "decoder": f"{_QWEN3}/decoder.int8.onnx",
+            "tokenizer": f"{_QWEN3}/tokenizer",
+        },
+        settings={"mode": "qwen3_asr", "language": ""},
     ),
 )
