@@ -8,11 +8,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
+from roomkit_providers.stt import STTError
+from roomkit_providers.stt.rime import RimeSTTConfig, RimeSTTProvider
 from websockets.asyncio.server import ServerConnection
-from websockets.exceptions import ConnectionClosed
 
 from roomkit.voice.base import AudioChunk
-from roomkit.voice.stt import RimeSTTConfig, RimeSTTError, RimeSTTProvider
 from tests.voice.rime_wire import receive, send, server
 
 
@@ -110,9 +110,9 @@ async def test_partial_transcript_is_not_promoted_after_failure(terminal: str) -
         await ws.wait_closed()
 
     async with server(handler) as url:
-        stt = provider(url, final_timeout_s=0.01)
+        stt = provider(url, final_timeout_s=0.2)
         results = []
-        with pytest.raises((RimeSTTError, ConnectionClosed, TimeoutError)):
+        with pytest.raises(STTError):
             async for result in stt.transcribe_stream(chunks()):
                 results.append(result)
         await stt.close()
@@ -120,23 +120,30 @@ async def test_partial_transcript_is_not_promoted_after_failure(terminal: str) -
 
 
 async def test_input_failure_is_propagated_without_waiting_for_timeout() -> None:
+    received = asyncio.Event()
+
     async def handler(ws: ServerConnection) -> None:
         await receive(ws)
         await send(ws, started={})
+        assert "audio" in await receive(ws)
+        received.set()
         await ws.wait_closed()
 
     async def broken() -> AsyncIterator[AudioChunk]:
         yield AudioChunk(data=b"\0\0")
+        await asyncio.wait_for(received.wait(), 2)
         raise ValueError("microphone failed")
 
     async with server(handler) as url:
-        stt = provider(url)
+        stt = provider(url, final_timeout_s=5)
+        start = asyncio.get_running_loop().time()
         with pytest.raises(ValueError, match="microphone failed"):
             _ = [r async for r in stt.transcribe_stream(broken())]
+        assert asyncio.get_running_loop().time() - start < 2
         await stt.close()
 
 
-@pytest.mark.parametrize("language", ["fr", "auto", ""])
+@pytest.mark.parametrize("language", ["sv", "zh-yue", ""])
 async def test_unsupported_language_is_refused_before_connecting(language: str) -> None:
     stt = provider("ws://127.0.0.1:1")
     with pytest.raises(ValueError, match="language"):

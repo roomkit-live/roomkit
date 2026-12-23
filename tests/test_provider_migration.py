@@ -16,6 +16,12 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "RimeSTTConfig", "stt.rime", "RimeSTTConfig"),
+        ("roomkit.voice.stt", "RimeSTTProvider", "stt.rime", "RimeSTTProvider"),
+        ("roomkit.voice.stt", "RimeSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.rime", "RimeSTTConfig", "stt.rime", "RimeSTTConfig"),
+        ("roomkit.voice.stt.rime", "RimeSTTProvider", "stt.rime", "RimeSTTProvider"),
+        ("roomkit.voice.stt.rime", "RimeSTTError", "stt", "STTError"),
         ("roomkit.voice.stt", "VoxtralSTTConfig", "stt.voxtral", "VoxtralSTTConfig"),
         ("roomkit.voice.stt", "VoxtralSTTProvider", "stt.voxtral", "VoxtralSTTProvider"),
         ("roomkit.voice.stt", "VoxtralTurnDetection", "stt.voxtral", "VoxtralTurnDetection"),
@@ -127,7 +133,7 @@ def test_migrated_export_names_the_replacement(
     message = str(caught[0].message)
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
-    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "Voxtral")):
+    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store
@@ -289,6 +295,7 @@ else:
 @pytest.mark.parametrize(
     ("module", "vendor", "version"),
     [
+        ("rime", "Rime", "0.12.0"),
         ("voxtral", "Voxtral", "0.12.0"),
         ("gradium", "Gradium", "0.10.0"),
         ("sherpa_onnx", "SherpaOnnx", "0.11.0"),

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Rime speech recognition moves to `roomkit_providers.stt.rime` in
+  `roomkit-providers>=0.12.0`. The previous imports warn. Pass `api_key=`
+  and other settings by name. Catch `roomkit_providers.stt.STTError` and
+  read `error_type` instead of `kind`. English remains the default.
+  Select any of the 13 languages or set `language="auto"` for detection.
+  Keep local VAD enabled for microphone input.
 - Voxtral speech recognition moves to `roomkit_providers.stt.voxtral`
   in `roomkit-providers>=0.12.0`. The old imports warn. Use `api_key=`
   and named settings. Catch `roomkit_providers.stt.STTError`. The file

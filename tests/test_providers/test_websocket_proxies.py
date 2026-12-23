@@ -54,8 +54,6 @@ from roomkit.voice.stt import (
     AzureMAISTTProvider,
     GeminiTranscribeConfig,
     GeminiTranscribeProvider,
-    RimeSTTConfig,
-    RimeSTTProvider,
 )
 from roomkit.voice.tts import (
     ElevenLabsConfig,
@@ -327,10 +325,6 @@ _OPENINGS: dict[str, Opening] = {
     "rime-tts": _opens(
         lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
         lambda provider: provider.synthesize("Hello."),
-    ),
-    "rime-stt": _opens(
-        lambda: RimeSTTProvider(RimeSTTConfig(api_key="k")),
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "azure-mai-stt": _opens(
         lambda: AzureMAISTTProvider(

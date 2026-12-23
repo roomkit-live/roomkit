@@ -8485,7 +8485,7 @@
     "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.MetaSTTError": {
-    "__init__": ["def", "message", "*", "provider='STT'", "code=None", "error_type=None", "retryable=False", "status_code=None"]
+    "__init__": ["def", "message", "*", "provider='STT'", "code=None", "error_type=None", "request_id=None", "retryable=False", "status_code=None"]
   },
   "roomkit.voice.stt.MetaSTTProvider": {
     "__init__": ["def", "config"],
@@ -8544,10 +8544,8 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.RimeSTTConfig": {
-    "__init__": ["def", "api_key", "language='en'", "mode='written'", "context_terms=<factory>", "websocket_url='wss://stt.api.rime.ai/ws'", "timeout_s=120.0", "connect_timeout_s=10.0", "final_timeout_s=10.0"]
-  },
-  "roomkit.voice.stt.RimeSTTError": {
-    "__init__": ["def", "message", "*", "kind='protocol'", "request_id=None"]
+    "__init__": ["def", "*", "api_key", "language='en'", "mode='written'", "context_terms=<factory>", "websocket_url='wss://stt.api.rime.ai/ws'", "timeout_s=120.0", "connect_timeout_s=10.0", "final_timeout_s=10.0"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.RimeSTTProvider": {
     "__init__": ["def", "config"],

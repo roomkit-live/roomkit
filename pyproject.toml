@@ -164,8 +164,8 @@ azure-speech = ["websockets>=14.2"]
 fish-audio = ["websockets>=14.2", "msgpack>=1.0"]
 # Voxtral STT runs through the native package. TTS still uses the SDK.
 mistral-voice = ["roomkit-providers>=0.12.0"]
-# Rime Coda/Mist v3 TTS, STT and Prism speech-to-speech, using the wire APIs.
-rime = ["websockets>=14.2"]
+# Rime STT runs through the native package. TTS and Prism use the SDK.
+rime = ["roomkit-providers>=0.12.0", "websockets>=14.2"]
 opentelemetry = ["roomkit-providers[opentelemetry]>=0.7.0"]
 pyroscope = ["roomkit-providers[pyroscope]>=0.7.0"]
 smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]
