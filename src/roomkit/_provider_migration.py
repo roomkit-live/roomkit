@@ -8,6 +8,8 @@ from typing import Any
 
 
 def _connection_note(name: str) -> str:
+    if name == "Qwen3ASRConfig":
+        return ' Select with SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8").'
     if name in {
         "RedisDeliveryBackend",
         "RedisRealtimeBackend",

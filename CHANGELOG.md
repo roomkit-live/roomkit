@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Qwen3-ASR now runs via the native Sherpa-ONNX provider on CPU or CUDA.
+  Download `qwen3-asr-0.6b-int8` with `python -m roomkit.local_models download`
+  and select it with `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")`.
+  The old imports warn and point to the generic Sherpa classes. The
+  `qwen-asr` extra installs the same stack as `sherpa-onnx`. The Transformers
+  and vLLM options and native streaming are removed. For one transcript
+  per utterance, use a local VAD and `stt_mode="batch"`.
+
 - Sherpa-ONNX STT now uses the Rust provider. Install
   `roomkit-providers[sherpa-onnx]>=0.11.0` and import `SherpaOnnxSTTConfig`
   and `SherpaOnnxSTTProvider` from `roomkit_providers.stt.sherpa_onnx`.
@@ -78,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated Pillow, filelock, Soup Sieve and dnspython in the lockfile for
   `roomkit[all]`. `roomkit[neutts]` also uses Pillow 13. The separate
-  `qwen-asr` and `qwen-tts` extras still use Pillow 12 through Gradio.
+  `qwen-tts` extra still uses Pillow 12 through Gradio.
   Neither Gradio nor Pillow is a core dependency.
 
 ### Fixed

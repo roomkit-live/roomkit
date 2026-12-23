@@ -31,7 +31,7 @@ pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install "roomkit-providers[sherpa-onnx]>=0.11.0"  # Local Sherpa-ONNX STT
 pip install "roomkit[sherpa-onnx]"  # Include the other local Sherpa-ONNX stages
 pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
-pip install roomkit[qwen-asr]     # Qwen3 ASR
+pip install roomkit[qwen-asr]     # Qwen3-ASR via Sherpa-ONNX
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 ```
 
@@ -106,8 +106,8 @@ pip install roomkit[dev]        # Development (test + lint + type check)
 
 ### Incompatible Extras
 
-`qwen-tts`, `qwen-asr` and `neutts` each pin an exact `transformers` version
-(4.57.3, 4.57.6 and 5.1.0), so they cannot be installed together. They are also
+`qwen-tts` and `neutts` each pin an exact `transformers` version
+(4.57.3 and 5.1.0), so they cannot be installed together. They are also
 incompatible with `smart-turn`, whose floor is `transformers>=5.5` — the first
 version without GHSA-fgcw-684q-jj6r — and therefore with `all`, which includes
 `smart-turn`.

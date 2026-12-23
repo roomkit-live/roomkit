@@ -123,6 +123,8 @@ _deprecate_provider_exports(
         "MetaSTTConfig": "roomkit_providers.stt.meta.MetaSttConfig",
         "MetaSTTError": "roomkit_providers.stt.STTError",
         "MetaSTTProvider": "roomkit_providers.stt.meta.MetaSttProvider",
+        "Qwen3ASRConfig": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTConfig",
+        "Qwen3ASRProvider": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTProvider",
         "SherpaOnnxSTTConfig": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTConfig",
         "SherpaOnnxSTTProvider": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTProvider",
     },

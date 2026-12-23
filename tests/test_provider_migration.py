@@ -18,6 +18,15 @@ import pytest
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
         ("roomkit.voice.stt", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
         ("roomkit.voice.stt", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        ("roomkit.voice.stt", "Qwen3ASRConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
+        ("roomkit.voice.stt", "Qwen3ASRProvider", "stt.sherpa_onnx", "SherpaOnnxSTTProvider"),
+        ("roomkit.voice.stt.qwen3", "Qwen3ASRConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
+        (
+            "roomkit.voice.stt.qwen3",
+            "Qwen3ASRProvider",
+            "stt.sherpa_onnx",
+            "SherpaOnnxSTTProvider",
+        ),
         ("roomkit.voice.stt", "SherpaOnnxSTTConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
         ("roomkit.voice.stt", "SherpaOnnxSTTProvider", "stt.sherpa_onnx", "SherpaOnnxSTTProvider"),
         ("roomkit.voice.stt.gradium", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
@@ -90,7 +99,9 @@ def test_migrated_export_names_the_replacement(
     assert Path(caught[0].filename) == Path(__file__)
     assert callable(exported)
     message = str(caught[0].message)
-    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT")):
+    if old == "Qwen3ASRConfig":
+        assert "qwen3-asr-0.6b-int8" in message
+    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR")):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store

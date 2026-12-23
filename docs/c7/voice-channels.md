@@ -68,7 +68,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
-| Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
+| Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
 | Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
 | Mock | `MockSTTProvider` | — | built-in |
 | Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit[rime]` |
@@ -82,8 +82,10 @@ Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
 `roomkit_providers.stt.sherpa_onnx`. Select a downloaded model with
 `SherpaOnnxSTTConfig.from_local_model(name)` or supply trusted local
 file paths by keyword. Transducers support streaming. Parakeet TDT,
-Whisper and Moonshine v2 accept complete utterances and batch previews.
-Use mono PCM16 and a 2.0.4 runtime.
+Whisper, Moonshine v2 and Qwen3-ASR accept complete utterances and batch
+previews. Use mono PCM16 and a 2.0.4 runtime. Qwen3-ASR requires
+`roomkit-providers>=0.12.0`. Its catalog entry detects language automatically.
+With a local VAD, choose `stt_mode="batch"` for a single decode per utterance.
 
 Import `GradiumSTTConfig` and `GradiumSTTProvider` from
 `roomkit_providers.stt.gradium`. Supply `api_key=` by name and feed decoded

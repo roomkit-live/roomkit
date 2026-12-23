@@ -95,7 +95,7 @@ jobs:
       # advisory in the run's output, which is the part that was missing:
       # nothing outside the core was being looked at at all.
       # `--extra all` rather than `--all-extras`: the project declares
-      # mutually exclusive extras (neutts / qwen-asr / qwen-tts pin different
+      # mutually exclusive extras (neutts / qwen-tts pin different
       # transformers), so `--all-extras` cannot resolve at all. `--no-hashes`
       # because pip-audit dry-run-installs, and the exported hashes are
       # platform-specific.

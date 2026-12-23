@@ -538,14 +538,14 @@ def get_qwen3_voice_clone_config() -> type:
 
 
 def get_qwen3_asr_provider() -> type:
-    """Get Qwen3ASRProvider class (requires qwen-asr)."""
+    """Get the native Sherpa-ONNX provider for Qwen3-ASR."""
     from roomkit.voice.stt.qwen3 import Qwen3ASRProvider
 
     return Qwen3ASRProvider
 
 
 def get_qwen3_asr_config() -> type:
-    """Get Qwen3ASRConfig class."""
+    """Get the config class for from_local_model("qwen3-asr-0.6b-int8")."""
     from roomkit.voice.stt.qwen3 import Qwen3ASRConfig
 
     return Qwen3ASRConfig
