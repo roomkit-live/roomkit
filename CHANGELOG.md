@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The warning after three identical tool rounds reaches the model when the
+  tools also publish `structured_content`. That copy stays as the tool wrote it.
 - A verification hook that releases a message now lets the agent answer it
   before the hook's own message, even when a database read takes longer.
 - A deferred message sent by a hook keeps its streaming target during a slow
