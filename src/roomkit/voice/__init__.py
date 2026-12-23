@@ -489,15 +489,15 @@ def get_mount_fastrtc_voice() -> Any:
 
 
 def get_sherpa_onnx_stt_provider() -> type:
-    """Get SherpaOnnxSTTProvider class (requires sherpa-onnx)."""
-    from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTProvider
+    """Get SherpaOnnxSTTProvider class (requires roomkit-providers)."""
+    from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTProvider
 
     return SherpaOnnxSTTProvider
 
 
 def get_sherpa_onnx_stt_config() -> type:
     """Get SherpaOnnxSTTConfig class."""
-    from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTConfig
+    from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig
 
     return SherpaOnnxSTTConfig
 

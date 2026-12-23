@@ -66,7 +66,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
 | Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
-| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
+| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
 | Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
@@ -77,6 +77,13 @@ Rime STT accepts English or Spanish explicitly. It yields revised partials
 and one final when the audio iterator ends. Configure a pipeline VAD, or
 `batch_mode=True` with explicit `flush_stt()`; it has no native endpointing,
 language detection or diarization. Streams last at most 120 seconds.
+
+Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
+`roomkit_providers.stt.sherpa_onnx`. Select a downloaded model with
+`SherpaOnnxSTTConfig.from_local_model(name)` or supply trusted local
+file paths by keyword. Transducers support streaming. Parakeet TDT,
+Whisper and Moonshine v2 accept complete utterances and batch previews.
+Use mono PCM16 and a 2.0.4 runtime.
 
 Import `GradiumSTTConfig` and `GradiumSTTProvider` from
 `roomkit_providers.stt.gradium`. Supply `api_key=` by name and feed decoded

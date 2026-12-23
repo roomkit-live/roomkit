@@ -75,14 +75,11 @@ deepgram = ["roomkit-providers>=0.9.0"]
 # `sherpa-onnx` requires since 1.12.26. Every sherpa-onnx wheel declares it
 # except `linux_armv7l`, which bundles them; uv locks one wheel's metadata for
 # all platforms, reads that one, and the lock would install no core anywhere.
-# Upgrade both together: sherpa-onnx pins the core to its own version. The
-# floor is 1.12.30: Moonshine calls OfflineRecognizer.from_moonshine_v2
-# (1.12.28) and a stream's language OnlineStream.set_option (1.12.30). 1.13.4
-# is out: on macOS arm64 the wake word's Kroko model hears nothing with it,
-# without an error.
+# The STT provider and the other local stages share the 2.0.4 C ABI.
 sherpa-onnx = [
-    "sherpa-onnx>=1.12.30,!=1.13.4",
-    "sherpa-onnx-core>=1.12.30,!=1.13.4; platform_machine != 'armv7l'",
+    "roomkit-providers>=0.11.0",
+    "sherpa-onnx==2.0.4",
+    "sherpa-onnx-core==2.0.4; platform_machine != 'armv7l'",
 ]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
@@ -230,12 +227,13 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.10.0",
+    "roomkit-providers>=0.11.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
 ]
 dev = [
+    "roomkit[sherpa-onnx]",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
     "pytest-cov>=5.0",

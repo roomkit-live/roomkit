@@ -8571,8 +8571,9 @@
     "NATIVE": ["member", "'native'"]
   },
   "roomkit.voice.stt.SherpaOnnxSTTConfig": {
-    "__init__": ["def", "mode='transducer'", "tokens=''", "encoder=''", "decoder=''", "joiner=''", "model_type=''", "language='en'", "stream_language=''", "task='transcribe'", "sample_rate=16000", "num_threads=2", "provider='cpu'", "enable_endpoint_detection=True", "rule1_min_trailing_silence=2.4", "rule2_min_trailing_silence=1.2", "rule3_min_utterance_length=20.0", "tail_padding_s=0.66"],
-    "from_local_model": ["classmethod", "name", "*", "models_dir=None", "**overrides"]
+    "__init__": ["def", "*", "mode='transducer'", "tokens=''", "encoder=''", "decoder=''", "joiner=''", "model_type=''", "language='en'", "stream_language=''", "task='transcribe'", "sample_rate=16000", "num_threads=2", "provider='cpu'", "enable_endpoint_detection=True", "rule1_min_trailing_silence=2.4", "rule2_min_trailing_silence=1.2", "rule3_min_utterance_length=20.0", "tail_padding_s=0.66"],
+    "from_local_model": ["classmethod", "name", "*", "models_dir=None", "**overrides"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.SherpaOnnxSTTProvider": {
     "__init__": ["def", "config"],

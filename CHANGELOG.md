@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Sherpa-ONNX STT now uses the Rust provider. Install
+  `roomkit-providers[sherpa-onnx]>=0.11.0` and import `SherpaOnnxSTTConfig`
+  and `SherpaOnnxSTTProvider` from `roomkit_providers.stt.sherpa_onnx`.
+  Use named options or `from_local_model`. Configs are Pydantic models,
+  so use `model_dump()` in place of `dataclasses.asdict()`. The old
+  imports warn and will be removed. Use the 2.0.4 runtime for all local
+  Sherpa stages in one process.
+  Sherpa 2 removed its built-in eSpeak frontend. Legacy Piper models
+  such as Amy and Siwis can return no audio. Keep those exports in a
+  separate Sherpa 1.13.8 environment or use the native Phonon provider.
 - Gradium STT requires `roomkit-providers>=0.10.0`. Import `GradiumSTTConfig`
   and `GradiumSTTProvider` from `roomkit_providers.stt.gradium` and supply
   `api_key=` by name. The old names warn. The recognizer accepts mono PCM16,

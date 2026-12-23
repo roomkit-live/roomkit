@@ -466,6 +466,7 @@ from roomkit.providers.rcs import MockRCSProvider
 from roomkit.voice.stt import SherpaOnnxSTTProvider
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
+from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
 from roomkit.voice.tts import (
     ElevenLabsConfig,
     ElevenLabsTTSProvider,

@@ -18,8 +18,22 @@ import pytest
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
         ("roomkit.voice.stt", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
         ("roomkit.voice.stt", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        ("roomkit.voice.stt", "SherpaOnnxSTTConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
+        ("roomkit.voice.stt", "SherpaOnnxSTTProvider", "stt.sherpa_onnx", "SherpaOnnxSTTProvider"),
         ("roomkit.voice.stt.gradium", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
         ("roomkit.voice.stt.gradium", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        (
+            "roomkit.voice.stt.sherpa_onnx",
+            "SherpaOnnxSTTConfig",
+            "stt.sherpa_onnx",
+            "SherpaOnnxSTTConfig",
+        ),
+        (
+            "roomkit.voice.stt.sherpa_onnx",
+            "SherpaOnnxSTTProvider",
+            "stt.sherpa_onnx",
+            "SherpaOnnxSTTProvider",
+        ),
         ("roomkit.voice.stt", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
         ("roomkit.voice.stt", "DeepgramSTTProvider", "stt.deepgram", "DeepgramSTTProvider"),
         ("roomkit.voice.stt.deepgram", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
@@ -235,25 +249,36 @@ else:
     )
 
 
-@pytest.mark.parametrize("missing", ["roomkit_providers", "roomkit_providers.stt.gradium"])
-def test_gradium_requires_the_native_recognizer_only_on_use(missing: str) -> None:
+@pytest.mark.parametrize(
+    ("module", "vendor", "version"),
+    [("gradium", "Gradium", "0.10.0"), ("sherpa_onnx", "SherpaOnnx", "0.11.0")],
+)
+@pytest.mark.parametrize("missing_package", [True, False])
+def test_native_recognizer_is_required_only_on_use(
+    module: str, vendor: str, version: str, missing_package: bool
+) -> None:
+    missing = "roomkit_providers" if missing_package else f"roomkit_providers.stt.{module}"
     subprocess.run(
         [
             sys.executable,
             "-c",
             """
 import sys
-sys.modules[sys.argv[1]] = None
+missing, vendor, version = sys.argv[1:]
+sys.modules[missing] = None
+from roomkit.voice import stt, tts
 from roomkit.voice.stt import MockSTTProvider
-from roomkit.voice.tts import GradiumTTSConfig
+getattr(tts, f"{vendor}TTSConfig")
 try:
-    from roomkit.voice.stt import GradiumSTTProvider
+    getattr(stt, f"{vendor}STTProvider")
 except ImportError as exc:
-    assert "roomkit-providers>=0.10.0" in str(exc), exc
+    assert f"roomkit-providers>={version}" in str(exc), exc
 else:
-    raise AssertionError("loaded Gradium STT without the native recognizer")
+    raise AssertionError(f"loaded {vendor} STT without the native recognizer")
 """,
             missing,
+            vendor,
+            version,
         ],
         check=True,
     )

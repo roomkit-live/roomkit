@@ -149,6 +149,14 @@ pip install roomkit[mcp]               # Model Context Protocol tools
 pip install roomkit[all]
 ```
 
+**Sherpa-ONNX speech recognition.** Install
+`roomkit-providers[sherpa-onnx]>=0.11.0` for local CPU recognition. Import
+`SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
+`roomkit_providers.stt.sherpa_onnx`. The model catalog remains available
+through `SherpaOnnxSTTConfig.from_local_model`. Legacy Piper voices
+require a separate environment. See the [migration guide](https://www.roomkit.live/docs/guides/migrating-providers/#sherpa-onnx-speech-recognition)
+for a local Phonon alternative.
+
 **Gradium speech recognition.** Use `GradiumSTTConfig` and `GradiumSTTProvider`
 from `roomkit_providers.stt.gradium`. See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#gradium-speech-recognition)
 for PCM input and turn detection settings.

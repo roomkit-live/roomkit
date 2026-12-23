@@ -716,19 +716,13 @@ def test_auto_keeps_native_streams_and_explicit_adapters() -> None:
         VoiceChannel("v", stt=MockSTTProvider(), stt_mode="typo")
 
 
-def test_offline_sherpa_offers_previews_but_its_transducer_uses_its_stream(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import sys
-    from types import ModuleType
+def test_offline_sherpa_offers_previews_but_its_transducer_uses_its_stream() -> None:
+    from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
 
-    from roomkit.voice.stt import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
-
-    monkeypatch.setitem(sys.modules, "sherpa_onnx", ModuleType("sherpa_onnx"))
-    for mode in ("whisper", "transducer"):
+    for mode in ("whisper", "moonshine", "transducer"):
         decoder = SherpaOnnxSTTProvider(SherpaOnnxSTTConfig(mode=mode))
-        assert decoder.supports_batch_previews == (mode == "whisper")
+        assert decoder.supports_batch_previews == (mode != "transducer")
         channel = VoiceChannel(
             "v", stt=decoder, pipeline=AudioPipelineConfig(vad=MockVADProvider())
         )
-        assert isinstance(channel._stt, StreamingSTTAdapter) == (mode == "whisper")
+        assert isinstance(channel._stt, StreamingSTTAdapter) == (mode != "transducer")
