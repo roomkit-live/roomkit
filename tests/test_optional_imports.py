@@ -96,6 +96,7 @@ import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
+from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
 from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 
 
@@ -108,6 +109,7 @@ async def build_and_close_all():
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
     # Native STT providers own their transports.
     providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
+    providers.append(GradiumSTTProvider(GradiumSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(MetaSttProvider(MetaSttConfig(api_key=secrets.token_hex(16))))
     for provider in providers:
         await provider.close()
@@ -129,7 +131,7 @@ def test_httpx2_and_native_clients_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "22"
+    assert proc.stdout.strip() == "23"
 
 
 def test_sdk_contracts_do_not_load_vendor_configs() -> None:

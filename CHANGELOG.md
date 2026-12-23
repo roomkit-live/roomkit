@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Gradium STT requires `roomkit-providers>=0.10.0`. Import `GradiumSTTConfig`
+  and `GradiumSTTProvider` from `roomkit_providers.stt.gradium` and supply
+  `api_key=` by name. The old names warn. The recognizer accepts mono PCM16,
+  connects on the first block and uses three inactivity predictions above
+  0.5 by default. Gradium synthesis is unchanged.
+  See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#gradium-speech-recognition).
 - Deepgram STT requires `roomkit-providers>=0.9.0`. Import
   `DeepgramSTTConfig` and `DeepgramSTTProvider` from
   `roomkit_providers.stt.deepgram`. Use keyword arguments, including

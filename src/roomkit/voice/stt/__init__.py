@@ -118,6 +118,8 @@ _deprecate_provider_exports(
     {
         "DeepgramConfig": "roomkit_providers.stt.deepgram.DeepgramSTTConfig",
         "DeepgramSTTProvider": "roomkit_providers.stt.deepgram.DeepgramSTTProvider",
+        "GradiumSTTConfig": "roomkit_providers.stt.gradium.GradiumSTTConfig",
+        "GradiumSTTProvider": "roomkit_providers.stt.gradium.GradiumSTTProvider",
         "MetaSTTConfig": "roomkit_providers.stt.meta.MetaSttConfig",
         "MetaSTTError": "roomkit_providers.stt.STTError",
         "MetaSTTProvider": "roomkit_providers.stt.meta.MetaSttProvider",

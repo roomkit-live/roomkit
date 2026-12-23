@@ -384,7 +384,7 @@ def get_gemini_transcribe_config() -> type:
 
 
 def get_gradium_stt_provider() -> type:
-    """Get GradiumSTTProvider class (requires gradium)."""
+    """Get GradiumSTTProvider class (requires roomkit-providers)."""
     from roomkit.voice.stt.gradium import GradiumSTTProvider
 
     return GradiumSTTProvider

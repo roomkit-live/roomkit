@@ -16,6 +16,10 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
+        ("roomkit.voice.stt", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        ("roomkit.voice.stt.gradium", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
+        ("roomkit.voice.stt.gradium", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
         ("roomkit.voice.stt", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
         ("roomkit.voice.stt", "DeepgramSTTProvider", "stt.deepgram", "DeepgramSTTProvider"),
         ("roomkit.voice.stt.deepgram", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
@@ -72,7 +76,7 @@ def test_migrated_export_names_the_replacement(
     assert Path(caught[0].filename) == Path(__file__)
     assert callable(exported)
     message = str(caught[0].message)
-    if old.startswith(("MetaSTT", "Deepgram")):
+    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT")):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store
@@ -226,6 +230,30 @@ else:
     raise AssertionError("loaded Deepgram without native Nova support")
 """,
             str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("missing", ["roomkit_providers", "roomkit_providers.stt.gradium"])
+def test_gradium_requires_the_native_recognizer_only_on_use(missing: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+sys.modules[sys.argv[1]] = None
+from roomkit.voice.stt import MockSTTProvider
+from roomkit.voice.tts import GradiumTTSConfig
+try:
+    from roomkit.voice.stt import GradiumSTTProvider
+except ImportError as exc:
+    assert "roomkit-providers>=0.10.0" in str(exc), exc
+else:
+    raise AssertionError("loaded Gradium STT without the native recognizer")
+""",
+            missing,
         ],
         check=True,
     )

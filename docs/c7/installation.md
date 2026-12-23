@@ -29,7 +29,7 @@ remain available during migration.
 ```bash
 pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install roomkit[sherpa-onnx]  # SherpaOnnx STT (local, offline)
-pip install roomkit[gradium]      # Gradium STT
+pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3 ASR
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 ```

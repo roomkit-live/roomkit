@@ -136,6 +136,7 @@ pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
 # Speech recognition
+pip install "roomkit-providers>=0.10.0" # Gradium STT (use roomkit[gradium] for STT and TTS)
 pip install "roomkit-providers>=0.9.0"  # Deepgram STT (also available via roomkit[deepgram])
 pip install "roomkit-providers>=0.8.0"  # Meta Muse Voice Transcribe
 
@@ -147,6 +148,10 @@ pip install roomkit[mcp]               # Model Context Protocol tools
 # Compatible SDK extras
 pip install roomkit[all]
 ```
+
+**Gradium speech recognition.** Use `GradiumSTTConfig` and `GradiumSTTProvider`
+from `roomkit_providers.stt.gradium`. See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#gradium-speech-recognition)
+for PCM input and turn detection settings.
 
 **Meta speech recognition.** Import `MetaSttConfig` and `MetaSttProvider` from
 `roomkit_providers.stt.meta`. Pass the key as `api_key=` and timeouts in whole

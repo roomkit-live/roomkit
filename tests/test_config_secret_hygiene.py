@@ -14,6 +14,7 @@ import dataclasses
 
 import pytest
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig
+from roomkit_providers.stt.gradium import GradiumSTTConfig
 
 from roomkit.conference.livekit import LiveKitConfig
 from roomkit.providers.anam.config import AnamConfig
@@ -21,7 +22,6 @@ from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.video.vision.gemini import GeminiVisionConfig
 from roomkit.video.vision.openai import OpenAIVisionConfig
 from roomkit.voice.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
-from roomkit.voice.stt.gradium import GradiumSTTConfig
 from roomkit.voice.tts.elevenlabs import ElevenLabsConfig
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig
 from roomkit.voice.tts.gemini import GeminiTTSConfig
@@ -34,7 +34,6 @@ _CANARY = "s3cr3t-canary-value"
 @pytest.mark.parametrize(
     "factory",
     [
-        pytest.param(lambda: GradiumSTTConfig(api_key=_CANARY), id="gradium-stt"),
         pytest.param(lambda: ElevenLabsConfig(api_key=_CANARY), id="elevenlabs-tts"),
         pytest.param(lambda: GrokTTSConfig(api_key=_CANARY), id="grok-tts"),
         pytest.param(lambda: GeminiTTSConfig(api_key=_CANARY), id="gemini-tts"),
@@ -58,6 +57,7 @@ def test_dataclass_config_hides_its_secret(factory) -> None:
     "factory",
     [
         pytest.param(lambda: DeepgramSTTConfig(api_key=_CANARY), id="deepgram-stt"),
+        pytest.param(lambda: GradiumSTTConfig(api_key=_CANARY), id="gradium-stt"),
         pytest.param(lambda: AnamConfig(api_key=_CANARY), id="anam"),
         pytest.param(
             lambda: ElevenLabsRealtimeConfig(api_key=_CANARY, agent_id="a1"),
@@ -75,6 +75,6 @@ def test_pydantic_config_hides_its_secret(factory) -> None:
 
 def test_the_secret_is_still_usable_on_dataclasses() -> None:
     """repr=False hides the field from display; it does not remove it."""
-    config = GradiumSTTConfig(api_key=_CANARY)
+    config = GradiumTTSConfig(api_key=_CANARY)
     assert config.api_key == _CANARY
     assert any(f.name == "api_key" for f in dataclasses.fields(config))

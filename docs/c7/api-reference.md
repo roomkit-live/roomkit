@@ -465,6 +465,7 @@ from roomkit.providers.rcs import MockRCSProvider
 # Each module loads, with the vendor SDK it needs, on first use of its name.
 from roomkit.voice.stt import SherpaOnnxSTTProvider
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
+from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
 from roomkit.voice.tts import (
     ElevenLabsConfig,
     ElevenLabsTTSProvider,

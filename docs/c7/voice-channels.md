@@ -67,7 +67,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 |----------|-------|--------|-------|
 | Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
-| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit[gradium]` |
+| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
 | Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
 | Mock | `MockSTTProvider` | — | built-in |
@@ -78,7 +78,14 @@ and one final when the audio iterator ends. Configure a pipeline VAD, or
 `batch_mode=True` with explicit `flush_stt()`; it has no native endpointing,
 language detection or diarization. Streams last at most 120 seconds.
 
-Use lazy loaders to avoid import-time dependency checks:
+Import `GradiumSTTConfig` and `GradiumSTTProvider` from
+`roomkit_providers.stt.gradium`. Supply `api_key=` by name and feed decoded
+mono PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz. By default, the recognizer
+connects on the first block and requests a flush after three consecutive
+inactivity predictions above 0.5. The matching acknowledgement confirms
+the turn. Use `roomkit[gradium]` for both recognition and synthesis.
+
+For Deepgram, use the native provider directly.
 
 ```python
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider

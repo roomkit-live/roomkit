@@ -8460,7 +8460,8 @@
     "__init__": ["def", "text", "start", "end", "speaker=None"]
   },
   "roomkit.voice.stt.GradiumSTTConfig": {
-    "__init__": ["def", "api_key", "region='us'", "model_name='default'", "input_format='pcm'", "language=None", "json_config=None", "connect_buffer_ms=300", "delay_in_frames=7", "vad_threshold=0.9", "vad_steps=10", "timeout_s=3.0"]
+    "__init__": ["def", "*", "api_key", "region='us'", "model_name='default'", "input_format='pcm'", "language=None", "json_config=None", "connect_buffer_ms=0", "delay_in_frames=7", "vad_threshold=0.5", "vad_steps=3", "timeout_s=10.0"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.GradiumSTTProvider": {
     "__init__": ["def", "config"],
