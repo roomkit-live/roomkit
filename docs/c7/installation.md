@@ -27,7 +27,7 @@ remain available during migration.
 ### Voice — Speech-to-Text
 
 ```bash
-pip install roomkit[deepgram]     # Deepgram STT (cloud)
+pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install roomkit[sherpa-onnx]  # SherpaOnnx STT (local, offline)
 pip install roomkit[gradium]      # Gradium STT
 pip install roomkit[qwen-asr]     # Qwen3 ASR
@@ -134,9 +134,9 @@ Voice providers are imported from their package; a provider's module, and the
 extra it needs, load on first use of its name:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(api_key="..."))
+stt = DeepgramSTTProvider(DeepgramSTTConfig(api_key="..."))
 ```
 
 ## Development Setup

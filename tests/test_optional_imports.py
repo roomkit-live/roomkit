@@ -95,6 +95,7 @@ from tests.ai_image_providers import HTTPX2_AI_IMAGE_PROVIDERS
 import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 
 
@@ -105,7 +106,8 @@ async def build_and_close_all():
     ]
     providers += [await build() for build in HTTPX2_AI_IMAGE_PROVIDERS.values()]
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
-    # Meta uses its own Rust transport. It must also work without httpx.
+    # Native STT providers own their transports.
+    providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(MetaSttProvider(MetaSttConfig(api_key=secrets.token_hex(16))))
     for provider in providers:
         await provider.close()
@@ -117,7 +119,7 @@ print(asyncio.run(build_and_close_all()))
 
 
 def test_httpx2_and_native_clients_build_without_httpx() -> None:
-    """Construct and close the httpx2 clients and native Meta STT without httpx."""
+    """Construct and close the httpx2 clients and native STT without httpx."""
     proc = subprocess.run(
         [sys.executable, "-c", _PROVIDERS_WITHOUT_HTTPX],
         capture_output=True,
@@ -127,7 +129,7 @@ def test_httpx2_and_native_clients_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "21"
+    assert proc.stdout.strip() == "22"
 
 
 def test_sdk_contracts_do_not_load_vendor_configs() -> None:

@@ -65,7 +65,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramConfig` | `roomkit[deepgram]` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit[gradium]` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
@@ -81,9 +81,9 @@ language detection or diarization. Streams last at most 120 seconds.
 Use lazy loaders to avoid import-time dependency checks:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(
+stt = DeepgramSTTProvider(DeepgramSTTConfig(
     api_key="...",
     model="nova-2",
     language="en",
@@ -121,7 +121,7 @@ from roomkit import STTLanguageLock, VoiceChannel
 
 voice = VoiceChannel(
     "voice",
-    stt=DeepgramSTTProvider(DeepgramConfig(api_key="...", model="nova-3", language="multi")),
+    stt=DeepgramSTTProvider(DeepgramSTTConfig(api_key="...", model="nova-3", language="multi")),
     backend=backend,
     pipeline=AudioPipelineConfig(),
     stt_language_lock=STTLanguageLock(

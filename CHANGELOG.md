@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Deepgram STT requires `roomkit-providers>=0.9.0`. Import
+  `DeepgramSTTConfig` and `DeepgramSTTProvider` from
+  `roomkit_providers.stt.deepgram`. Use keyword arguments, including
+  `api_key=`. The old imports warn and resolve to the native classes.
+  Nova-2 remains the default. The separate Voice Agent is unchanged.
+  See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#deepgram-speech-recognition).
 - Meta speech recognition requires `roomkit-providers>=0.8.0`. Import
   `MetaSttConfig` and `MetaSttProvider` from `roomkit_providers.stt.meta`.
   Use `api_key=` and positive whole seconds for both timeouts. The old

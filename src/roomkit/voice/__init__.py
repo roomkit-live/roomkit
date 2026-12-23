@@ -342,7 +342,7 @@ __all__ = [
 
 
 def get_deepgram_provider() -> type:
-    """Get DeepgramSTTProvider class (requires httpx, websockets)."""
+    """Get the native DeepgramSTTProvider class (requires roomkit-providers>=0.9.0)."""
     from roomkit.voice.stt.deepgram import DeepgramSTTProvider
 
     return DeepgramSTTProvider

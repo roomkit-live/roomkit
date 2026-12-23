@@ -83,7 +83,7 @@ remain available during migration.
 ### Voice — Speech-to-Text
 
 ```bash
-pip install roomkit[deepgram]     # Deepgram STT (cloud)
+pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install roomkit[sherpa-onnx]  # SherpaOnnx STT (local, offline)
 pip install roomkit[gradium]      # Gradium STT
 pip install roomkit[qwen-asr]     # Qwen3 ASR
@@ -190,9 +190,9 @@ Voice providers are imported from their package; a provider's module, and the
 extra it needs, load on first use of its name:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(api_key="..."))
+stt = DeepgramSTTProvider(DeepgramSTTConfig(api_key="..."))
 ```
 
 ## Development Setup
@@ -4944,7 +4944,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramConfig` | `roomkit[deepgram]` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit[gradium]` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
@@ -4960,9 +4960,9 @@ language detection or diarization. Streams last at most 120 seconds.
 Use lazy loaders to avoid import-time dependency checks:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(
+stt = DeepgramSTTProvider(DeepgramSTTConfig(
     api_key="...",
     model="nova-2",
     language="en",
@@ -5000,7 +5000,7 @@ from roomkit import STTLanguageLock, VoiceChannel
 
 voice = VoiceChannel(
     "voice",
-    stt=DeepgramSTTProvider(DeepgramConfig(api_key="...", model="nova-3", language="multi")),
+    stt=DeepgramSTTProvider(DeepgramSTTConfig(api_key="...", model="nova-3", language="multi")),
     backend=backend,
     pipeline=AudioPipelineConfig(),
     stt_language_lock=STTLanguageLock(
@@ -9483,7 +9483,8 @@ from roomkit.providers.rcs import MockRCSProvider
 
 ```python
 # Each module loads, with the vendor SDK it needs, on first use of its name.
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider, SherpaOnnxSTTProvider
+from roomkit.voice.stt import SherpaOnnxSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit.voice.tts import (
     ElevenLabsConfig,
     ElevenLabsTTSProvider,

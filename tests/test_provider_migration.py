@@ -16,6 +16,15 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
+        ("roomkit.voice.stt", "DeepgramSTTProvider", "stt.deepgram", "DeepgramSTTProvider"),
+        ("roomkit.voice.stt.deepgram", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
+        (
+            "roomkit.voice.stt.deepgram",
+            "DeepgramSTTProvider",
+            "stt.deepgram",
+            "DeepgramSTTProvider",
+        ),
         ("roomkit.voice.stt", "MetaSTTConfig", "stt.meta", "MetaSttConfig"),
         ("roomkit.voice.stt", "MetaSTTProvider", "stt.meta", "MetaSttProvider"),
         ("roomkit.voice.stt", "MetaSTTError", "stt", "STTError"),
@@ -63,7 +72,7 @@ def test_migrated_export_names_the_replacement(
     assert Path(caught[0].filename) == Path(__file__)
     assert callable(exported)
     message = str(caught[0].message)
-    if old.startswith("MetaSTT"):
+    if old.startswith(("MetaSTT", "Deepgram")):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store
@@ -184,6 +193,37 @@ except ImportError as exc:
     assert "roomkit-providers>=0.8.0" in str(exc), exc
 else:
     raise AssertionError("loaded Meta without the required native package")
+""",
+            str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_deepgram_stt_requires_native_nova_options(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+
+if sys.argv[1] == "True":
+    old = ModuleType("roomkit_providers.stt.deepgram")
+    old.DeepgramSTTConfig = type("DeepgramSTTConfig", (), {"model_fields": {"model": None}})
+    old.DeepgramSTTProvider = object
+    sys.modules[old.__name__] = old
+else:
+    sys.modules["roomkit_providers"] = None
+from roomkit.voice.stt import MockSTTProvider
+try:
+    from roomkit.voice.stt import DeepgramConfig
+except ImportError as exc:
+    assert "roomkit-providers>=0.9.0" in str(exc), exc
+else:
+    raise AssertionError("loaded Deepgram without native Nova support")
 """,
             str(installed),
         ],

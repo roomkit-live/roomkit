@@ -116,6 +116,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "DeepgramConfig": "roomkit_providers.stt.deepgram.DeepgramSTTConfig",
+        "DeepgramSTTProvider": "roomkit_providers.stt.deepgram.DeepgramSTTProvider",
         "MetaSTTConfig": "roomkit_providers.stt.meta.MetaSttConfig",
         "MetaSTTError": "roomkit_providers.stt.STTError",
         "MetaSTTProvider": "roomkit_providers.stt.meta.MetaSttProvider",

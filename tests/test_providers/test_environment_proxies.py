@@ -30,7 +30,7 @@ import json
 import logging
 import sys
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -77,8 +77,7 @@ from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
 from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL, llama_config
@@ -339,11 +338,6 @@ async def _elevenlabs_connects() -> Any:
     return provider
 
 
-async def _deepgram_built() -> Any:
-    pytest.importorskip("deepgram", reason="roomkit[deepgram] is not installed")
-    return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
-
-
 # The other classes that build an HTTP client through their SDK.
 # The OpenAI derivatives that build none of their own (DeepSeek,
 # vLLM, xAI's and Meta's chat...) build OpenAIAIProvider's. Walked only
@@ -375,7 +369,6 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
     "elevenlabs-realtime": _elevenlabs_lists_voices,
     "elevenlabs-realtime-connect": _elevenlabs_connects,
-    "deepgram-stt": _deepgram_built,
 }
 
 
@@ -535,26 +528,11 @@ def test_invalid_proxy_does_not_expose_another_proxy(monkeypatch: pytest.MonkeyP
 _CONTEXT = AIContext(messages=[AIMessage(role="user", content="hi")])
 
 
-async def _drained(stream: AsyncIterator[Any]) -> None:
-    async for _ in stream:
-        pass
-
-
-async def _one_chunk() -> AsyncIterator[AudioChunk]:
-    yield AudioChunk(data=_PCM)
-
-
-# Places a client is built once its class is: when llama.cpp's server
-# starts and for each Deepgram stream. The host sets an invalid proxy
-# after constructing the provider.
+# The host sets an invalid proxy after constructing the provider.
 _LATER_BUILDS: dict[str, tuple[Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[Any]]]] = {
     "llamacpp-start": (
         lambda: _built(LlamaCppAIProvider(llama_config())),
         lambda provider: provider.start(),
-    ),
-    "deepgram-stream": (
-        _deepgram_built,
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
 }
 

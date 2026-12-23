@@ -8382,7 +8382,8 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.DeepgramConfig": {
-    "__init__": ["def", "api_key", "model='nova-2'", "language='en'", "version=None", "punctuate=True", "smart_format=True", "numerals=False", "dictation=False", "profanity_filter=False", "redact=None", "replace=None", "detect_entities=False", "diarize=False", "diarize_model=None", "filler_words=False", "multichannel=False", "keywords=<factory>", "keyterm=<factory>", "search=<factory>", "interim_results=True", "endpointing=300", "utterance_end_ms=None", "vad_events=True", "tag=None", "extra=<factory>", "mip_opt_out=False"]
+    "__init__": ["def", "*", "api_key", "model='nova-2'", "language=None", "version=None", "punctuate=True", "smart_format=True", "numerals=False", "dictation=False", "profanity_filter=False", "redact=None", "replace=None", "detect_entities=False", "diarize=False", "diarize_model=None", "filler_words=False", "multichannel=False", "keywords=<factory>", "keyterm=<factory>", "search=<factory>", "interim_results=True", "endpointing=300", "utterance_end_ms=None", "vad_events=True", "eot_threshold=None", "eot_timeout_ms=None", "tag=None", "extra=<factory>", "mip_opt_out=False"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.DeepgramSTTProvider": {
     "__init__": ["def", "config"],

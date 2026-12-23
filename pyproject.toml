@@ -70,7 +70,7 @@ mistral = ["roomkit-providers>=0.6.0"]
 polargrid = ["roomkit-providers>=0.6.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["roomkit-providers>=0.6.0", "typesafe-sdk>=0.7.2,<0.8"]
-deepgram = ["deepgram-sdk>=6.0.0"]
+deepgram = ["roomkit-providers>=0.9.0"]
 # `sherpa-onnx-core` holds the native libraries (onnxruntime included) that
 # `sherpa-onnx` requires since 1.12.26. Every sherpa-onnx wheel declares it
 # except `linux_armv7l`, which bundles them; uv locks one wheel's metadata for
@@ -229,7 +229,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.8.0",
+    "roomkit-providers>=0.9.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -400,7 +400,6 @@ allowed-unresolved-imports = [
     "anam.**",
     "av.**",
     "cv2.**",
-    "deepgram.**",
     "fastapi.**",
     "julius.**",
     "mediapipe.**",

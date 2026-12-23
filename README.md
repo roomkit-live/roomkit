@@ -123,7 +123,6 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 # Voice & video
 pip install roomkit[fastrtc]           # WebRTC audio
 pip install roomkit[sip]               # SIP voice + video
-pip install roomkit[deepgram]          # Deepgram STT
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
 pip install roomkit[sherpa-onnx]       # Local STT/TTS/VAD/Denoiser (ONNX)
 pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
@@ -137,6 +136,7 @@ pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
 # Speech recognition
+pip install "roomkit-providers>=0.9.0"  # Deepgram STT (also available via roomkit[deepgram])
 pip install "roomkit-providers>=0.8.0"  # Meta Muse Voice Transcribe
 
 # Infrastructure
@@ -599,11 +599,11 @@ A name is public when the `__all__` of `roomkit` or of one of its packages
 
 ```python
 from roomkit import RoomKit, TextContent
-from roomkit.voice.stt import DeepgramSTTProvider
+from roomkit.voice.stt import STTProvider
 from roomkit.voice.backends import LocalAudioBackend
 ```
 
-A module path, such as `roomkit.models.event` or `roomkit.voice.stt.deepgram`,
+A module path, such as `roomkit.models.event` or `roomkit.voice.stt.base`,
 is internal even when it holds a public name: it may move or be renamed in any
 release. A name that starts with an underscore is internal everywhere.
 
