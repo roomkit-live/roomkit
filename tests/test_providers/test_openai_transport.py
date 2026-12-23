@@ -1,27 +1,12 @@
-"""``transport=``: every request of an OpenAI-family provider goes through it.
-
-The seam a host puts an outbound policy in (one that judges the address
-actually dialled), and a test a ``MockTransport``. Honoured by
-``OpenAIAIProvider`` and every provider built on it, those that build their
-own SDK client included (Azure, OpenRouter) and ``create_vllm_provider``; and
-by the other clients built on the ``openai`` SDK, whose endpoint a host's
-users name too: the OpenAI, Azure, xAI and Meta image providers and
-``OpenAIVisionProvider``; and by the requests beside a completion, such as
-LiteLLM's and OpenRouter's model listings. The SDK runs on httpx2 (openai
-3.x), so these take an httpx2 transport and refuse an httpx one.
-``OpenRouterImageProvider``, whose httpx2 client RoomKit builds itself,
-takes the same keyword (RMK-453).
-"""
+"""Native chat, image and vision clients enforce the host's httpx2 policy."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple
 
 import httpx
 import httpx2
-import openai
 import pytest
 
 from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
@@ -149,8 +134,6 @@ class _Client(NamedTuple):
     """``(origin, transport, **config)``: the client for an endpoint at this
     origin, over this transport, its config's other fields overridden."""
     call: Callable[[Any], Awaitable[object]]
-    on_the_sdk: bool = True
-    """Whether its HTTP client is the openai SDK's, not one RoomKit builds."""
 
 
 def _draw(provider: Any) -> Awaitable[object]:
@@ -213,7 +196,6 @@ _CALLS: dict[str, _Client] = {
             transport=t,
         ),
         _draw,
-        on_the_sdk=False,
     ),
     "openrouter models": _Client(
         lambda origin, t, **c: OpenRouterAIProvider(
@@ -294,17 +276,14 @@ async def test_each_call_sends_its_request_through_the_transport(kind: str) -> N
 
 @pytest.mark.parametrize("kind", list(_CALLS))
 async def test_a_policy_in_the_transport_refuses_a_private_endpoint_before_any_request(
-    kind: str, monkeypatch: pytest.MonkeyPatch
+    kind: str,
 ) -> None:
-    # The vision client keeps the SDK's default retries, each one refused by
-    # the policy too; none waits here.
-    monkeypatch.setattr("openai._base_client.INITIAL_RETRY_DELAY", 0.0)
     sent: list[Any] = []
     client = _CALLS[kind]
     policy = _public_only(httpx2, _recording(httpx2, sent))
     provider = client.build("https://169.254.169.254", policy)
     try:
-        with pytest.raises((ProviderError, openai.APIConnectionError)) as caught:
+        with pytest.raises(ProviderError) as caught:
             await client.call(provider)
     finally:
         await provider.close()
@@ -313,8 +292,9 @@ async def test_a_policy_in_the_transport_refuses_a_private_endpoint_before_any_r
     cause: BaseException = caught.value
     while cause.__cause__ is not None:
         cause = cause.__cause__
-    assert isinstance(cause, ValueError)
-    assert "169.254.169.254" in str(cause)
+    assert isinstance(cause, ProviderError)
+    assert not cause.retryable
+    assert "169.254.169.254" not in str(cause)
 
 
 @pytest.mark.parametrize(
@@ -348,15 +328,12 @@ async def test_an_image_attempt_is_unknown_once_its_request_may_have_left(
 
 @pytest.mark.parametrize("then", [200, 503], ids=["then-200", "then-503"])
 @pytest.mark.parametrize("kind", ["openai image", "azure image", "xai image", "meta image"])
-async def test_a_generation_that_may_have_run_is_never_sent_again(
-    kind: str, then: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_generation_that_may_have_run_is_never_sent_again(kind: str, then: int) -> None:
     """A paid generation is never retried automatically (RFC §25.2), and no
     config asks the SDK to, whose own default would: the first request timed
     out, and may have run and been billed. It is sent once, a ``max_retries``
     an older config still passes ignored, and its error is ambiguous: the
     attempt ``unknown``, the error not retryable."""
-    monkeypatch.setattr("openai._base_client.INITIAL_RETRY_DELAY", 0.0)
     transport = _Scripted(httpx2.ReadTimeout, then)
     client = _CALLS[kind]
     provider = client.build("https://models.example", transport, max_retries=1)
@@ -384,7 +361,7 @@ async def test_a_model_listing_that_is_not_json_raises(kind: str) -> None:
     client = _CALLS[kind]
     provider = client.build("https://models.example", httpx2.MockTransport(handler))
     try:
-        with pytest.raises(json.JSONDecodeError):
+        with pytest.raises(ProviderError, match="model listing"):
             await client.call(provider)
     finally:
         await provider.close()
@@ -411,39 +388,38 @@ async def test_an_image_status_error_says_what_the_server_answered(kind: str) ->
         assert "Image credit exhausted" in (caught.value.attempts[0].error or "")
 
 
-_ON_THE_SDK: dict[str, Callable[[Any], Any]] = {
+_TRANSPORT_CLIENTS: dict[str, Callable[[Any], Any]] = {
     **_PROVIDERS,
     **{
         kind: (lambda t, client=client: client.build("https://models.example", t))
         for kind, client in _CALLS.items()
-        if client.on_the_sdk
     },
 }
 
 
-@pytest.mark.parametrize("kind", list(_ON_THE_SDK))
+@pytest.mark.parametrize("kind", list(_TRANSPORT_CLIENTS))
 def test_an_httpx_transport_is_refused_when_the_client_is_built(kind: str) -> None:
     """The SDK's client is an httpx2 one. Given an httpx transport it lets the
     request out and fails on the response with a bare ``AssertionError``, so
     the transport is refused before any request, by a message naming httpx2."""
     with pytest.raises(TypeError, match="httpx2.AsyncBaseTransport"):
-        _ON_THE_SDK[kind](_recording(httpx, []))
+        _TRANSPORT_CLIENTS[kind](_recording(httpx, []))
 
 
-@pytest.mark.parametrize("kind", list(_ON_THE_SDK))
-async def test_an_openai_sdk_older_than_3_is_refused_with_its_version(
+@pytest.mark.parametrize("kind", list(_CALLS))
+async def test_native_providers_work_without_openai(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RoomKit installed without its extra can sit over openai 2.x, which runs
-    on httpx: there a client built, and its requests through an httpx2
-    transport failed as a lost connection. It is refused where the SDK is
-    imported, by a message naming the installed version and the extra."""
-    monkeypatch.setattr(openai, "__version__", "2.54.0")
+    import sys
 
-    with pytest.raises(ImportError, match=r"openai 2\.54\.0 is installed.*'roomkit\[\w+\]'"):
-        provider = _ON_THE_SDK[kind](_recording(httpx2, []))
-        if kind in _CALLS:  # the vision provider imports the SDK on first use
-            await _CALLS[kind].call(provider)
+    monkeypatch.setitem(sys.modules, "openai", None)
+    seen: list[Any] = []
+    provider = _TRANSPORT_CLIENTS[kind](_recording(httpx2, seen))
+    try:
+        await _CALLS[kind].call(provider)
+        assert len(seen) == 1
+    finally:
+        await provider.close()
 
 
 async def test_a_transport_of_both_packages_is_taken() -> None:

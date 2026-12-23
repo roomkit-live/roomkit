@@ -1,17 +1,13 @@
-"""Check that each long-lived vendor SDK releases its HTTP client (RMK-651).
-
-The tests use the SDK's actual HTTP client offline. Mistral and Ollama
-exercise the native close path in their own provider suites. PolarGrid
-opens a client per request and holds none between requests.
-"""
+"""Chat lifetimes are delegated to the same native client as generation."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import importlib
+from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 
-from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
@@ -19,36 +15,34 @@ from roomkit.providers.gemini.config import GeminiConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 
-Built = tuple[AIProvider, Callable[[], bool]]
-"""A provider, and whether the HTTP client its SDK opened is closed."""
-
-
-def _anthropic() -> Built:
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    return provider, provider._client.is_closed
-
-
-def _openai() -> Built:
-    provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-4.1"))
-    return provider, provider._client.is_closed
-
-
-def _gemini() -> Built:
-    provider = GeminiAIProvider(GeminiConfig(api_key="k"))
-    http = provider._http
-    assert http is not None
-    return provider, lambda: http.is_closed
-
 
 @pytest.mark.parametrize(
-    "build",
-    [_anthropic, _openai, _gemini],
-    ids=["anthropic", "openai", "gemini"],
+    ("provider_cls", "config", "vendor", "name"),
+    [
+        (OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1"), "openai", "OpenAI"),
+        (
+            AnthropicAIProvider,
+            AnthropicConfig(api_key="k", model="claude-sonnet-5-5"),
+            "anthropic",
+            "Anthropic",
+        ),
+        (GeminiAIProvider, GeminiConfig(api_key="k"), "gemini", "Gemini"),
+    ],
 )
-async def test_close_releases_the_sdk_http_client(build: Callable[[], Built]) -> None:
-    provider, is_closed = build()
-    assert not is_closed()
-
+async def test_close_releases_the_native_client(provider_cls, config, vendor, name, monkeypatch):
+    client = getattr(importlib.import_module(f"roomkit_providers.llm.{vendor}"), name)
+    close = AsyncMock()
+    monkeypatch.setattr(client, "close", close)
+    provider = provider_cls(config)
+    close.assert_not_called()
     await provider.close()
+    close.assert_awaited_once()
 
-    assert is_closed()
+
+async def test_close_releases_the_custom_transport() -> None:
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(200))
+    transport.aclose = AsyncMock()
+    provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-4.1"), transport=transport)
+    await provider.close()
+    await provider.close()
+    transport.aclose.assert_awaited_once()

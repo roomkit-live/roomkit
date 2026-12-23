@@ -106,6 +106,33 @@ async def test_conditional_tool_never_starts_early() -> None:
     assert entered.is_set()
 
 
+async def test_round_warning_reaches_text_with_a_structured_copy(streaming: bool) -> None:
+    async def read(name: str, args: dict[str, Any]) -> str:
+        call = current_tool_call()
+        assert call is not None
+        call.structured_content = {"state": "running"}
+        return "pending"
+
+    provider = _reads(streaming, 3)
+    ch = AIChannel(
+        "ai1",
+        provider=provider,
+        tool_handler=read,
+        tool_repeat_policy=ToolRepeatPolicy.CONSECUTIVE_ROUNDS,
+    )
+    run = await _turn(ch, _tools("read"))
+    results = [
+        part
+        for message in provider.calls[-1].messages
+        if message.role == "tool"
+        for part in message.content
+    ]
+    warned = ["last three tool rounds" in part.result for part in results]
+    assert warned == [False, False, True]
+    assert all(part.structured_content == {"state": "running"} for part in results)
+    assert [call.result for call in run.calls] == ["pending"] * 3
+
+
 @pytest.mark.parametrize("progress", ["result", "wait", "steer", "hook", "none"])
 async def test_round_guard_recognizes_progress(streaming: bool, progress: str) -> None:
     n = 0

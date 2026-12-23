@@ -201,10 +201,8 @@ def _utcnow() -> datetime:
 # give the stateless resampler enough context for clean interpolation.
 _STT_STREAM_BUFFER_BYTES = 3200  # 100ms at 16kHz mono 16-bit
 
-# Seconds of silence before the continuous STT audio generator closes
-# the current stream.  Triggers the Gradium drain timeout which yields
-# accumulated text as a final result.  Must be longer than the longest
-# normal intra-utterance pause (~600ms) but short enough to feel responsive.
+# After this long without input blocks, finish the audio iterator so
+# the recognizer can drain the stream. A normal pause can last about 600 ms.
 _STT_INACTIVITY_TIMEOUT_S = 1.0
 
 # A kept (diarizing) STT stream is checked against the clock whenever its audio
@@ -589,6 +587,9 @@ class VoiceChannel(
             raise ValueError("batch_mode=True requires streaming=True for STT")
         self._batch_mode = batch_mode
         self._batch_audio_buffers: dict[str, BatchBuffer] = {}
+        self._voice_hook_locks: WeakValueDictionary[tuple[str, HookTrigger], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
         # Throttle audio level hooks to ~10/sec per direction per session
         self._last_input_level_at: dict[str, float] = {}
         self._last_output_level_at: dict[str, float] = {}

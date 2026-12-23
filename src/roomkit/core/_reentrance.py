@@ -44,6 +44,7 @@ what it spawns (:func:`floors_lent_while_it_runs`).
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
@@ -75,11 +76,14 @@ class ReentryBudget:
     answers block no notice. Shared by reference between the cascades that
     draw on it."""
 
-    __slots__ = ("_hook_calls", "_passes")
+    __slots__ = ("_hook_calls", "_passes", "stream_setup")
 
     def __init__(self, passes: int) -> None:
         self._passes = passes
         self._hook_calls = passes
+        # A call and the calls its hooks adopt share the order in which
+        # their readers prepare streams, never the reading itself.
+        self.stream_setup = asyncio.Lock()
 
     def take(self) -> bool:
         """Take one pass; ``False`` once the passes are spent."""

@@ -100,11 +100,16 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], None]:
 
 
 async def classify(state: Any, questions: Any = QUESTIONS, **kwargs: Any) -> Any:
-    classifier = GeminiClassifier("k", **kwargs)
+    http = httpx2.AsyncClient()
+    client = genai.Client(
+        api_key="k", http_options={"httpx_async_client": http, "retry_options": {"attempts": 1}}
+    )
+    classifier = GeminiClassifier(client=client, **kwargs)
     try:
         return await classifier.classify(state, questions)
     finally:
         await classifier.close()
+        await http.aclose()
 
 
 async def test_questions_go_out_as_the_decisions_api_takes_them(wire: Any) -> None:
@@ -268,4 +273,4 @@ def test_it_needs_a_key_or_a_client() -> None:
 def test_without_the_sdk_it_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "google.genai.decisions", None)
     with pytest.raises(ImportError, match=r"roomkit\[gemini\]"):
-        GeminiClassifier("k")
+        GeminiClassifier(client=object())

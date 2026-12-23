@@ -25,6 +25,7 @@ from uuid import uuid4
 import pytest
 
 from roomkit import AddressLinkedError, EventNotFoundError, IdentityNotFoundError, RoomKit
+from roomkit.core.exceptions import RoomNotFoundError
 from roomkit.core.mixins.verification import HELD_KEY
 from roomkit.models.channel import ChannelBinding, RateLimit, RetryPolicy
 from roomkit.models.enums import ChannelType, EventType, RoomStatus
@@ -44,6 +45,28 @@ pytestmark = [
     pytest.mark.skipif(POSTGRES_DSN is None, reason="POSTGRES_DSN not set"),
     pytest.mark.asyncio,
 ]
+
+
+async def test_postgres_store_contract() -> None:
+    from contextlib import AsyncExitStack
+
+    from roomkit.store.postgres import PostgresStore
+    from roomkit.testing import check_conversation_store
+    from tests.postgres_schema import fresh_schema
+
+    async with AsyncExitStack() as schemas:
+
+        async def open_store() -> PostgresStore:
+            # The checker has closed the previous store. Keep at most one
+            # schema open. The stack also drops the final schema on failure.
+            await schemas.aclose()
+            assert POSTGRES_DSN is not None
+            dsn = await schemas.enter_async_context(fresh_schema(POSTGRES_DSN))
+            opened = PostgresStore(dsn=dsn)
+            await opened.init(min_size=1, max_size=2)
+            return opened
+
+        await check_conversation_store(open_store)
 
 
 @pytest.fixture
@@ -2670,18 +2693,14 @@ async def test_an_add_holds_its_room_so_that_no_stream_of_them_starves_a_commit(
 
 
 @pytest.mark.parametrize("adding", ["add_event", "add_event_auto_index"])
-async def test_an_add_to_a_missing_room_stays_the_foreign_key_s_refusal(
-    store, adding: str
-) -> None:
-    """Holding the room first finds no row and refuses nothing itself: the refusal is
-    still the write's, and stores nothing."""
-    import asyncpg
+async def test_an_add_to_a_missing_room_rolls_back_its_sequence(store, adding: str) -> None:
+    """An add refused by the room foreign key leaves no sequence behind."""
 
     if adding == "add_event":
         added = store.add_event(_make_event(room_id="gone", index=7))
     else:
         added = store.add_event_auto_index("gone", _make_event(room_id="gone"))
-    with pytest.raises(asyncpg.ForeignKeyViolationError):
+    with pytest.raises(RoomNotFoundError):
         await added
     async with store._pool.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM event_sequences") == 0
@@ -2911,7 +2930,7 @@ async def test_a_room_deleted_and_created_again_under_its_adds_never_deadlocks()
         while not stop.is_set():
             try:
                 await store.add_event_auto_index(room_id, _make_event(room_id=room_id))
-            except asyncpg.ForeignKeyViolationError:
+            except RoomNotFoundError:
                 pass
             except asyncpg.DeadlockDetectedError as error:
                 killed.append(error)

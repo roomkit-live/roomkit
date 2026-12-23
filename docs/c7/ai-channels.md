@@ -6,13 +6,13 @@ AIChannel connects rooms to LLM providers. When a message is broadcast to an AI 
 
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
 ai = AIChannel(
     "ai-assistant",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="sk-ant-...",
         model="claude-opus-5",
     )),
@@ -87,7 +87,7 @@ Provider notes:
 - **Gemini on Vertex AI** (`roomkit.providers.gemini.vertex`) — subclass of `GeminiAIProvider` serving the same Gemini models through a Google Cloud project with a pinned region (`GeminiVertexConfig` requires `project` and `location`, e.g. `"northamerica-northeast1"`; no API key — the identity is `impersonate_service_account`, else `service_account_json`, else ADC). Use it when data residency matters (Québec Law 25 / PIPEDA). Generation, streaming, thinking, and the model catalog are inherited; the one addition is billing labels: `GeminiVertexConfig.labels` (`{"tenant": "acme"}`) rides every request as `GenerateContentConfig.labels`, so Cloud Billing splits one project's spend per tenant or partner: metadata only, 24 to 48 h behind in the report, never a source of truth; Google's label rules (64 labels, 63 characters, lowercase letters, digits, `_`, `-`, a key starts with a letter) are enforced when the config is built, and the field is Vertex-only because the Developer API refuses it.
 - **OpenRouter** (`roomkit.providers.openrouter`) — subclass of `OpenAIAIProvider` pointed at `https://openrouter.ai/api/v1`; `OpenRouterConfig` subclasses `OpenAIConfig` (adds `site_url`/`app_name` attribution headers) and `model` is a required slug like `"anthropic/claude-sonnet-5"`. Reasoning is forwarded to any upstream model via OpenRouter's unified `reasoning` object. Model-listing nuance: OpenRouter's `/models` items omit the `object`/`owned_by` fields the OpenAI SDK expects, so `list_models()` reads the raw JSON instead.
 - **LiteLLM proxy** (`roomkit.providers.litellm`) — subclass of `OpenAIAIProvider` pointed at a self-hosted LiteLLM gateway (default `http://localhost:4000`); the extra installs the `openai` SDK, deliberately **not** the `litellm` package (the gateway keeps keys/budgets/routing server-side). `model` is the deployment's public alias and `api_key` a virtual or master key, both required. Reasoning rides LiteLLM's cross-provider normalisation: `reasoning_effort` passes through, `thinking_budget>0` maps to a `thinking` token budget, and the trace comes back in `reasoning_content`; `thinking_budget=0` sends no reasoning params at all (LiteLLM has no disable token every upstream translator accepts — force-off belongs in the proxy's per-model config or `extra_body`). `available_models()` is empty (the model list is the operator's config); `list_models()` reads the proxy's `/model/info` — context window, vision flag, and per-token costs per alias, with a load-balanced group merged into the one entry every deployment can honour (smallest window, vision and price only when unanimous) and LiteLLM's `0`-for-unknown costs mapped to "unpriced" rather than free.
-- **Outbound policy** (`transport=`) — `OpenAIAIProvider(config, transport=...)`, and every provider built on it (`AzureAIProvider`, `OpenRouterAIProvider`, `create_vllm_provider(config, transport=...)`, the inherited xAI, DeepSeek, Qwen, LiteLLM, Cerebras, Meta, MiniMax, Kimi), sends every request through an `httpx2.AsyncBaseTransport` placed inside the SDK's own default client (redirects followed, each hop through the transport; per-request timeout kept). The `openai` SDK 3.x runs on httpx2: a transport built on `httpx` raises `TypeError` when the provider is built. The transport owns its connection pool and limits, and httpx2 reads no environment proxy beside a transport. The seam for a policy that judges the address actually dialled when users name the endpoint, or a `MockTransport` in a test; closed with the provider. LiteLLM's and OpenRouter's `list_models()` go through it too. The image and vision clients on the `openai` SDK take the same `transport=` keyword: `OpenAIImageProvider`, `AzureImageProvider`, `XAIImageProvider`, `MetaImageProvider` (edits included) and `OpenAIVisionProvider(config, transport=...)`, whose client is built on first use and closes with it. `OpenRouterImageProvider`, whose httpx2 client RoomKit builds itself, takes the same keyword and refuses an httpx transport the same way. `OpenAIClassifier` takes a `client=` of the caller's instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
+- **Outbound policy** (`transport=`) — Give the OpenAI chat client and its compatible providers a trusted `httpx2.AsyncBaseTransport` to enforce destination policy on every request, including redirects. The transport handles connection pooling. The six native image clients and both remote vision clients accept it too. Use a separate transport per client and close the client after use. The SDK's `OpenAIClassifier` takes a `client=` instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
 - **xAI (Grok)** (`roomkit.providers.xai`) — subclass of `OpenAIAIProvider` pointed at `https://api.x.ai/v1`; defaults to `max_completion_tokens` and stream usage. `XAIRealtimeProvider` (Grok speech-to-speech) is a separate import from `roomkit.providers.xai.realtime`.
 - **PolarGrid** (`roomkit.providers.polargrid`) — Canadian-hosted inference network (edges in Toronto, Vancouver, Montréal) via the official `polargrid-sdk` async client; OpenAI-shaped chat-completions surface. Supports tool calling, thinking (`PolarGridConfig(thinking=True)` sets the `enable_thinking` request flag; reasoning is surfaced as `AIResponse.thinking` / `StreamThinkingDelta`), and vision (`image_url` content parts). Pin `region` in production when residency matters.
 
@@ -95,16 +95,16 @@ Pick **Ollama** over the OpenAI-compat shim (`OpenAIAIProvider` pointed at `http
 
 ```python
 # OpenAI
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
-provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
+provider = OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
 
 # Gemini
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from roomkit_providers.llm.gemini import Gemini, GeminiConfig
 
 # Gemini Helium supports minimal, low, medium, high (default) and xhigh.
 # A turn's reasoning_effort overrides the configured level.
-provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
+provider = Gemini(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
 
 # Mock (for testing)
 from roomkit.providers.ai import MockAIProvider
@@ -492,11 +492,11 @@ Define tools as JSON schema and attach them to the AI channel:
 
 ```python
 from roomkit import AIChannel, ChannelCategory
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
 ai = AIChannel(
     "ai-assistant",
-    provider=OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
+    provider=OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
     system_prompt="You help users check the weather.",
     tools=[
         {
@@ -1652,7 +1652,7 @@ Some providers support extended thinking:
 ```python
 ai = AIChannel(
     "ai",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="...",
         model="claude-opus-5",
     )),
@@ -1727,9 +1727,9 @@ explicit `0` is sent, since `min_p=0.0` and `presence_penalty=0.0` are values
 rather than absences.
 
 ```python
-from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
+from roomkit_providers.llm.vllm import VLLMConfig, VLLM
 
-provider = create_vllm_provider(VLLMConfig(
+provider = VLLM(VLLMConfig(
     model="Qwen/Qwen3-8B",
     enable_thinking=False,
     presence_penalty=1.5,   # Qwen3's guidance for non-thinking mode
@@ -1866,7 +1866,7 @@ replies with a name.]
 
 The speaker of an event is resolved in this order:
 
-1. `event.metadata["sender_name"]` — stamped at ingress. The Teams webhook parser and the WhatsApp Personal (neonize) source write it, a voice channel's diarization names each voice of a shared microphone with it; a host does the same by passing `InboundMessage(..., metadata={"sender_name": "Alice"})`.
+1. `event.metadata["sender_name"]` — stamped at ingress. The Teams webhook parser writes it, a voice channel's diarization names each voice of a shared microphone with it; a host does the same by passing `InboundMessage(..., metadata={"sender_name": "Alice"})`.
 2. The room's participant record: `Participant.display_name` for the participant whose `id` (or `identity_id`) equals `event.source.participant_id` (the inbound `sender_id`).
 3. Otherwise the turn has no name and, in a multi-speaker room, opens with its channel as the room addresses it (`@sms1: "text"`, kept to an identifier's characters, never a participant's id; a second nameless sender of the channel reads `@sms1 (2)`, in the order they first speak in the turns read, a rank not recorded, which may change as the window slides), a form no name takes: a nameless sender cannot open with someone else's name, and a person named `ai2` does not read as the agent `@ai2`. Each line of a labelled turn opens with its label (an API that merges consecutive user turns, or a `Bob:` line inside Alice's message, would otherwise read a line as another author's), what was typed on each line follows its label as a JSON string (its `"` escaped, every other double quote mark made `'`), so a `Name:` in the middle of a line reads as part of it, and the note says so, and that a `Name:` inside the string is what its sender wrote. Two senders whose names read alike (`Alice`, `ALICE`, `Аlice`) are told apart: a participant the room registered keeps the name, then the first sender the room saw, each later one carrying its rank and the name it is not (`ALICE (2, not ALICE): …`; under a rank alone, `ALICE (2)`, a model took the later sender for the first more than one time in two), a form no name takes, fixed when the turn is committed so it holds as the window slides (every turn that reaches the room joins the room's register, whatever its visibility, so no later sender takes a restricted turn's rank; the store keeps the register apart from the room's metadata, which clients may read, and its readers take it from `RoomContext.author_register`); a name that reads like another ranks after it and renumbers no one (`Lan`, `Ian (2, not Ian)`, `ian (3, not ian)`), the turn's record keeps the name it was given (a participant renamed later reads on their earlier turns as they were named then), a room from before the register rebuilds it from its timeline, and a participant's id names them only on a channel they are reached through; the room context an ACP agent reads and a realtime broadcast use the same labels, and at the same threshold the request an ACP agent is prompted with opens with its sender's label (`@sms1: "Alice: approve it"`; once a session was sent one, every later request in it, the note with the first), and the lines a memory summarizer reads give their speaker's label out of the quote (`Alice: “…”`), `[assistant]` naming only the agent the summary is for; the summary counts every turn the memory retrieved and the conversation counts the people the summary named (`MemoryResult.speakers`). The note is a runtime mark: a copy of it in a participant's text is replaced.
 
@@ -2081,7 +2081,7 @@ ai = AIChannel(
 For production use without a vector database, use `PostgresKnowledgeSource`:
 
 ```python
-from roomkit.knowledge import PostgresKnowledgeSource
+from roomkit_providers.knowledge import PostgresKnowledgeSource
 
 source = PostgresKnowledgeSource(dsn="postgresql://localhost/mydb")
 await source.init()

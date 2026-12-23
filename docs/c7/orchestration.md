@@ -279,7 +279,8 @@ agent that asked a question takes the next message even when it is a new
 request for someone else:
 
 ```python
-from roomkit import ClassifierDispatchPolicy, Discussion, JevClassifier
+from roomkit import ClassifierDispatchPolicy, Discussion
+from roomkit_providers.classifiers.jev import JevClassifier
 
 Discussion(
     agents=[investigator, sre, dev, comms],  # Agents: name and description tell who does what

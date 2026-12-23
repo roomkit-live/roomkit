@@ -342,7 +342,7 @@ __all__ = [
 
 
 def get_deepgram_provider() -> type:
-    """Get DeepgramSTTProvider class (requires httpx, websockets)."""
+    """Get the native DeepgramSTTProvider class (requires roomkit-providers>=0.9.0)."""
     from roomkit.voice.stt.deepgram import DeepgramSTTProvider
 
     return DeepgramSTTProvider
@@ -384,7 +384,7 @@ def get_gemini_transcribe_config() -> type:
 
 
 def get_gradium_stt_provider() -> type:
-    """Get GradiumSTTProvider class (requires gradium)."""
+    """Get GradiumSTTProvider class (requires roomkit-providers)."""
     from roomkit.voice.stt.gradium import GradiumSTTProvider
 
     return GradiumSTTProvider
@@ -398,7 +398,7 @@ def get_gradium_stt_config() -> type:
 
 
 def get_meta_stt_provider() -> type:
-    """Get MetaSTTProvider class (requires websockets)."""
+    """Get the native Meta STT provider (requires roomkit-providers>=0.8.0)."""
     from roomkit.voice.stt.meta import MetaSTTProvider
 
     return MetaSTTProvider
@@ -489,15 +489,15 @@ def get_mount_fastrtc_voice() -> Any:
 
 
 def get_sherpa_onnx_stt_provider() -> type:
-    """Get SherpaOnnxSTTProvider class (requires sherpa-onnx)."""
-    from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTProvider
+    """Get SherpaOnnxSTTProvider class (requires roomkit-providers)."""
+    from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTProvider
 
     return SherpaOnnxSTTProvider
 
 
 def get_sherpa_onnx_stt_config() -> type:
     """Get SherpaOnnxSTTConfig class."""
-    from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTConfig
+    from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig
 
     return SherpaOnnxSTTConfig
 

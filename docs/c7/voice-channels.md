@@ -65,9 +65,9 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramConfig` | `roomkit[deepgram]` |
-| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
-| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit[gradium]` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
+| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
+| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
 | Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
 | Mock | `MockSTTProvider` | — | built-in |
@@ -78,12 +78,26 @@ and one final when the audio iterator ends. Configure a pipeline VAD, or
 `batch_mode=True` with explicit `flush_stt()`; it has no native endpointing,
 language detection or diarization. Streams last at most 120 seconds.
 
-Use lazy loaders to avoid import-time dependency checks:
+Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
+`roomkit_providers.stt.sherpa_onnx`. Select a downloaded model with
+`SherpaOnnxSTTConfig.from_local_model(name)` or supply trusted local
+file paths by keyword. Transducers support streaming. Parakeet TDT,
+Whisper and Moonshine v2 accept complete utterances and batch previews.
+Use mono PCM16 and a 2.0.4 runtime.
+
+Import `GradiumSTTConfig` and `GradiumSTTProvider` from
+`roomkit_providers.stt.gradium`. Supply `api_key=` by name and feed decoded
+mono PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz. By default, the recognizer
+connects on the first block and requests a flush after three consecutive
+inactivity predictions above 0.5. The matching acknowledgement confirms
+the turn. Use `roomkit[gradium]` for both recognition and synthesis.
+
+For Deepgram, use the native provider directly.
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(
+stt = DeepgramSTTProvider(DeepgramSTTConfig(
     api_key="...",
     model="nova-2",
     language="en",
@@ -121,7 +135,7 @@ from roomkit import STTLanguageLock, VoiceChannel
 
 voice = VoiceChannel(
     "voice",
-    stt=DeepgramSTTProvider(DeepgramConfig(api_key="...", model="nova-3", language="multi")),
+    stt=DeepgramSTTProvider(DeepgramSTTConfig(api_key="...", model="nova-3", language="multi")),
     backend=backend,
     pipeline=AudioPipelineConfig(),
     stt_language_lock=STTLanguageLock(

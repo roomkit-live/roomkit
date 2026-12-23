@@ -40,7 +40,7 @@ class LlamaCppConfig(BaseModel):
             tool results count against it.
         gpu_layers: Layers offloaded to the GPU (``-ngl``). ``None`` lets
             llama.cpp fit as many as the GPU holds; ``0`` runs on the CPU only.
-        max_tokens: Maximum tokens in one response.
+        max_tokens: Maximum tokens in one response, reasoning included.
         enable_thinking: Turn a reasoning model's thinking on or off through
             its chat template. ``None`` keeps the model's default.
         binary: A ``llama-server`` to use instead of the pinned download
@@ -63,7 +63,7 @@ class LlamaCppConfig(BaseModel):
     model: str
     context_size: int = Field(default=8192, gt=0)
     gpu_layers: int | None = Field(default=None, ge=0)
-    max_tokens: int = Field(default=1024, gt=0)
+    max_tokens: int = Field(default=4096, gt=0)
     enable_thinking: bool | None = None
     binary: str | None = None
     variant: str | None = None

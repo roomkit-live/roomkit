@@ -39,7 +39,8 @@ def endpoint(monkeypatch: pytest.MonkeyPatch, sms_wire: SMSWire) -> SMSWire:
 
     port = urlsplit(sms_wire.url).port
 
-    def create(vendor: str, config: str, secrets: Any) -> Any:
+    def create(vendor: str, config: str, secrets: Any, transport: bool = False) -> Any:
+        assert not transport
         return _native._http_replaying(vendor, config, secrets, "{}", "127.0.0.1", port)
 
     monkeypatch.setattr(_native, "http_provider", create)
@@ -317,7 +318,7 @@ async def test_room_delivers_one_signed_reply_to_the_bound_recipient(endpoint: S
         await kit.close()
 
 
-async def test_explicit_transport_never_needs_the_native_client(
+async def test_webhook_requires_native_package_even_with_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setitem(sys.modules, "roomkit_providers.http.webhook", None)
@@ -326,6 +327,14 @@ async def test_explicit_transport_never_needs_the_native_client(
         WebhookHTTPProvider(config)
     with pytest.raises(ImportError, match="roomkit-providers"):
         parse_http_webhook({"sender_id": "user"}, "web")
+
+    with pytest.raises(ImportError, match="roomkit-providers"):
+        WebhookHTTPProvider(config, transport=httpx2.MockTransport(lambda _: httpx2.Response(200)))
+
+
+@requires_native
+async def test_explicit_transport_receives_the_native_signed_request() -> None:
+    config = HTTPProviderConfig(webhook_url="https://93.184.216.34/hook", secret="private-key")
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         expected = hmac.new(b"private-key", request.content, hashlib.sha256).hexdigest()

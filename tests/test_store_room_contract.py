@@ -28,7 +28,7 @@ from roomkit.models.enums import ChannelType, RoomStatus
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.models.store_filter import EventFilter
-from roomkit.models.task import Task
+from roomkit.models.task import Observation, Task
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from tests.conftest import make_event
@@ -150,6 +150,52 @@ async def test_a_write_naming_what_the_store_lacks_is_refused(
         assert await contract_store.list_tasks(room.id) == []
     finally:
         await contract_store.delete_room(room.id)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "add_binding",
+        "update_binding",
+        "add_event",
+        "add_event_auto_index",
+        "commit_event",
+        "add_task",
+        "add_observation",
+    ],
+)
+async def test_a_write_to_a_missing_room_leaves_nothing(
+    contract_store: ConversationStore, write: str
+) -> None:
+    """A later room with the same id starts empty, even its event sequence."""
+    missing = uuid4().hex
+    binding = ChannelBinding(room_id=missing, channel_id="sms", channel_type=ChannelType.SMS)
+    event = make_event(room_id=missing, index=7, idempotency_key="first")
+    task = Task(id=uuid4().hex, room_id=missing, title="Check")
+    note = Observation(id=uuid4().hex, room_id=missing, channel_id="sms", content="Note")
+    writes: dict[str, Callable[[], Awaitable[object]]] = {
+        "add_binding": lambda: contract_store.add_binding(binding),
+        "update_binding": lambda: contract_store.update_binding(binding),
+        "add_event": lambda: contract_store.add_event(event),
+        "add_event_auto_index": lambda: contract_store.add_event_auto_index(missing, event),
+        "commit_event": lambda: contract_store.commit_event(missing, event),
+        "add_task": lambda: contract_store.add_task(task),
+        "add_observation": lambda: contract_store.add_observation(note),
+    }
+
+    with pytest.raises(RoomNotFoundError):
+        await writes[write]()
+
+    assert await contract_store.get_event(event.id) is None
+    assert await contract_store.get_task(task.id) is None
+    await contract_store.create_room(Room(id=missing))
+    try:
+        assert await contract_store.list_bindings(missing) == []
+        assert await contract_store.list_observations(missing) == []
+        assert await contract_store.list_events(missing) == []
+        assert (await contract_store.commit_event(missing, event)).index == 0
+    finally:
+        await contract_store.delete_room(missing)
 
 
 async def test_a_participant_is_added_once(contract_store: ConversationStore) -> None:

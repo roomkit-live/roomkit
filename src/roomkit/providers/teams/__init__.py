@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.teams.base import TeamsProvider
 from roomkit.providers.teams.conversation_store import (
     ConversationReferenceStore,
@@ -46,3 +47,15 @@ __all__ = [
     "parse_teams_reactions",
     "parse_teams_webhook",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "BotFrameworkTeamsProvider": "roomkit_providers.teams.botframework.BotFrameworkTeams",
+        "TeamsConfig": "roomkit_providers.teams.botframework.TeamsConfig",
+        "is_bot_added": "roomkit_providers.teams.botframework.is_bot_added",
+        "parse_teams_activity": "roomkit_providers.teams.botframework.parse_teams_activity",
+        "parse_teams_reactions": "roomkit_providers.teams.botframework.parse_teams_reactions",
+        "parse_teams_webhook": "roomkit_providers.teams.botframework.parse_teams_webhook",
+    },
+)

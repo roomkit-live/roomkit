@@ -2,20 +2,9 @@
 
 from __future__ import annotations
 
-import importlib
-
 import pytest
 
 import roomkit.sources as sources_mod
-
-
-def _neonize_available() -> bool:
-    """Check if neonize can be imported without errors."""
-    try:
-        importlib.import_module("roomkit.sources.neonize")
-        return True
-    except Exception:
-        return False
 
 
 class TestLazyImports:
@@ -31,9 +20,8 @@ class TestLazyImports:
         result = sources_mod.SSESource
         assert result is SSESource
 
-    @pytest.mark.skipif(not _neonize_available(), reason="neonize has protobuf conflict")
     def test_whatsapp_personal_source(self) -> None:
-        from roomkit.sources.neonize import WhatsAppPersonalSourceProvider
+        from roomkit_providers.whatsapp.personal import WhatsAppPersonalSourceProvider
 
         result = sources_mod.WhatsAppPersonalSourceProvider
         assert result is WhatsAppPersonalSourceProvider

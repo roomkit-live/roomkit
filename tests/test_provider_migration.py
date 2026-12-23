@@ -1,0 +1,284 @@
+"""The deprecated names are a migration path, not a requirement for native users."""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    ("package", "old", "module", "new"),
+    [
+        ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
+        ("roomkit.voice.stt", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        ("roomkit.voice.stt", "SherpaOnnxSTTConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
+        ("roomkit.voice.stt", "SherpaOnnxSTTProvider", "stt.sherpa_onnx", "SherpaOnnxSTTProvider"),
+        ("roomkit.voice.stt.gradium", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
+        ("roomkit.voice.stt.gradium", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
+        (
+            "roomkit.voice.stt.sherpa_onnx",
+            "SherpaOnnxSTTConfig",
+            "stt.sherpa_onnx",
+            "SherpaOnnxSTTConfig",
+        ),
+        (
+            "roomkit.voice.stt.sherpa_onnx",
+            "SherpaOnnxSTTProvider",
+            "stt.sherpa_onnx",
+            "SherpaOnnxSTTProvider",
+        ),
+        ("roomkit.voice.stt", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
+        ("roomkit.voice.stt", "DeepgramSTTProvider", "stt.deepgram", "DeepgramSTTProvider"),
+        ("roomkit.voice.stt.deepgram", "DeepgramConfig", "stt.deepgram", "DeepgramSTTConfig"),
+        (
+            "roomkit.voice.stt.deepgram",
+            "DeepgramSTTProvider",
+            "stt.deepgram",
+            "DeepgramSTTProvider",
+        ),
+        ("roomkit.voice.stt", "MetaSTTConfig", "stt.meta", "MetaSttConfig"),
+        ("roomkit.voice.stt", "MetaSTTProvider", "stt.meta", "MetaSttProvider"),
+        ("roomkit.voice.stt", "MetaSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.meta", "MetaSTTConfig", "stt.meta", "MetaSttConfig"),
+        ("roomkit.voice.stt.meta", "MetaSTTProvider", "stt.meta", "MetaSttProvider"),
+        ("roomkit.voice.stt.meta", "MetaSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.meta_protocol", "MetaSTTError", "stt", "STTError"),
+        ("roomkit", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit.store", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit.store", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit.store.sqlite", "SQLiteStore", "store", "SQLiteStore"),
+        ("roomkit.store.sqlite", "SQLiteSchemaError", "store", "SQLiteSchemaError"),
+        ("roomkit", "RedisTurnBackend", "turns", "RedisTurnBackend"),
+        ("roomkit.turns", "RedisTurnBackend", "turns", "RedisTurnBackend"),
+        ("roomkit.delivery", "RedisDeliveryBackend", "delivery", "RedisDeliveryBackend"),
+        ("roomkit.orchestration", "RedisStatusBackend", "orchestration", "RedisStatusBackend"),
+        ("roomkit.realtime", "RedisRealtimeBackend", "realtime", "RedisRealtimeBackend"),
+        ("roomkit.knowledge", "PostgresKnowledgeSource", "knowledge", "PostgresKnowledgeSource"),
+        ("roomkit.store", "PostgresAdvisoryLockManager", "store", "PostgresAdvisoryLockManager"),
+        ("roomkit.store", "PostgresSchemaError", "store", "PostgresSchemaError"),
+        ("roomkit.store", "PostgresStore", "store", "PostgresStore"),
+        ("roomkit.telemetry", "OpenTelemetryProvider", "telemetry", "OpenTelemetryProvider"),
+        ("roomkit.telemetry", "PyroscopeProfiler", "telemetry", "PyroscopeProfiler"),
+        ("roomkit.providers.openai", "OpenAIAIProvider", "llm.openai", "OpenAI"),
+        (
+            "roomkit.providers.twilio",
+            "TwilioWhatsAppProvider",
+            "whatsapp.twilio",
+            "TwilioWhatsApp",
+        ),
+        ("roomkit.providers.http", "parse_http_webhook", "http.webhook", "parse_http_webhook"),
+        ("roomkit.video", "GeminiVisionProvider", "vision.gemini", "GeminiVision"),
+    ],
+)
+def test_migrated_export_names_the_replacement(
+    package: str, old: str, module: str, new: str
+) -> None:
+    source = importlib.import_module(package)
+    with pytest.warns(FutureWarning) as caught:
+        exported = getattr(source, old)
+    assert len(caught) == 1
+    assert f"from roomkit_providers.{module} import {new}" in str(caught[0].message)
+    assert "will be removed" in str(caught[0].message)
+    assert Path(caught[0].filename) == Path(__file__)
+    assert callable(exported)
+    message = str(caught[0].message)
+    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT")):
+        assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
+    elif old.startswith("SQLite"):
+        from roomkit_providers import store
+
+        assert exported is getattr(store, new)
+    elif old.startswith("Redis"):
+        assert "client=" in message
+    elif old.startswith("Postgres") and old != "PostgresSchemaError":
+        assert "pool=" in message
+
+
+def test_from_import_warns_once_and_keeps_its_type() -> None:
+    with pytest.warns(FutureWarning) as caught:
+        from roomkit.providers.openai import OpenAIConfig
+    from roomkit.providers.openai.config import OpenAIConfig as Definition
+
+    assert len(caught) == 1
+    assert OpenAIConfig is Definition
+
+
+def test_shared_interfaces_and_mocks_are_not_deprecated() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        from roomkit.classifiers import Classifier, MockClassifier
+        from roomkit.providers.whatsapp import MockWhatsAppProvider, WhatsAppProvider
+
+    assert issubclass(MockClassifier, Classifier)
+    assert issubclass(MockWhatsAppProvider, WhatsAppProvider)
+
+
+@pytest.mark.skipif(importlib.util.find_spec("roomkit_providers") is None, reason="optional wheel")
+def test_native_entry_points_do_not_issue_migration_warnings() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+        from roomkit_providers.whatsapp.twilio import TwilioConfig, TwilioWhatsApp
+
+    assert all(callable(t) for t in (OpenAI, OpenAIConfig, TwilioConfig, TwilioWhatsApp))
+
+
+@pytest.mark.parametrize("operation", ["classifier", "webhook"])
+def test_outdated_binding_names_the_upgrade(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    providers = pytest.importorskip("roomkit_providers")
+    from roomkit.classifiers import OpenAIClassifier
+    from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
+
+    monkeypatch.setattr(providers, "__version__", "0.5.0")
+    with pytest.raises(ImportError, match=r"roomkit-providers>=0\.6\.0.*0\.5\.0"):
+        if operation == "classifier":
+            OpenAIClassifier(client=object())
+        else:
+            WebhookHTTPProvider(HTTPProviderConfig(webhook_url="https://93.184.216.34/hook"))
+
+
+def test_vllm_factory_keeps_resolvable_type_hints() -> None:
+    from typing import get_type_hints
+
+    with pytest.warns(FutureWarning):
+        from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
+
+    assert get_type_hints(create_vllm_provider)["config"] is VLLMConfig
+
+
+def test_telemetry_uses_the_installed_provider_classes() -> None:
+    from roomkit_providers.telemetry import OpenTelemetryProvider, PyroscopeProfiler
+
+    telemetry = importlib.import_module("roomkit.telemetry")
+    for provider in (OpenTelemetryProvider, PyroscopeProfiler):
+        with pytest.warns(FutureWarning, match="roomkit_providers.telemetry") as caught:
+            alias = getattr(telemetry, provider.__name__)
+        assert len(caught) == 1
+        assert alias is provider
+
+
+def test_sqlite_is_required_only_when_requested() -> None:
+    """A minimal installation keeps the in-memory store and explains the upgrade."""
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+sys.modules["roomkit_providers"] = None
+from roomkit import InMemoryStore, RoomKit
+from roomkit.store import written
+try:
+    from roomkit import SQLiteStore
+except ImportError as exc:
+    assert "roomkit-providers>=0.7.0" in str(exc), exc
+    assert "0.126.0" in str(exc), exc
+else:
+    raise AssertionError("loaded SQLite without the native package")
+""",
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_meta_stt_explains_missing_or_old_native_package(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+if sys.argv[1] == "True":
+    sys.modules["roomkit_providers.stt"] = ModuleType("roomkit_providers.stt")
+else:
+    sys.modules["roomkit_providers"] = None
+from roomkit.voice.stt import MockSTTProvider
+try:
+    from roomkit.voice.stt import MetaSTTConfig
+except ImportError as exc:
+    assert "roomkit-providers>=0.8.0" in str(exc), exc
+else:
+    raise AssertionError("loaded Meta without the required native package")
+""",
+            str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_deepgram_stt_requires_native_nova_options(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+
+if sys.argv[1] == "True":
+    old = ModuleType("roomkit_providers.stt.deepgram")
+    old.DeepgramSTTConfig = type("DeepgramSTTConfig", (), {"model_fields": {"model": None}})
+    old.DeepgramSTTProvider = object
+    sys.modules[old.__name__] = old
+else:
+    sys.modules["roomkit_providers"] = None
+from roomkit.voice.stt import MockSTTProvider
+try:
+    from roomkit.voice.stt import DeepgramConfig
+except ImportError as exc:
+    assert "roomkit-providers>=0.9.0" in str(exc), exc
+else:
+    raise AssertionError("loaded Deepgram without native Nova support")
+""",
+            str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("module", "vendor", "version"),
+    [("gradium", "Gradium", "0.10.0"), ("sherpa_onnx", "SherpaOnnx", "0.11.0")],
+)
+@pytest.mark.parametrize("missing_package", [True, False])
+def test_native_recognizer_is_required_only_on_use(
+    module: str, vendor: str, version: str, missing_package: bool
+) -> None:
+    missing = "roomkit_providers" if missing_package else f"roomkit_providers.stt.{module}"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+missing, vendor, version = sys.argv[1:]
+sys.modules[missing] = None
+from roomkit.voice import stt, tts
+from roomkit.voice.stt import MockSTTProvider
+getattr(tts, f"{vendor}TTSConfig")
+try:
+    getattr(stt, f"{vendor}STTProvider")
+except ImportError as exc:
+    assert f"roomkit-providers>={version}" in str(exc), exc
+else:
+    raise AssertionError(f"loaded {vendor} STT without the native recognizer")
+""",
+            missing,
+            vendor,
+            version,
+        ],
+        check=True,
+    )

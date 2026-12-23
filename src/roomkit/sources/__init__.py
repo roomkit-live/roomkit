@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.sources.base import (
     BaseSourceProvider,
     EmitCallback,
@@ -16,6 +17,8 @@ from roomkit.sources.base import (
 )
 
 if TYPE_CHECKING:
+    from roomkit_providers.whatsapp.personal import WhatsAppPersonalSourceProvider
+
     from roomkit.sources.buzz import (
         KIND_HUDDLE_STARTED,
         BuzzRelaySource,
@@ -23,7 +26,6 @@ if TYPE_CHECKING:
         parse_buzz_event,
     )
     from roomkit.sources.discord import DiscordGatewaySource, parse_discord_message
-    from roomkit.sources.neonize import WhatsAppPersonalSourceProvider
     from roomkit.sources.sse import SSESource
     from roomkit.sources.websocket import WebSocketSource
 else:
@@ -35,7 +37,7 @@ else:
             "KIND_HUDDLE_STARTED": "roomkit.sources.buzz",
             "SSESource": "roomkit.sources.sse",
             "WebSocketSource": "roomkit.sources.websocket",
-            "WhatsAppPersonalSourceProvider": "roomkit.sources.neonize",
+            "WhatsAppPersonalSourceProvider": "roomkit_providers.whatsapp.personal",
             "huddle_announcement_parser": "roomkit.sources.buzz",
             "parse_buzz_event": "roomkit.sources.buzz",
             "parse_discord_message": "roomkit.sources.discord",
@@ -62,3 +64,16 @@ __all__ = [
     "parse_buzz_event",
     "parse_discord_message",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "BuzzRelaySource": "roomkit_providers.buzz.relay.BuzzRelay",
+        "DiscordGatewaySource": "roomkit_providers.discord.bot.DiscordGateway",
+        "WhatsAppPersonalSourceProvider": (
+            "roomkit_providers.whatsapp.personal.WhatsAppPersonalSourceProvider"
+        ),
+        "parse_buzz_event": "roomkit_providers.buzz.relay.parse_buzz_event",
+        "parse_discord_message": "roomkit_providers.discord.bot.parse_discord_message",
+    },
+)

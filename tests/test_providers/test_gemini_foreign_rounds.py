@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 
 import pytest
-from google.genai import types
 
 from roomkit.providers.ai.base import (
     AIImagePart,
@@ -23,7 +22,7 @@ from roomkit.providers.ai.base import (
 )
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.gemini.request import format_messages
+from tests.test_providers.chat_http import gemini_contents
 from tests.text_conformance.scenario import PNG
 
 
@@ -43,18 +42,18 @@ def _round(call_id: str, *, signed: bool = False) -> list[AIMessage]:
     ]
 
 
-def _calls(contents: list[types.Content]) -> list[str]:
-    return [p.function_call.name for c in contents for p in c.parts or [] if p.function_call]
+def _calls(contents: list[dict]) -> list[str]:
+    return [p["functionCall"]["name"] for c in contents for p in c["parts"] if "functionCall" in p]
 
 
-def _texts(contents: list[types.Content]) -> list[str]:
-    return [p.text for c in contents for p in c.parts or [] if p.text]
+def _texts(contents: list[dict]) -> list[str]:
+    return [p["text"] for c in contents for p in c["parts"] if p.get("text")]
 
 
 def test_a_foreign_round_of_the_current_turn_goes_back_as_text() -> None:
     messages = [AIMessage(role="user", content="go"), *_round("c1")]
 
-    contents = format_messages(types, messages, signed_calls=True)
+    contents = gemini_contents(messages)
 
     assert _calls(contents) == []
     assert 'I called lookup({"q": "a"}).' in _texts(contents)
@@ -71,7 +70,7 @@ def test_an_earlier_turns_unsigned_round_keeps_its_form() -> None:
         *_round("c2", signed=True),
     ]
 
-    contents = format_messages(types, messages, signed_calls=True)
+    contents = gemini_contents(messages)
 
     assert _calls(contents) == ["lookup", "lookup"]
 
@@ -91,10 +90,10 @@ def test_a_foreign_rounds_image_result_reaches_the_model() -> None:
         AIMessage(role="tool", content=[result]),
     ]
 
-    contents = format_messages(types, messages, signed_calls=True)
+    contents = gemini_contents(messages)
 
-    [image] = [p for c in contents for p in c.parts or [] if p.inline_data]
-    assert image.inline_data.mime_type == "image/png"
+    [image] = [p for c in contents for p in c["parts"] if "inlineData" in p]
+    assert image["inlineData"]["mime_type"] == "image/png"
     assert "screenshot returned:\n<tool_result>\ndone\n</tool_result>" in _texts(contents)
 
 
@@ -105,6 +104,11 @@ def test_a_foreign_rounds_image_result_reaches_the_model() -> None:
 def test_the_models_that_sign_their_calls(model: str, signed: bool) -> None:
     """Gemini 3 takes thinking levels and signs its calls; a model the
     catalogue does not know is taken as recent."""
-    provider = GeminiAIProvider(GeminiConfig(api_key="k", model=model))
+    from roomkit.providers.ai import AIContext
+    from tests.test_providers.chat_http import Chat
 
-    assert provider._calls_need_signatures() is signed
+    context = AIContext(messages=[AIMessage(role="user", content="go"), *_round("c1")])
+    contents = Chat(GeminiAIProvider, GeminiConfig(api_key="k", model=model)).sent(context)[
+        "contents"
+    ]
+    assert any("functionCall" in p for c in contents for p in c["parts"]) is not signed

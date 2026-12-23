@@ -7,6 +7,8 @@ after any of them changed: a tool a hook withdrew between two rounds.
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -18,9 +20,8 @@ from roomkit.providers.ai.base import (
     AIToolCallPart,
     AIToolResultPart,
 )
-from roomkit.providers.anthropic import AnthropicConfig
-from roomkit.providers.anthropic.models import MODELS
-from roomkit.providers.anthropic.request import build_kwargs
+from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from tests.test_providers.chat_http import Chat
 
 _BETA = "thinking-binding-controls-2026-08-01"
 _DROPS = {"prefix_mismatch_behavior": "drop_block"}
@@ -39,12 +40,12 @@ def _sent(
             role="tool", content=[AIToolResultPart(tool_call_id="c1", name="stock", result="4")]
         ),
     ]
-    entry = next((m for m in MODELS if m.id == model), None)
-    return build_kwargs(
-        AnthropicConfig(api_key="k", model=model, **(config or {})),
-        AIContext(messages=messages, **turn),
-        model=entry,
-    )
+    chat = Chat(AnthropicAIProvider, AnthropicConfig(api_key="k", model=model, **(config or {})))
+    request = asyncio.run(chat.request(AIContext(messages=messages, **turn)))
+    body = json.loads(request.content)
+    if "anthropic-beta" in request.headers:
+        body["beta"] = request.headers["anthropic-beta"]
+    return body
 
 
 # The models that answered 400 to a block whose tools changed, asked to check it
@@ -79,29 +80,32 @@ def test_a_model_that_checks_a_replayed_block_drops_it_instead_of_the_turn(
         {"type": "adaptive", "block_binding": _DROPS} if checks else None
     )
     for sent in (stated, unstated):
-        assert sent.get("extra_headers") == ({"anthropic-beta": _BETA} if checks else None)
+        assert sent.get("beta") == (_BETA if checks else None)
 
 
 @pytest.mark.parametrize(
-    "sent",
+    ("model", "blocks", "thinking", "config"),
     [
-        _sent("claude-fable-5-2", enable_thinking=True),
-        _sent("claude-fable-5-2", AIThinkingPart(thinking="unsigned"), enable_thinking=True),
-        _sent("claude-sonnet-5-5", _SIGNED, enable_thinking=False),
-        _sent(
+        ("claude-fable-5-2", [], True, None),
+        ("claude-fable-5-2", [AIThinkingPart(thinking="unsigned")], True, None),
+        ("claude-sonnet-5-5", [_SIGNED], False, None),
+        (
             "claude-fable-5-2",
-            _SIGNED,
-            enable_thinking=True,
-            config={"base_url": "https://gateway.test", "use_adaptive_thinking": True},
+            [_SIGNED],
+            True,
+            {"base_url": "https://gateway.test", "use_adaptive_thinking": True},
         ),
     ],
     ids=["no-block", "unsigned-block", "reasoning-off", "behind-a-gateway"],
 )
-def test_any_other_request_is_sent_as_before(sent: dict[str, Any]) -> None:
+def test_any_other_request_is_sent_as_before(
+    model: str, blocks: list[AIThinkingPart], thinking: bool, config: dict[str, Any] | None
+) -> None:
     """``between_tools`` takes no other field, and a gateway gets the request
     it always got."""
+    sent = _sent(model, *blocks, enable_thinking=thinking, config=config)
     assert "block_binding" not in sent["thinking"]
-    assert "extra_headers" not in sent
+    assert "beta" not in sent
 
 
 @pytest.mark.parametrize("name", ["anthropic-beta", "Anthropic-Beta"])
@@ -110,4 +114,4 @@ def test_the_betas_the_host_asked_for_are_kept(name: str) -> None:
         "claude-fable-5-2", _SIGNED, config={"extra_headers": {name: "a-1,b-2", "X-Tenant": "t"}}
     )
 
-    assert sent["extra_headers"] == {name: f"a-1,b-2,{_BETA}"}
+    assert sent["beta"] == f"a-1,b-2,{_BETA}"

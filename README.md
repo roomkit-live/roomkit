@@ -31,7 +31,7 @@ An inbound message is normalized into a `RoomEvent`, passes through the hook pip
 ## Quickstart
 
 ```bash
-pip install roomkit
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
 
 ### Example: AI chatbot in 20 lines
@@ -46,14 +46,14 @@ from roomkit import (
     TextContent,
     WebSocketChannel,
 )
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 async def main():
     kit = RoomKit()
 
     # One channel for the user, one for AI
     ws = WebSocketChannel("ws-user")
-    ai = AIChannel("assistant", provider=AnthropicAIProvider(
+    ai = AIChannel("assistant", provider=Anthropic(
         AnthropicConfig(api_key="sk-...", model="claude-opus-5")
     ), system_prompt="You are a helpful assistant.")
 
@@ -82,11 +82,12 @@ The same room can bridge any mix of channels — a user on SMS, another on Whats
 
 ```python
 from roomkit_providers.sms.twilio import TwilioSMS
+from roomkit_providers.whatsapp.twilio import TwilioWhatsApp
 
 kit = RoomKit()
 
 sms = SMSChannel("sms", provider=TwilioSMS(config))
-wa = WhatsAppChannel("whatsapp", provider=...)
+wa = WhatsAppChannel("whatsapp", provider=TwilioWhatsApp(config))
 ai = AIChannel("assistant", provider=...)
 
 for ch in [sms, wa, ai]:
@@ -122,7 +123,6 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 # Voice & video
 pip install roomkit[fastrtc]           # WebRTC audio
 pip install roomkit[sip]               # SIP voice + video
-pip install roomkit[deepgram]          # Deepgram STT
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
 pip install roomkit[sherpa-onnx]       # Local STT/TTS/VAD/Denoiser (ONNX)
 pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
@@ -130,42 +130,86 @@ pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)
 
 # Messaging
-pip install "roomkit-providers>=0.2.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[teams]"           # Microsoft Teams
 pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
 
+# Speech recognition
+pip install "roomkit-providers>=0.10.0" # Gradium STT (use roomkit[gradium] for STT and TTS)
+pip install "roomkit-providers>=0.9.0"  # Deepgram STT (also available via roomkit[deepgram])
+pip install "roomkit-providers>=0.8.0"  # Meta Muse Voice Transcribe
+
 # Infrastructure
-pip install roomkit[postgres]          # PostgreSQL storage
-pip install roomkit[opentelemetry]     # Distributed tracing
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 pip install roomkit[mcp]               # Model Context Protocol tools
 
 # Compatible SDK extras
 pip install roomkit[all]
 ```
 
-For chat on Python 3.12 or later, install `roomkit` and
-`roomkit-providers>=0.3.1`. Import the client directly to select the native
-implementation even when a vendor SDK is also installed.
+**Sherpa-ONNX speech recognition.** Install
+`roomkit-providers[sherpa-onnx]>=0.11.0` for local CPU recognition. Import
+`SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
+`roomkit_providers.stt.sherpa_onnx`. The model catalog remains available
+through `SherpaOnnxSTTConfig.from_local_model`. Legacy Piper voices
+require a separate environment. See the [migration guide](https://www.roomkit.live/docs/guides/migrating-providers/#sherpa-onnx-speech-recognition)
+for a local Phonon alternative.
+
+**Gradium speech recognition.** Use `GradiumSTTConfig` and `GradiumSTTProvider`
+from `roomkit_providers.stt.gradium`. See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#gradium-speech-recognition)
+for PCM input and turn detection settings.
+
+**Meta speech recognition.** Import `MetaSttConfig` and `MetaSttProvider` from
+`roomkit_providers.stt.meta`. Pass the key as `api_key=` and timeouts in whole
+seconds. The [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#meta-speech-recognition)
+covers the deprecated SDK imports and error handling.
+
+**SQLite breaking change.** The SDK no longer includes a SQLite driver.
+Install `roomkit-providers>=0.7.0` and import `SQLiteStore` and
+`SQLiteSchemaError` from `roomkit_providers.store`. For schemas 1 through 11,
+[upgrade a copy with RoomKit 0.126.0](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database) before switching.
+The native store upgrades 12 and 13 and opens 14.
+
+The native stores need a RoomKit SDK that exports `roomkit.store.written`.
+PostgreSQL room locking also requires `roomkit.track_host_room_lock`.
+If your application shares an `asyncpg` pool or a `redis.asyncio` client,
+keep the previous SDK imports until you can switch to URLs.
+
+All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
+and the six image providers use the Rust clients in `roomkit-providers>=0.6.0`.
+OpenAI and Gemini frame analysis use the same package. The old provider imports
+still work with the corresponding extra and now warn about their future removal.
+Use the [Python provider migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md)
+to update imports and client options. Channels, interfaces, mocks and offline catalogs
+remain available in `roomkit`.
 
 ```python
+from roomkit_providers.image.azure import AzureImage, AzureImageConfig
 from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+from roomkit_providers.vision.gemini import GeminiVision, GeminiVisionConfig
 ```
 
-Install `roomkit[mistral]` for Mistral chat or `roomkit[ollama]` for Ollama.
-The existing `MistralAIProvider` and `OllamaAIProvider` imports use the same
-native clients as `roomkit_providers.llm.mistral.Mistral` and
-`roomkit_providers.llm.ollama.Ollama`. Both offline catalogs work with just `roomkit`.
+OpenAI and eleven compatible clients accept a trusted
+`httpx2.AsyncBaseTransport` via `transport=`. It sees authenticated requests
+including redirects. Pass gateway URLs explicitly. Recreate clients when
+their settings change and call `await provider.close()` after their last use.
 
-Install `roomkit[llamacpp]` for local GGUF chat and System One classification.
-`LlamaCppAIProvider` and `LlamaCppClassifier` use the managed server in
-`roomkit-providers>=0.3.1`. Call `await provider.close()` when finished.
-These three extras are separate from `roomkit[providers]` and `roomkit[all]`.
+The `providers` and `all` extras now include the native package. For a smaller
+installation, choose one extra such as `roomkit[anthropic]`, `roomkit[mistral]`,
+`roomkit[ollama]` or `roomkit[llamacpp]`. The last also supports local
+System One classification. OpenAI, Gemini, Jev and remote System One also
+use native classifiers. Some extras retain vendor SDKs for caller-supplied
+classifier clients, speech and realtime sessions.
 
-The other [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
-also use the native implementation when their vendor SDK is absent. They
-keep an installed vendor SDK. Keep that SDK for custom HTTP transports and
-provider subclasses. Close the provider after the last channel using it.
+### Messaging upgrades
+
+Buzz relay and WhatsApp Personal use the same native package. Existing public
+imports resolve to the native transports. Use the paired Buzz provider for
+messages and reactions. For WhatsApp, [link a test account](https://www.roomkit.live/docs/api/providers-whatsapp/)
+in a new private directory and pass a `WhatsAppDevice` to the source.
+Keep previous Neonize databases separate. The new source never opens them.
 
 For development:
 
@@ -192,13 +236,13 @@ RoomKit has five built-in orchestration strategies, all configured through `Room
 
 ```python
 from roomkit import Agent
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 from roomkit.orchestration import HandoffMemoryProvider
 from roomkit.memory import SlidingWindowMemory
 
 triage = Agent(
     "agent-triage",
-    provider=AnthropicAIProvider(
+    provider=Anthropic(
         AnthropicConfig(api_key="sk-...", model="claude-opus-5")
     ),
     role="Triage receptionist",
@@ -344,18 +388,19 @@ Hooks support filtering by channel type, channel ID, and direction.
 
 | Channel | Media | Provider examples |
 |---------|-------|-------------------|
-| SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.2.0`) |
-| RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.2.0`) |
-| Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.2.0`) |
-| WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
+| SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.6.0`) |
+| RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.6.0`) |
+| Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.6.0`) |
+| WhatsApp | text, media, templates | Twilio |
+| WhatsApp Personal | text, reply buttons | Linked device |
 | Messenger | text, rich, templates | Facebook Messenger |
 | Teams | text, rich | Bot Framework |
 | iMessage | text | your own service (`IMessageProvider`) |
 | Telegram | text, rich, media | Telegram Bot API |
 | Discord | text, rich, media | Discord Bot API |
-| Buzz | text | Nostr relays (buzzkit) |
+| Buzz | text | Native Nostr relay |
 | WebSocket | text, rich, media | Built-in |
-| HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.2.0`) |
+| HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.6.0`) |
 | CLI | text | Built-in terminal |
 | Voice | audio ↔ text | STT/TTS pipeline |
 | Realtime Voice | audio (S2S) | Gemini Live, OpenAI Realtime |
@@ -567,11 +612,11 @@ A name is public when the `__all__` of `roomkit` or of one of its packages
 
 ```python
 from roomkit import RoomKit, TextContent
-from roomkit.voice.stt import DeepgramSTTProvider
+from roomkit.voice.stt import STTProvider
 from roomkit.voice.backends import LocalAudioBackend
 ```
 
-A module path, such as `roomkit.models.event` or `roomkit.voice.stt.deepgram`,
+A module path, such as `roomkit.models.event` or `roomkit.voice.stt.base`,
 is internal even when it holds a public name: it may move or be renamed in any
 release. A name that starts with an underscore is internal everywhere.
 

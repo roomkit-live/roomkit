@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video.ai_integration import setup_realtime_vision
 from roomkit.video.avatar import AvatarProvider, MockAvatarProvider, WebSocketAvatarProvider
 from roomkit.video.backends import (
@@ -173,3 +174,14 @@ def get_local_video_backend() -> type:
     from roomkit.video.backends.local import LocalVideoBackend
 
     return LocalVideoBackend
+
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "GeminiVisionConfig": "roomkit_providers.vision.gemini.GeminiVisionConfig",
+        "GeminiVisionProvider": "roomkit_providers.vision.gemini.GeminiVision",
+        "OpenAIVisionConfig": "roomkit_providers.vision.openai.OpenAIVisionConfig",
+        "OpenAIVisionProvider": "roomkit_providers.vision.openai.OpenAIVision",
+    },
+)

@@ -1,16 +1,11 @@
-"""Tests for the Meta Muse Image provider (RFC §25).
-
-Offline: the ``openai`` module is replaced by a stub, so request building —
-the tools sent off by default, Meta's fields riding ``extra_body``, the JSON
-edits path — response mapping and error translation run without a key.
-"""
+"""Exercise Meta images through the SDK and native transport."""
 
 from __future__ import annotations
 
 import base64
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
@@ -27,24 +22,13 @@ JPEG_B64 = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 20).decode("ascii")
 _TOOLS_OFF = {"enable_web_search": False, "enable_image_search": False, "enable_shell": False}
 
 
-class _FakeAPIStatusError(Exception):
-    def __init__(self, message: str, *, status_code: int) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-
-
-class _FakeAPIConnectionError(Exception):
-    pass
-
-
 def _provider(**overrides: Any) -> Any:
-    mod = MagicMock()
-    mod.APIStatusError = _FakeAPIStatusError
-    mod.APIConnectionError = _FakeAPIConnectionError
-    with patch.dict("sys.modules", {"openai": mod}):
-        from roomkit.providers.meta.image import MetaImageProvider
+    from roomkit.providers.meta.image import MetaImageProvider
+    from tests.test_providers.image_wire import connected
 
-        return MetaImageProvider(MetaImageConfig(api_key=SecretStr("k"), **overrides))
+    defaults: dict[str, Any] = {"api_key": "placeholder"}
+    defaults.update(overrides)
+    return connected(MetaImageProvider, MetaImageConfig(**defaults))
 
 
 def _response(count: int = 1, *, b64: str = WEBP_B64, usage: Any = None) -> SimpleNamespace:
@@ -59,24 +43,24 @@ def _response(count: int = 1, *, b64: str = WEBP_B64, usage: Any = None) -> Simp
 class TestGeneration:
     async def test_tools_are_sent_off_and_meta_fields_ride_extra_body(self) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock(return_value=_response())
+        provider.wire.reply = _response()
 
         [result] = await provider.generate("a Breton lighthouse")
 
         # Meta enables all three tools when a request says nothing.
-        assert provider._client.images.generate.await_args.kwargs == {
+        assert provider.wire.body == {
             "model": "muse-image-1.0",
             "prompt": "a Breton lighthouse",
             "n": 1,
             "response_format": "b64_json",
-            "extra_body": {"tool_enablement": _TOOLS_OFF},
+            "tool_enablement": _TOOLS_OFF,
         }
         assert result.mime_type == "image/webp"  # read off the bytes: WebP is the default
         assert result.decoded() == WEBP
 
     async def test_configured_defaults_and_call_options(self) -> None:
         provider = _provider(tools=["image_search"], reasoning_strength="high", moderation="low")
-        provider._client.images.generate = AsyncMock(return_value=_response(b64=JPEG_B64))
+        provider.wire.reply = _response(b64=JPEG_B64)
 
         [result] = await provider.generate_with_options(
             "a lighthouse",
@@ -86,11 +70,11 @@ class TestGeneration:
             ),
         )
 
-        kwargs = provider._client.images.generate.await_args.kwargs
+        kwargs = provider.wire.body
         assert kwargs["size"] == "1536x1024"
         assert kwargs["moderation"] == "low"
         assert kwargs["output_format"] == "jpeg"
-        assert kwargs["extra_body"] == {
+        assert {k: kwargs[k] for k in ("tool_enablement", "reasoning_strength")} == {
             "tool_enablement": {
                 "enable_web_search": True,
                 "enable_image_search": True,
@@ -105,16 +89,16 @@ class TestGeneration:
     )
     async def test_size_is_a_ratio_or_auto(self, size: str, sent: str) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock(return_value=_response())
+        provider.wire.reply = _response()
         await provider.generate("x", size=size)
-        assert provider._client.images.generate.await_args.kwargs["size"] == sent
+        assert provider.wire.body["size"] == sent
 
     async def test_malformed_size_is_refused_before_the_call(self) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock()
+        provider.wire.reply = None
         with pytest.raises(ValueError, match="WIDTHxHEIGHT"):
             await provider.generate("x", size="big")
-        provider._client.images.generate.assert_not_awaited()
+        assert not provider.wire.requests
 
     @pytest.mark.parametrize(
         "options",
@@ -123,10 +107,10 @@ class TestGeneration:
     )
     async def test_unsupported_options_are_refused(self, options: ImageOptions) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock()
+        provider.wire.reply = None
         with pytest.raises(ValueError, match="Unsupported image options"):
             await provider.generate_with_options("x", options=options)
-        provider._client.images.generate.assert_not_awaited()
+        assert not provider.wire.requests
 
     async def test_mask_and_progress_are_refused(self) -> None:
         provider = _provider()
@@ -143,7 +127,7 @@ class TestGeneration:
             input_tokens_details=SimpleNamespace(text_tokens=12, image_tokens=8000),
         )
         provider = _provider()
-        provider._client.images.generate = AsyncMock(return_value=_response(2, usage=usage))
+        provider.wire.reply = _response(2, usage=usage)
 
         results = await provider.generate("x", n=2)
 
@@ -154,7 +138,7 @@ class TestGeneration:
 
     async def test_a_short_answer_is_an_error(self) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock(return_value=_response(1))
+        provider.wire.reply = _response(1)
         with pytest.raises(ProviderError, match="1 image"):
             await provider.generate("x", n=2)
 
@@ -162,15 +146,15 @@ class TestGeneration:
 class TestEditing:
     async def test_references_are_posted_as_json_image_urls(self) -> None:
         provider = _provider()
-        provider._client.post = AsyncMock(return_value=_response())
+        provider.wire.reply = _response()
         inline = AIImagePart(url=to_data_uri(WEBP, "image/webp"), mime_type="image/webp")
         remote = AIImagePart(url="https://example.com/a.png", mime_type="image/png")
 
         await provider.generate("fusionne", reference_images=[inline, remote])
 
-        path = provider._client.post.await_args.args[0]
-        body = provider._client.post.await_args.kwargs["body"]
-        assert path == "/images/edits"
+        path = provider.wire.requests[-1].url.path
+        body = provider.wire.body
+        assert path.endswith("/images/edits")
         assert body["images"] == [
             {"image_url": to_data_uri(WEBP, "image/webp")},
             {"image_url": "https://example.com/a.png"},
@@ -179,11 +163,11 @@ class TestEditing:
 
     async def test_a_corrupt_reference_is_the_callers_error(self) -> None:
         provider = _provider()
-        provider._client.post = AsyncMock()
+        provider.wire.reply = None
         bad = AIImagePart(url="data:image/png;base64,!!!", mime_type="image/png")
         with pytest.raises(ValueError, match="reference image 0"):
             await provider.generate("x", reference_images=[bad])
-        provider._client.post.assert_not_awaited()
+        assert not provider.wire.requests
 
 
 class TestErrors:
@@ -193,8 +177,8 @@ class TestErrors:
     )
     async def test_status_errors(self, status: int, retryable: bool) -> None:
         provider = _provider()
-        provider._client.images.generate = AsyncMock(
-            side_effect=_FakeAPIStatusError("billing_not_configured", status_code=status)
+        provider.wire.reply = httpx2.Response(
+            status, json={"error": {"message": "billing_not_configured"}}
         )
         with pytest.raises(ProviderError) as info:
             await provider.generate("x")
@@ -214,9 +198,8 @@ class TestErrors:
         self, cause: BaseException | None, retryable: bool
     ) -> None:
         provider = _provider()
-        error = _FakeAPIConnectionError("down")
-        error.__cause__ = cause
-        provider._client.images.generate = AsyncMock(side_effect=error)
+        error = cause or httpx2.RemoteProtocolError("lost")
+        provider.wire.reply = error
         with pytest.raises(ProviderError) as info:
             await provider.generate("x")
         assert info.value.retryable is retryable
@@ -240,14 +223,14 @@ async def test_a_thinking_level_muse_cannot_take_is_refused_before_the_call() ->
     """Muse Image reasons low or high only: ``medium``, a Gemini level the
     options admit (RMK-654), is refused before the call."""
     provider = _provider()
-    provider._client.images.generate = AsyncMock()
+    provider.wire.reply = None
 
     with pytest.raises(ValueError, match="thinking_level"):
         await provider.generate_with_options(
             "a lighthouse", options=ImageOptions(thinking_level="medium")
         )
 
-    provider._client.images.generate.assert_not_awaited()
+    assert not provider.wire.requests
 
 
 @pytest.mark.parametrize(
@@ -266,9 +249,9 @@ async def test_an_uncatalogued_model_refuses_every_option_before_the_call(
     """Its capabilities are unknown, not Muse Image's (RFC §25.6): an option it
     may not express is refused, never dropped while the paid call goes out."""
     provider = _provider(model="muse-image-uncatalogued")
-    provider._client.images.generate = AsyncMock()
+    provider.wire.reply = None
 
     with pytest.raises(ValueError, match="known image capabilities"):
         await provider.generate_with_options("a lighthouse", options=options)
 
-    provider._client.images.generate.assert_not_awaited()
+    assert not provider.wire.requests

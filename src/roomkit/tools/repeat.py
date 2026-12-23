@@ -147,13 +147,10 @@ def _round_signature(
 
 
 def _warn_last_text(entries: list[AnnouncedCall], parts: list[AIToolResultPart]) -> None:
-    """Tell the model once, on the round's last plain text result."""
+    """Tell the model once, on the round's last plain text result. Its structured
+    copy, which the model does not read, stays as the call wrote it."""
     for index in reversed(range(len(parts))):
         part = parts[index]
-        if (
-            isinstance(part.result, str)
-            and not entries[index].json_result
-            and part.structured_content is None
-        ):
+        if isinstance(part.result, str) and not entries[index].json_result:
             parts[index] = part.model_copy(update={"result": part.result + _WARNING})
             return

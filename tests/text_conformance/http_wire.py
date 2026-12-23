@@ -1,30 +1,14 @@
-"""Every text AI provider over its real SDK, answered by a fake HTTP layer.
-
-The wire drivers of this suite stand behind the SDK, as its objects; a
-failure, though, is the SDK's own reading of what the server sent (an error
-event in a 200 stream, a gateway's HTML page), so the failure scenarios need
-the SDK itself in the path. Each :class:`HttpWire` builds one provider whose
-client talks to a mock transport of the HTTP client its SDK runs on (``httpx2``
-for OpenAI, Anthropic and Gemini) or a loopback server for Mistral and Ollama.
-The server returns an error status, an overload written into a 200
-stream, or an HTML page. A handler answers with an ``httpx`` response, which
-an httpx2 transport passes on as its own.
-"""
+"""Test status, stream and protocol failures through the actual native clients."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-import anthropic
 import httpx
 import httpx2
-import openai
-import polargrid
-from google import genai
-from polargrid.client import _parse_error_response
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.anthropic.ai import AnthropicAIProvider
@@ -125,16 +109,10 @@ def _httpx2_transport(handler: Callable[[Any], Any]) -> httpx2.MockTransport:
 # -- OpenAI wire (OpenAI and its ten derivatives, httpx2) ---------------------------
 
 
-def _openai(build: Callable[[], AIProvider]) -> Callable[[Callable[[Any], Any]], AIProvider]:
-    def provider(handler: Callable[[Any], Any]) -> AIProvider:
-        built = build()
-        http = httpx2.AsyncClient(transport=_httpx2_transport(handler))
-        built._client = openai.AsyncOpenAI(  # type: ignore[attr-defined]
-            api_key="k", base_url="http://wire.test/v1", http_client=http, max_retries=0
-        )
-        return built
-
-    return provider
+def _openai(
+    build: Callable[[httpx2.MockTransport], AIProvider],
+) -> Callable[[Callable[[Any], Any]], AIProvider]:
+    return lambda handler: build(_httpx2_transport(handler))
 
 
 def _openai_wires(managed: openai_wire.LlamaCppWire | None) -> list[HttpWire]:
@@ -157,19 +135,6 @@ def _openai_wires(managed: openai_wire.LlamaCppWire | None) -> list[HttpWire]:
         )
         for wire in openai_wire.wires()
     ]
-
-
-# -- Anthropic (httpx2) --------------------------------------------------------------
-
-
-def _anthropic(handler: Callable[[Any], Any]) -> AIProvider:
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = anthropic.AsyncAnthropic(
-        api_key="k",
-        max_retries=0,
-        http_client=anthropic.DefaultAsyncHttpxClient(transport=_httpx2_transport(handler)),
-    )
-    return provider
 
 
 def _anthropic_events(events: list[tuple[str, dict[str, Any]]]) -> bytes:
@@ -197,50 +162,25 @@ _MESSAGE_START = (
 _OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
 
 
-# -- Gemini, Mistral, Ollama ------------------------------------------------------------
-
-
-def _gemini(handler: Callable[[Any], Any]) -> AIProvider:
-    provider = GeminiAIProvider(GeminiConfig(api_key="k"))
-    http = httpx2.AsyncClient(transport=_httpx2_transport(handler))
-    provider._client = genai.Client(
-        api_key="k", http_options=genai.types.HttpOptions(httpx_async_client=http)
-    )
-    provider._http = http
-    return provider
-
-
-# -- PolarGrid (the SDK builds an httpx client per call: faked at its two seams,
-# raising what the SDK's own code raises for each answer) ---------------------------
-
-
-def _polargrid(handler: Callable[[Any], Any]) -> AIProvider:
-    def read(response: httpx.Response) -> Any:
-        if response.status_code >= 400:
-            raise _parse_error_response(response.status_code, response.text, "req_x")
-        return response
-
-    async def make_request(endpoint: str, method: str = "GET", body: Any = None, **_: Any) -> Any:
-        return json.loads(read(handler(None)).content)  # what response.json() does
-
-    async def stream_post(endpoint: str, body: Any) -> AsyncIterator[dict[str, Any]]:
-        response = read(handler(None))
-        for line in response.content.decode().splitlines():
-            if line.startswith("data: "):
-                yield json.loads(line[len("data: ") :])
-
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="k", model="qwen-3.8-27b"))
-    client = polargrid.PolarGrid(api_key="k", base_url="http://127.0.0.1:1")
-    client._make_request = make_request  # type: ignore[method-assign]
-    client._stream_post = stream_post  # type: ignore[method-assign]
-    provider._client = client
-    return provider
-
-
 def http_wires(
     server: ChatServer | None = None, managed: openai_wire.LlamaCppWire | None = None
 ) -> list[HttpWire]:
     """Every text AI provider's wire, the OpenAI family's eleven included."""
+
+    def anthropic(handler: Callable[[Any], Any]) -> AIProvider:
+        assert server is not None
+        server.answer = handler
+        return AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
+
+    def gemini(handler: Callable[[Any], Any]) -> AIProvider:
+        assert server is not None
+        server.answer = handler
+        return GeminiAIProvider(GeminiConfig(api_key="k"))
+
+    def polargrid(handler: Callable[[Any], Any]) -> AIProvider:
+        assert server is not None
+        server.answer = handler
+        return PolarGridAIProvider(PolarGridConfig(api_key="k", region="yul-02"))
 
     def mistral(handler: Callable[[Any], Any]) -> AIProvider:
         assert server is not None
@@ -256,7 +196,7 @@ def http_wires(
         *_openai_wires(managed),
         HttpWire(
             label="anthropic",
-            build=_anthropic,
+            build=anthropic,
             status_body=lambda s: {
                 "type": "error",
                 "error": {"type": "api_error", "message": f"status {s}"},
@@ -266,7 +206,7 @@ def http_wires(
         ),
         HttpWire(
             label="gemini",
-            build=_gemini,
+            build=gemini,
             status_body=lambda s: {"error": {"code": s, "message": f"status {s}", "status": "X"}},
             stream_error=_stream(
                 sse([{"error": {"code": 503, "message": OVERLOAD, "status": "UNAVAILABLE"}}])
@@ -291,7 +231,7 @@ def http_wires(
         ),
         HttpWire(
             label="polargrid",
-            build=_polargrid,
+            build=polargrid,
             status_body=lambda s: {"message": f"status {s}", "code": "x"},
             stream_error=_stream(sse([{"error": {"message": OVERLOAD, "code": 503}}])),
             stream_names_status=False,

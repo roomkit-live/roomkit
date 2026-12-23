@@ -11,8 +11,8 @@ from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 class PolarGridConfig(BaseModel):
     """PolarGrid AI provider configuration.
 
-    Wraps the PolarGrid chat-completions endpoint via the official
-    ``polargrid-sdk`` async client. PolarGrid is a Canadian-hosted
+    Wraps the PolarGrid chat-completions endpoint via the native
+    ``roomkit-providers`` client. PolarGrid is a Canadian-hosted
     inference network with regional edges in Toronto, Vancouver, and
     Montreal — useful when data residency on Canadian soil matters.
 
@@ -27,17 +27,15 @@ class PolarGridConfig(BaseModel):
             ``list_models()`` reports.
         region: Region to pin. One of ``"toronto"``/``"vancouver"``/
             ``"montreal"`` (or the IDs ``"yto-01"``/``"yvr-02"``/
-            ``"yul-01"``). ``None`` lets the SDK auto-route to the
-            nearest edge that already serves the configured model
-            (``routing_model``, polargrid-sdk 0.10.0) — convenient for
-            dev, but pin a region in production when residency matters.
+            ``"yul-01"``). ``None`` lets the client auto-route to the
+            nearest edge that already serves the configured model.
+            Pin a region in production when residency matters.
         max_tokens: Maximum tokens in the response, at least 1. More than
-            polargrid-sdk's 4096 is sent as 4096, with a warning. ``None``
-            sends 4096, or what the model's window leaves after the prompt:
-            the SDK's own default (150) cuts an answer mid-sentence.
+            4096 is capped at 4096. ``None``
+            sends 4096, or what the model's window leaves after the prompt.
         top_p: Nucleus sampling probability (0.0-1.0).
         thinking: Toggle qwen's reasoning via the ``enable_thinking``
-            request flag (polargrid-sdk 0.8.5+). ``True`` turns reasoning
+            request flag. ``True`` turns reasoning
             on — qwen emits it inline as ``<think>...</think>``, which the
             provider surfaces as ``AIResponse.thinking`` /
             ``StreamThinkingDelta``. ``False`` turns it off. ``None``
@@ -51,10 +49,10 @@ class PolarGridConfig(BaseModel):
         connect_timeout: TCP connect timeout in seconds, kept apart from
             ``timeout`` so a host that no longer accepts connections is given
             up on in seconds rather than after the read budget.
-        max_retries: SDK-level retry count. Default 0 because RoomKit's
+        max_retries: Client retry count. Default 0 because RoomKit's
             RetryPolicy handles retries at the right layer with proper
             backoff and fallback.
-        debug: Enable verbose logging in the underlying SDK.
+        debug: Retained for configuration compatibility.
     """
 
     model_config = KEEP_SECRETS_OUT_OF_ERRORS
@@ -75,7 +73,7 @@ class PolarGridConfig(BaseModel):
     def _validate_region(cls, value: str | None) -> str | None:
         """Reject an unknown pinned region at construction.
 
-        The SDK does not validate ``region``: an unknown value is interpolated
+        Reject unknown regions before they can be interpolated
         straight into ``https://api.<region>.edge.polargrid.ai``, so a typo
         like ``"yul-2"`` silently yields an unroutable host that only fails
         much later with an opaque DNS error. Fail here instead, loudly.

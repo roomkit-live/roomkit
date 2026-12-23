@@ -17,7 +17,7 @@ class DeepgramAgentConfig(BaseModel):
     defaults here name one model per stage rather than a single end-to-end model.
     Every field is overridable per session through ``connect(provider_config=...)``.
 
-    Distinct from :class:`~roomkit.voice.stt.deepgram.DeepgramConfig`, which
+    Distinct from :class:`~roomkit_providers.stt.deepgram.DeepgramSTTConfig`, which
     configures the batch/streaming transcription API — same vendor, different
     protocol and different endpoint.
 

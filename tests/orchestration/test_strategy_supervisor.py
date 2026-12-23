@@ -24,7 +24,7 @@ from roomkit.orchestration.state import get_conversation_state
 from roomkit.orchestration.strategies.supervisor import Supervisor
 from roomkit.providers.ai.base import AIResponse, AITool, AIToolCall
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.anthropic.request import ANTHROPIC_TOOL_NAMES
+from roomkit.providers.anthropic.ai import ANTHROPIC_TOOL_NAMES
 from roomkit.providers.deepseek.ai import DEEPSEEK_TOOL_NAMES
 from roomkit.providers.gemini.schema import GEMINI_TOOL_NAMES
 from roomkit.providers.kimi.ai import KIMI_TOOL_NAMES

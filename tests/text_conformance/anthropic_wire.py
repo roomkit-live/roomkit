@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
+
+import httpx
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.anthropic.ai import AnthropicAIProvider
@@ -20,6 +22,7 @@ from tests.text_conformance.driver import (
     WRITTEN_UNREADABLE,
     Driver,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Item, Script
 
 _STOP = {
@@ -32,39 +35,16 @@ _STOP = {
 }
 
 
-class _Stream:
-    """``client.messages.stream(...)``: an async context manager of SDK events."""
-
-    def __init__(self, events: list[Any], final: Any) -> None:
-        self._events, self._final = events, final
-
-    async def __aenter__(self) -> _Stream:
-        return self
-
-    async def __aexit__(self, *exc: Any) -> bool:
-        return False
-
-    def __aiter__(self) -> Any:
-        async def events() -> Any:
-            for event in self._events:
-                yield event
-
-        return events()
-
-    async def get_final_message(self) -> Any:
-        return self._final
-
-
 def _event(kind: str, index: int, **fields: Any) -> Any:
-    return SimpleNamespace(type=kind, index=index, **fields)
+    return dict(type=kind, index=index, **fields)
 
 
 def _delta(index: int, **delta: Any) -> Any:
-    return _event("content_block_delta", index, delta=SimpleNamespace(**delta))
+    return _event("content_block_delta", index, delta=dict(**delta))
 
 
 def _start(index: int, **block: Any) -> Any:
-    return _event("content_block_start", index, content_block=SimpleNamespace(**block))
+    return _event("content_block_start", index, content_block=dict(**block))
 
 
 def _reasoning_events(script: Script, index: int) -> tuple[list[Any], int]:
@@ -100,30 +80,45 @@ def _events(script: Script) -> tuple[list[Any], list[Any]]:
         if last and script.finish in ("cut", "context", "filtered", "none"):
             # Cut mid-block: the stream never closes it; the final message
             # holds what the SDK parsed of it.
-            left_open.append(
-                SimpleNamespace(type="tool_use", id=call_id, name=call.name, input={})
-            )
+            left_open.append(dict(type="tool_use", id=call_id, name=call.name, input={}))
         else:
             events.append(_event("content_block_stop", index))
         index += 1
     return events, left_open
 
 
-def _final(script: Script, left_open: list[Any]) -> Any:
+def _reply(script: Script) -> httpx.Response:
+    events, _ = _events(script)
     usage = script.usage
-    return SimpleNamespace(
-        content=left_open,
-        usage=SimpleNamespace(
-            input_tokens=usage.input,
-            output_tokens=usage.output,
-            cache_creation_input_tokens=usage.cache_write,
-            cache_read_input_tokens=usage.cache_read,
-            # A detail of output_tokens, which counts it.
-            output_tokens_details=SimpleNamespace(thinking_tokens=usage.reasoning),
-        ),
-        stop_reason=_STOP[script.finish],
-        model=script.answered_by,
+    start = {
+        "model": script.answered_by,
+        "role": "assistant",
+        "id": "m",
+        "type": "message",
+        "content": [],
+        "usage": {
+            "input_tokens": usage.input,
+            "cache_creation_input_tokens": usage.cache_write,
+            "cache_read_input_tokens": usage.cache_read,
+            "output_tokens": 0,
+        },
+    }
+    events.insert(0, {"type": "message_start", "message": start})
+    events.extend(
+        [
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": _STOP[script.finish]},
+                "usage": {
+                    "output_tokens": usage.output,
+                    "output_tokens_details": {"thinking_tokens": usage.reasoning},
+                },
+            },
+            {"type": "message_stop"},
+        ]
     )
+    body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
 
 def _content_text(content: Any) -> str:
@@ -172,16 +167,15 @@ class AnthropicWire(Driver):
     error_flag = True
     refused_names = ("files.read",)
 
+    endpoint: ChatServer
+
     def provider(self, script: Script) -> AIProvider:
-        provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-        events, left_open = _events(script)
+        def answer(request: httpx.Request) -> httpx.Response:
+            self.requests.append(json.loads(request.content))
+            return _reply(script)
 
-        def stream(**kwargs: Any) -> _Stream:
-            self.requests.append(kwargs)
-            return _Stream(events, _final(script, left_open))
-
-        provider._client = SimpleNamespace(messages=SimpleNamespace(stream=stream))
-        return provider
+        self.endpoint.answer = answer
+        return AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
 
     def declared(self, request: Any) -> dict[str, dict[str, Any]]:
         return {tool["name"]: tool["input_schema"] for tool in request.get("tools") or []}

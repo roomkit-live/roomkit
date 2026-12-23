@@ -1,14 +1,15 @@
-"""LiteLLM provider — OpenAI-compatible access to a self-hosted LiteLLM proxy.
+"""Native chat client for a LiteLLM proxy. The gateway owns keys, routing and budgets."""
 
-Talks to the LiteLLM *proxy* (AI gateway) over its OpenAI-compatible API —
-virtual keys, budgets, and routing stay on the gateway, and roomkit needs
-only the ``openai`` SDK. The ``litellm`` Python package is deliberately not
-a dependency: roomkit is already a provider abstraction, and running
-LiteLLM's in-process one underneath it would trade the native providers'
-fidelity for a second normalisation layer.
-"""
-
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.litellm.ai import LiteLLMAIProvider
 from roomkit.providers.litellm.config import LiteLLMConfig
 
 __all__ = ["LiteLLMAIProvider", "LiteLLMConfig"]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "LiteLLMAIProvider": "roomkit_providers.llm.litellm.LiteLLM",
+        "LiteLLMConfig": "roomkit_providers.llm.litellm.LiteLLMConfig",
+    },
+)

@@ -588,9 +588,8 @@ async def _write_sequence(conn: Any, statement: str, room_id: str, first: int) -
     its foreign key reads, as the room's id is created again under the write, with no
     sequence yet: that sequence is taken before the room, and among the writes on the
     new room the server kills one: this one, a commit holding the room, or a deletion
-    waiting on it (RMK-1394, kept so in HITL d49b8b14). A commit whose own hold found no
-    room writes its sequence through this too. Another pass needs another session's
-    deletion, creation and write in between.
+    waiting on it (RMK-1394, kept so in HITL d49b8b14). Another pass needs another
+    session's deletion, creation and write in between.
     """
     while True:
         row = await conn.fetchrow(statement, room_id, first)
@@ -930,6 +929,14 @@ class PostgresStore(ConversationStore):
                 yield
             finally:
                 _bound_connection.reset(token)
+
+    @contextmanager
+    def _room_reference(self, room_id: str) -> Generator[None, None, None]:
+        """Translate the room foreign key on inserts into its child tables."""
+        try:
+            yield
+        except self._asyncpg.ForeignKeyViolationError as exc:
+            raise RoomNotFoundError(room_id) from exc
 
     def _values_withheld(
         self, what: str, write: str | None = None
@@ -1655,6 +1662,7 @@ class PostgresStore(ConversationStore):
         with (
             self._query_span("add_event", "events"),
             self._values_withheld("an event"),
+            self._room_reference(event.room_id),
         ):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -2021,6 +2029,7 @@ class PostgresStore(ConversationStore):
         with (
             self._query_span("add_event_auto_index", "events"),
             self._values_withheld("an event"),
+            self._room_reference(room_id),
         ):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -2068,6 +2077,8 @@ class PostgresStore(ConversationStore):
                     "SELECT * FROM rooms WHERE id = $1 FOR UPDATE",
                     room_id,
                 )
+                if room_row is None:
+                    raise RoomNotFoundError(room_id)
                 if target is not None and not await _update_event_row(
                     conn, target, self._asyncpg.DataError, room_id=room_id
                 ):
@@ -2077,31 +2088,30 @@ class PostgresStore(ConversationStore):
                 next_idx = await _reserve_event_index(conn, room_id)
                 indexed = event.model_copy(update={"index": next_idx})
                 await _insert_event(conn, indexed, self._asyncpg.DataError)
-                if room_row is not None:
-                    room = _row_to_room(room_row)
-                    room = room.model_copy(update=committed_state(room, activity))
-                    await conn.execute(
-                        "UPDATE rooms SET event_count = $2, latest_index = $3, timers = $4,"
-                        " status = $5, paused_at = $6, updated_at = $7"
-                        " WHERE id = $1",
-                        room_id,
-                        # RFC §10.1 step 12 spells this "event_count += 1", and
-                        # that is what it is: the room row is already held FOR
-                        # UPDATE above, so the increment is free. Recomputing it
-                        # with COUNT(*) instead scanned the room's entire
-                        # timeline on every single inbound — a per-message cost
-                        # that grew with the room's history. The counter is a
-                        # best-effort tally (see the ABC); get_event_count() is
-                        # the exact count, on demand, for callers who need one.
-                        room.event_count + 1,
-                        next_idx,
-                        # Pass the dict directly — the registered jsonb codec
-                        # encodes it; json.dumps() here would double-encode.
-                        room.timers.model_dump(mode="json"),
-                        room.status.value,
-                        room.paused_at,
-                        room.updated_at,
-                    )
+                room = _row_to_room(room_row)
+                room = room.model_copy(update=committed_state(room, activity))
+                await conn.execute(
+                    "UPDATE rooms SET event_count = $2, latest_index = $3, timers = $4,"
+                    " status = $5, paused_at = $6, updated_at = $7"
+                    " WHERE id = $1",
+                    room_id,
+                    # RFC §10.1 step 12 spells this "event_count += 1", and
+                    # that is what it is: the room row is already held FOR
+                    # UPDATE above, so the increment is free. Recomputing it
+                    # with COUNT(*) instead scanned the room's entire
+                    # timeline on every single inbound — a per-message cost
+                    # that grew with the room's history. The counter is a
+                    # best-effort tally (see the ABC); get_event_count() is
+                    # the exact count, on demand, for callers who need one.
+                    room.event_count + 1,
+                    next_idx,
+                    # Pass the dict directly — the registered jsonb codec
+                    # encodes it; json.dumps() here would double-encode.
+                    room.timers.model_dump(mode="json"),
+                    room.status.value,
+                    room.paused_at,
+                    room.updated_at,
+                )
         return indexed
 
     # ── Binding operations ───────────────────────────────────────
@@ -2111,6 +2121,7 @@ class PostgresStore(ConversationStore):
         with (
             self._query_span("add_binding", "bindings"),
             self._values_withheld("a binding", "add_binding"),
+            self._room_reference(binding.room_id),
         ):
             async with self._acquire() as conn:
                 await conn.execute(
@@ -2167,7 +2178,7 @@ class PostgresStore(ConversationStore):
             self._values_withheld("a binding", "update_binding"),
         ):
             async with self._acquire() as conn:
-                await conn.execute(
+                tag = await conn.execute(
                     "UPDATE bindings SET channel_type=$3, category=$4, direction=$5,"
                     " access=$6, muted=$7, output_muted=$8, visibility=$9,"
                     " participant_id=$10, last_read_index=$11, capabilities=$12, metadata=$13,"
@@ -2190,6 +2201,10 @@ class PostgresStore(ConversationStore):
                     binding.retry_policy.model_dump(mode="json") if binding.retry_policy else None,
                     binding.group,
                 )
+                if tag == "UPDATE 0" and not await conn.fetchval(
+                    "SELECT 1 FROM rooms WHERE id = $1", binding.room_id
+                ):
+                    raise RoomNotFoundError(binding.room_id)
         return binding
 
     async def remove_binding(self, room_id: str, channel_id: str) -> bool:
@@ -2640,7 +2655,10 @@ class PostgresStore(ConversationStore):
 
     async def add_task(self, task: Task) -> Task:
         task = json_formed_record(task)
-        with self._values_withheld("a task", "add_task"):
+        with (
+            self._values_withheld("a task", "add_task"),
+            self._room_reference(task.room_id),
+        ):
             async with self._acquire() as conn:
                 await conn.execute(
                     "INSERT INTO tasks"
@@ -2704,7 +2722,10 @@ class PostgresStore(ConversationStore):
 
     async def add_observation(self, observation: Observation) -> Observation:
         observation = json_formed_record(observation)
-        with self._values_withheld("an observation", "add_observation"):
+        with (
+            self._values_withheld("an observation", "add_observation"),
+            self._room_reference(observation.room_id),
+        ):
             async with self._acquire() as conn:
                 await conn.execute(
                     "INSERT INTO observations"

@@ -1,14 +1,8 @@
 """What an STT vendor sent, read as its protocol says, or refused.
 
-The rules the vendors' protocol modules share
-(:mod:`roomkit.voice.stt.meta_protocol`,
-:mod:`roomkit.voice.stt.voxtral_protocol`): a body or a frame read as a JSON
-object; a value the vendor sent, rendered within bounds for an error; a
-transcript that is text, a speaker label that is text or a whole number, and a
-list of segments each read whole. Each vendor's module keeps its own error, its
-own offsets and its messages' prefix: a refusal is made by the *refuse* it
-passes, from the end of the message (``"sent a speaker that is no label:
-['A']"``).
+Read JSON objects, transcripts, speaker labels and segments. Each protocol
+supplies its own error constructor and message prefix. Bound the value shown
+in an error, as in ``"sent a speaker that is no label: ['A']"``.
 """
 
 from __future__ import annotations

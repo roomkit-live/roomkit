@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video.vision.base import FaceDetection, VisionProvider, VisionResult
 from roomkit.video.vision.mock import MockVisionProvider
 from roomkit.video.vision.screen_input import ScreenInputTools
@@ -51,3 +52,13 @@ __all__ = [
     "list_webcams",
     "save_frame",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "GeminiVisionConfig": "roomkit_providers.vision.gemini.GeminiVisionConfig",
+        "GeminiVisionProvider": "roomkit_providers.vision.gemini.GeminiVision",
+        "OpenAIVisionConfig": "roomkit_providers.vision.openai.OpenAIVisionConfig",
+        "OpenAIVisionProvider": "roomkit_providers.vision.openai.OpenAIVision",
+    },
+)

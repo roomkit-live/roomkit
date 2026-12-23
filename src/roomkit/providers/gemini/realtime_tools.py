@@ -18,7 +18,6 @@ from roomkit.providers.ai.image_parts import image_part_payload
 from roomkit.providers.gemini.realtime_config import enum_value, genai_types, warn_unsupported
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState
-from roomkit.providers.gemini.request import function_response_body
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -146,7 +145,7 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
         response_kwargs: dict[str, Any] = {
             "id": call_id,
             "name": name,
-            "response": function_response_body(result, is_error=is_error),
+            "response": {"error" if is_error else "result": result},
         }
         if scheduling is not None and not was_blocking:
             response_kwargs["scheduling"] = scheduling

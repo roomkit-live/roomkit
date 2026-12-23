@@ -1,14 +1,14 @@
 # Ollama Provider
 
-`OllamaAIProvider` talks to the native Ollama `/api/chat` endpoint
-through `roomkit-providers>=0.3.0`. Use it when you want
+`Ollama` talks to the native Ollama `/api/chat` endpoint
+through `roomkit-providers>=0.6.0`. Use it when you want
 features the OpenAI-compatible shim hides — chiefly the `think`
 parameter and streamed `thinking` deltas.
 
 ## Install
 
 ```bash
-pip install "roomkit[ollama]"
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
 
 The SDK keeps its existing imports and offline catalog. For new code,
@@ -19,10 +19,10 @@ Both entry points take a snapshot of the configuration when constructed.
 
 Ollama also exposes an OpenAI-compatible endpoint at
 `http://host:11434/v1/chat/completions`, which works fine with
-`OpenAIAIProvider` (or `create_vllm_provider`). Pick `OllamaAIProvider`
+`OpenAI` (or `VLLM`). Pick `Ollama`
 when **any** of these matter:
 
-| You want | OpenAI-compat | `OllamaAIProvider` |
+| You want | OpenAI-compat | `Ollama` |
 |---|---|---|
 | Disable reasoning on a thinking model (`think=False`) | Silently ignored | Honored |
 | Force reasoning on a non-default model (`think=True`) | Silently ignored | Honored |
@@ -35,9 +35,9 @@ provider works.
 ## Quick start
 
 ```python
-from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
+from roomkit_providers.llm.ollama import Ollama, OllamaConfig
 
-provider = OllamaAIProvider(OllamaConfig(
+provider = Ollama(OllamaConfig(
     host="http://localhost:11434",
     model="qwen3:8b",
 ))

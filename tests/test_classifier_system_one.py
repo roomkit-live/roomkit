@@ -145,38 +145,17 @@ async def test_an_answer_that_does_not_fit_its_question_is_a_classifier_error(
         await SystemOneClassifier(client=server.client()).classify("x", QUESTIONS)
 
 
-async def test_it_makes_its_client_for_the_server_and_closes_only_that(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    made: list[dict[str, Any]] = []
+async def test_only_a_lent_client_can_omit_the_model() -> None:
+    with pytest.raises(ValueError, match="model"):
+        SystemOneClassifier("http://localhost:11434")
 
-    class _Made:
+    class Borrowed:
         closed = False
 
         async def aclose(self) -> None:
             self.closed = True
 
-    def factory(**kwargs: Any) -> _Made:
-        made.append(kwargs)
-        return _Made()
-
-    monkeypatch.setattr(sdk, "AsyncTypeSafeClient", factory)
-    local = SystemOneClassifier("http://localhost:11434", model="d1:2b", timeout=2.0)
-    SystemOneClassifier("https://decisions.example", model="m", api_key="key")
-    # Without one, the SDK would send its own default, a TypeSafe model.
-    with pytest.raises(ValueError, match="model"):
-        SystemOneClassifier("http://localhost:11434")
-
-    # A local server asks for no key; the SDK insists on one, so it gets a
-    # stand-in, never TYPESAFE_API_KEY, which is another server's.
-    assert made[0]["base_url"] == "http://localhost:11434"
-    assert made[0]["api_key"] not in (None, "")
-    assert made[0]["timeout"] == 2.0
-    assert made[1]["api_key"] == "key"
-    await local.close()
-    assert local._client.closed  # type: ignore[attr-defined]
-
-    lent = _Made()
+    lent = Borrowed()
     await SystemOneClassifier(client=lent).close()
     assert not lent.closed
 
@@ -184,4 +163,4 @@ async def test_it_makes_its_client_for_the_server_and_closes_only_that(
 def test_without_the_sdk_it_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "typesafe_sdk", None)
     with pytest.raises(ImportError, match=r"roomkit\[typesafe\]"):
-        SystemOneClassifier("http://localhost:11434", model="d3:2b")
+        SystemOneClassifier(client=object())

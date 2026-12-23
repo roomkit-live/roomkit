@@ -299,6 +299,12 @@ class ConversationStore(ABC):
     Implement this ABC to plug in any storage backend (SQL, Redis, etc.).
     The library ships with `InMemoryStore` for development and testing.
 
+    A room must exist before a caller adds an event (including automatic
+    indexing and commits), adds or updates a binding, or adds a participant,
+    a task or an observation. Otherwise raise
+    :class:`~roomkit.core.exceptions.RoomNotFoundError` and leave the store
+    unchanged, including the room's event sequence (RFC §14.3).
+
     What a store returns is its snapshot, and what it is written is its own
     (RFC §14.4): a room, binding, participant or event a read or a write
     returns is treated as frozen by its caller, and may be the same object

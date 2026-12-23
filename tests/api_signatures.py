@@ -436,10 +436,14 @@ def _is_roomkit(obj: Any) -> bool:
     if not (inspect.isclass(obj) or inspect.isfunction(obj)):
         return False
     module = getattr(obj, "__module__", None) or ""
-    return module == "roomkit" or module.startswith("roomkit.")
+    # Re-exported native classes are part of the SDK contract, including
+    # their inherited public methods.
+    return module == "roomkit" or module.startswith(("roomkit.", "roomkit_providers."))
 
 
 def _raise_unless_optional(missing: ImportError) -> None:
+    if missing.name == "roomkit_providers":
+        return
     if (missing.name or "").startswith("roomkit"):
         raise missing
 

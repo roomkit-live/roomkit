@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import threading
 from pathlib import Path
 
 import pytest
@@ -13,6 +12,7 @@ from roomkit.models.room import Room
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
+from tests.sqlite_writer import competing_writer
 
 
 class _RetainedWriteStore(InMemoryStore):
@@ -69,37 +69,32 @@ async def test_cleanup_waits_for_a_custom_stores_retained_create() -> None:
         await kit.close()
 
 
-async def test_sqlite_cleanup_waits_for_the_late_create_thread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store = SQLiteStore(str(tmp_path / "preparation.sqlite"))
+async def test_sqlite_cleanup_waits_for_the_late_create(tmp_path: Path) -> None:
+    path = tmp_path / "preparation.sqlite"
+    reached = asyncio.Event()
+
+    class NotifyingStore(SQLiteStore):
+        async def create_room(self, room: Room) -> Room:
+            if room.id != "p":
+                reached.set()
+            return await super().create_room(room)
+
+    store = NotifyingStore(path)
     kit = await _kit(store)
-    reached, release = asyncio.Event(), threading.Event()
-    loop = asyncio.get_running_loop()
-    create = store._x_create_room
-
-    def write(room: Room) -> Room:
-        loop.call_soon_threadsafe(reached.set)
-        if not release.wait(5):
-            raise RuntimeError("creation gate never released")
-        return create(room)
-
-    monkeypatch.setattr(store, "_x_create_room", write)
-    call = asyncio.create_task(kit.delegate("p", "worker", "go"))
+    call = None
     try:
-        await asyncio.wait_for(reached.wait(), 5)
-        call.cancel()
-        for _ in range(10):
-            await asyncio.sleep(0)
-        early = call.done()
-        release.set()
+        async with competing_writer(path):
+            call = asyncio.create_task(kit.delegate("p", "worker", "go"))
+            await asyncio.wait_for(reached.wait(), 5)
+            call.cancel()
+            for _ in range(10):
+                await asyncio.sleep(0)
+            assert not call.done()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(call, 5)
         children = [room for room in await store.list_rooms() if room.id != "p"]
-        assert [(room.metadata["task_status"], early) for room in children] == [
-            ("cancelled", False)
-        ]
+        assert [room.metadata["task_status"] for room in children] == ["cancelled"]
     finally:
-        release.set()
-        await asyncio.gather(call, return_exceptions=True)
+        if call is not None:
+            await asyncio.gather(call, return_exceptions=True)
         await kit.close()

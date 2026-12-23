@@ -9,6 +9,11 @@
 > AI, and other channels with pluggable storage, identity resolution, hooks, and realtime events.
 > Python 3.12+, Pydantic 2.x, fully typed, requiring only Pydantic, PyYAML and httpx2.
 
+SQLite on the development branch requires `roomkit-providers>=0.7.0`.
+Import `SQLiteStore` and `SQLiteSchemaError` from `roomkit_providers.store`.
+Before switching, [migrate a copy of any schema 1–11 database with RoomKit 0.126.0](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+Schemas 12 and 13 upgrade automatically to 14.
+
 RoomKit follows a pluggable architecture pattern where core abstractions (ConversationStore,
 RoomLockManager, RealtimeBackend, IdentityResolver) have in-memory defaults but can be replaced
 with distributed implementations (Redis, PostgreSQL, etc.) for production deployments.
@@ -62,14 +67,14 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 - [Telegram Providers](docs/api/providers-telegram.md): TelegramBot in roomkit-providers, SDK adapters and webhook parsing
 - [iMessage Providers](docs/api/providers-imessage.md): IMessageProvider ABC, MockIMessageProvider - implement it for your iMessage service
 - [Discord Providers](docs/api/providers-discord.md): DiscordProvider ABC, DiscordBotProvider (native DiscordBot and DiscordGateway via roomkit-providers)
-- [Buzz Providers](docs/api/providers-buzz.md): BuzzRelayProvider ABC, BuzzProvider - Buzz (Nostr relay) workspace messaging via buzzkit
+- [Buzz Providers](docs/api/providers-buzz.md): BuzzRelayProvider ABC, BuzzProvider - Buzz (Nostr relay) workspace messaging through the native relay
 - [HTTP Providers](docs/api/providers-http.md): HTTPProvider ABC, WebhookHTTP via roomkit-providers, WebhookHTTPProvider for custom transports
 - [Messenger Providers](docs/api/providers-messenger.md): MessengerProvider ABC, FacebookMessengerProvider
 - [Teams Providers](docs/api/providers-teams.md): TeamsProvider ABC, BotFrameworkTeamsProvider, ConversationReferenceStore, parse_teams_activity, is_bot_added - Native Bot Framework integration via roomkit-providers with proactive messaging, bot mention detection, lifecycle events
 - [Voice Providers](docs/api/providers-voice.md): VoiceBackend, STTProvider (Deepgram), TTSProvider (ElevenLabs), FastRTCVoiceBackend
-- [Image Providers](docs/api/providers-image.md): ImageProvider ABC, ImageResult (always a data URI), OpenAIImageProvider, GeminiImageProvider, XAIImageProvider (Grok Imagine), OpenRouterImageProvider (OpenRouter Image API), AzureImageProvider, MockImageProvider - decoupled image generation and editing, disjoint model catalogs (RFC §25)
+- [Image Providers](docs/api/providers-image.md): ImageProvider, ImageResult data URIs, native generation and editing with OpenAI, Gemini, Meta, Azure, xAI and OpenRouter, offline mocks and SDK imports.
 - [Realtime Voice Providers](docs/api/providers-realtime-voice.md): GeminiLiveProvider (speech-to-speech via Gemini Live API), OpenAIRealtimeProvider (speech-to-speech via OpenAI Realtime API), QwenLiveProvider (Qwen Audio Live with direct tools and hosted reasoning), OpenAILiveProvider (full-duplex speech-to-speech via OpenAI GPT-Live, reasoning and tools delegated to a backend model), XAIRealtimeProvider (speech-to-speech via xAI Grok), DeepgramAgentProvider (Deepgram Voice Agent: Nova listens, an LLM thinks, Aura speaks, each chosen separately), WebSocketRealtimeTransport (browser audio via WebSocket), FastRTCRealtimeTransport (browser audio via WebRTC)
-- [WhatsApp Providers](docs/api/providers-whatsapp.md): WhatsAppProvider (Business API), WhatsAppPersonalProvider (neonize - unofficial multidevice protocol with typing indicators, read receipts, media handling)
+- [WhatsApp Providers](docs/api/providers-whatsapp.md): WhatsAppProvider (Business API), WhatsAppPersonalProvider (linked test device, text, buttons and typing)
 
 ## Agentic AI & Voice Internals
 

@@ -11,9 +11,11 @@ import asyncio
 import os
 import sqlite3
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from roomkit_providers.store import SQLiteSchemaError, SQLiteStore
 
 from roomkit import AddressLinkedError, IdentityNotFoundError
 from roomkit.models.channel import ChannelBinding
@@ -23,7 +25,6 @@ from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
-from roomkit.store.sqlite import _SCHEMA_VERSION, SQLiteStore
 
 
 @pytest.fixture(params=["memory", "sqlite", "postgres"])
@@ -443,9 +444,7 @@ class TestAddressesDeclaredOnTheIdentity:
 
 
 class TestMigration:
-    async def test_v2_file_migrates_and_keeps_its_addresses(self, tmp_path) -> None:
-        """A v2 file's rows carry the unscoped tenant, which preserves exactly
-        what they resolved to before."""
+    async def test_a_v2_file_retains_its_addresses_until_upgraded(self, tmp_path) -> None:
         path = str(tmp_path / "v2.db")
         conn = sqlite3.connect(path)
         conn.executescript(
@@ -472,27 +471,14 @@ class TestMigration:
         conn.commit()
         conn.close()
 
+        before = Path(path).read_bytes()
         store = SQLiteStore(path)
         try:
-            resolved = await store.resolve_identity("sms", "+15550000000")
-            assert resolved is not None and resolved.id == "pre-scoping"
+            with pytest.raises(SQLiteSchemaError, match="version 2 is older"):
+                await store.resolve_identity("sms", "+15550000000")
         finally:
             await store.close()
-
-        conn = sqlite3.connect(path)
-        try:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
-            columns = [r[1] for r in conn.execute("PRAGMA table_info(identity_addresses)")]
-            assert "organization_id" in columns
-            # The rebuilt key admits the same address for a second tenant.
-            conn.execute(
-                "INSERT INTO identity_addresses(channel_type, address, identity_id,"
-                " organization_id) VALUES(?, ?, ?, ?)",
-                ("sms", "+15550000000", "pre-scoping", "acme"),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+        assert Path(path).read_bytes() == before
 
     async def test_migration_is_not_rerun_on_reopen(self, tmp_path) -> None:
         path = tmp_path / "stable.db"

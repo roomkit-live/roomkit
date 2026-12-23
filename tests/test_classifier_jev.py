@@ -122,22 +122,10 @@ async def test_a_client_handed_in_is_asked_for_the_model_given() -> None:
     assert client.options == [{"model": "jev-1"}, {}]
 
 
-async def test_close_closes_only_the_client_it_made(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_close_leaves_a_lent_client_open() -> None:
     lent = FakeClient()
     await JevClassifier(client=lent).close()
     assert not lent.closed
-
-    made: list[tuple[FakeClient, dict[str, Any]]] = []
-
-    def factory(**kwargs: Any) -> FakeClient:
-        made.append((FakeClient(), kwargs))
-        return made[-1][0]
-
-    monkeypatch.setattr(sdk, "AsyncTypeSafeClient", factory)
-    classifier = JevClassifier("key", model="jev-1", timeout=1.5)
-    assert made[0][1] == {"api_key": "key", "model": "jev-1", "timeout": 1.5}
-    await classifier.close()
-    assert made[0][0].closed
 
 
 def test_without_the_sdk_it_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:

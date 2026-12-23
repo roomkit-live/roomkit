@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.mock import MockHTTPProvider
 
@@ -27,3 +28,12 @@ __all__ = [
     "WebhookHTTPProvider",
     "parse_http_webhook",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "HTTPProviderConfig": "roomkit_providers.http.webhook.HTTPProviderConfig",
+        "WebhookHTTPProvider": "roomkit_providers.http.webhook.WebhookHTTP",
+        "parse_http_webhook": "roomkit_providers.http.webhook.parse_http_webhook",
+    },
+)

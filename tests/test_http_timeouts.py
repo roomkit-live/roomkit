@@ -28,12 +28,10 @@ import httpx
 import httpx2
 import pytest
 
-from roomkit.providers.ai.base import AIContext, AIMessage
-from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
 from roomkit.providers.gemini.sdk import _restore_client_timeout, close_genai_client
-from roomkit.providers.gemini.vertex import GeminiVertexConfig, GeminiVertexProvider
+from roomkit.providers.gemini.vertex import GeminiVertexConfig
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
@@ -97,13 +95,47 @@ async def _fluxions_tts() -> Any:
     return await read_and_close(provider._get_client())
 
 
+async def _media_timeout(provider_type: Any, config: Any, path: str) -> Any:
+    from importlib import import_module
+    from unittest.mock import patch
+
+    from roomkit.providers.ai import ProviderError
+    from roomkit.providers.image import ImageProvider
+    from roomkit.video import VideoFrame
+
+    module, name = path.rsplit(".", 1)
+    native = getattr(import_module(module), name)
+    seen = []
+
+    def receive(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx2.Response(403, json={"error": {"message": "refused"}})
+
+    def build(config: Any) -> Any:
+        return native(config, transport=httpx2.MockTransport(receive))
+
+    with patch(path, side_effect=build):
+        provider = provider_type(config)
+        try:
+            with pytest.raises(ProviderError):
+                if isinstance(provider, ImageProvider):
+                    await provider.generate("fox")
+                else:
+                    await provider.analyze_frame(
+                        VideoFrame(data=b"frame", codec="h264", width=2, height=2)
+                    )
+        finally:
+            await provider.close()
+    [split] = seen
+    return httpx2.Timeout(**split)
+
+
 async def _openai_vision() -> Any:
-    """On the installed ``openai`` SDK: its own ``Timeout``, httpx2's in openai 3.x."""
-    provider = OpenAIVisionProvider(OpenAIVisionConfig(**_TIMEOUTS))
-    try:
-        return provider._get_client().timeout
-    finally:
-        await provider.close()
+    return await _media_timeout(
+        OpenAIVisionProvider,
+        OpenAIVisionConfig(**_TIMEOUTS),
+        "roomkit_providers.vision.openai.OpenAIVision",
+    )
 
 
 async def _avatar_start() -> Any:
@@ -155,11 +187,7 @@ async def _sse() -> Any:
 
 
 async def _gemini_httpx_timeout(
-    provider: GeminiTTSProvider
-    | GeminiSTTProvider
-    | GeminiVisionProvider
-    | GeminiAIProvider
-    | GeminiImageProvider,
+    provider: GeminiTTSProvider | GeminiSTTProvider,
     client: Any,
 ) -> Any:
     """The timeout on the httpx2 client *provider* handed the SDK as *client*."""
@@ -189,36 +217,21 @@ async def _gemini_stt() -> Any:
 
 
 async def _gemini_vision() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiVisionProvider(GeminiVisionConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._get_client())
-
-
-# The chat, image and Vertex providers build their client in ``__init__``.
-
-
-async def _gemini_ai() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._client)
+    return await _media_timeout(
+        GeminiVisionProvider,
+        GeminiVisionConfig(api_key="k", **_TIMEOUTS),
+        "roomkit_providers.vision.gemini.GeminiVision",
+    )
 
 
 async def _gemini_image() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiImageProvider(GeminiImageConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._client)
+    return await _media_timeout(
+        GeminiImageProvider,
+        GeminiImageConfig(api_key="k", **_TIMEOUTS),
+        "roomkit_providers.image.gemini.GeminiImage",
+    )
 
 
-async def _gemini_vertex() -> Any:
-    pytest.importorskip("google.genai")
-    # No credentials: the SDK resolves the ADC chain on the first request, not here.
-    config = GeminiVertexConfig(project="p", location="northamerica-northeast1", **_TIMEOUTS)
-    provider = GeminiVertexProvider(config)
-    return await _gemini_httpx_timeout(provider, provider._client)
-
-
-# (builder, expected read budget): the SSE source leaves its read side
-# unbounded on purpose, so the stream survives idle periods between events.
 CASES: dict[str, tuple[Builder, float | None]] = {
     "grok-tts": (_grok_tts, TIMEOUT),
     "voxtral-stt": (_voxtral_stt, TIMEOUT),
@@ -234,9 +247,7 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "gemini-tts": (_gemini_tts, TIMEOUT),
     "gemini-stt": (_gemini_stt, TIMEOUT),
     "gemini-vision": (_gemini_vision, TIMEOUT),
-    "gemini-ai": (_gemini_ai, TIMEOUT),
     "gemini-image": (_gemini_image, TIMEOUT),
-    "gemini-vertex": (_gemini_vertex, TIMEOUT),
 }
 
 
@@ -339,41 +350,6 @@ class TestGeminiThroughTheSDK:
             {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
         ]
 
-    async def test_streamed_request_carries_the_split(self) -> None:
-        """The SDK's classic path builds its request with ``timeout=None``,
-        which httpx2 reads as no timeout at all; streamed generation is the
-        chat providers' turn path. The client's request hook is what puts the
-        budget back; see ``build_genai_client``."""
-        pytest.importorskip("google.genai")
-        _RecordingTransport.seen.clear()
-        context = AIContext(messages=[AIMessage(role="user", content="hi")])
-        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
-            provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
-            # An empty body streams no chunk; the request went out regardless.
-            response = await provider.generate(context)
-            await provider.close()
-
-        assert response.content == ""
-        assert _RecordingTransport.seen == [
-            {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
-        ]
-
-    async def test_classic_non_streamed_request_carries_the_split(self) -> None:
-        """Same path without streaming (``models.list``): the SDK still hands
-        the client ``timeout=None`` here, so the hook is not a streaming-only
-        affair."""
-        pytest.importorskip("google.genai")
-        _RecordingTransport.seen.clear()
-        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
-            provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
-            models = await provider.list_models()
-            await provider.close()
-
-        assert models == []
-        assert _RecordingTransport.seen == [
-            {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
-        ]
-
     async def test_files_api_upload_keeps_its_read_budget_and_the_client_connect(self) -> None:
         pytest.importorskip("google.genai")
         _RecordingTransport.seen.clear()
@@ -414,9 +390,9 @@ async def test_the_sdk_s_sync_client_takes_the_split_on_its_own_package(
         monkeypatch.setenv("GOOGLE_GENAI_HTTP_CLIENT", backend)
     package = httpx if backend == "httpx" else httpx2
 
-    provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
+    provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
     try:
-        sync = provider._client._api_client._httpx_client
+        sync = provider._get_client()._api_client._httpx_client
         assert isinstance(sync, package.Client)
         assert sync.timeout == package.Timeout(TIMEOUT, connect=CONNECT)
     finally:

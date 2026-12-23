@@ -337,13 +337,29 @@ def WhatsAppChannel(
     )
 
 
+def _personal_capabilities(provider: Any) -> ChannelCapabilities:
+    """Use the linked device's text and button capabilities for legacy callers."""
+    fallback = _with_provider_changes(WHATSAPP_PERSONAL_CAPABILITIES, provider)
+    if not hasattr(type(provider), "channel"):
+        return fallback
+    try:
+        from roomkit.providers.whatsapp import WhatsAppPersonalProvider
+    except ModuleNotFoundError as exc:
+        if exc.name != "roomkit_providers":
+            raise
+        return fallback
+    if isinstance(provider, WhatsAppPersonalProvider):
+        return provider.channel().capabilities()
+    return fallback
+
+
 def WhatsAppPersonalChannel(
     channel_id: str,
     *,
     provider: Any = None,
     default_country_code: str | None = None,
 ) -> TransportChannel:
-    """Create a WhatsApp Personal transport channel (neonize).
+    """Create a WhatsApp Personal transport channel.
 
     Numbers are compared and stored in E.164 (see :func:`SMSChannel`). A
     private chat is its sender's conversation; a group is the group's,
@@ -355,7 +371,7 @@ def WhatsAppPersonalChannel(
         channel_id,
         ChannelType.WHATSAPP_PERSONAL,
         provider=provider,
-        capabilities=_with_provider_changes(WHATSAPP_PERSONAL_CAPABILITIES, provider),
+        capabilities=_personal_capabilities(provider),
         country_code=default_country_code,
     )
 

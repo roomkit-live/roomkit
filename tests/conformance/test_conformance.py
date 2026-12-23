@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from roomkit_providers.store import SQLiteStore
 
 from roomkit.channels._mark_copies import compile_mark_patterns
-from roomkit.store.sqlite import SQLiteStore
 from tests.conformance._executors import takes_a_transport
 from tests.conformance._harness import Harness
 from tests.conformance._shape import unknown_members
@@ -205,6 +206,7 @@ _ON_POSTGRES = (
     "store/identity-resolution-reads-the-organization-it-names-and-none-reads-none",
     "store/link-address-links-to-an-identity-of-the-organization-it-names",
     "store/unlink-address-removes-an-address-the-identity-holds-in-its-organization",
+    "store/a-write-to-a-missing-room-leaves-no-record-or-reserved-index",
     "store/a-voice-reservation-",
     "store/a-rewrite-onto-an-index-another-event-holds-is-refused-nothing-written",
     "store/a-rewrite-onto-a-key-another-event-holds-is-refused-nothing-written",
@@ -363,10 +365,10 @@ async def test_scenario(path: Path, store: str, tmp_path: Path) -> None:
     # too: pytest.fail is not the AssertionError its xfail expects.
     if unknown := unknown_members(scenario):
         pytest.fail("members the runner does not know:\n" + "\n".join(unknown))
-    on = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    reader = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    reader = factory() if factory else None
     try:
-        problems = await Harness(scenario, on, observation_store=reader).run()
+        problems = await Harness(scenario, store_factory=factory, observation_store=reader).run()
     finally:
         if reader is not None:
             await reader.close()

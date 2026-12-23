@@ -406,6 +406,7 @@
     "set_conversation_state",
     "setup_handoff",
     "split_turn_notes",
+    "track_host_room_lock",
     "visibility_allows",
     "visible_events"
   ],
@@ -1236,7 +1237,17 @@
     "PostgresSchemaError",
     "PostgresStore",
     "SQLiteSchemaError",
-    "SQLiteStore"
+    "SQLiteStore",
+    "written"
+  ],
+  "roomkit.store.written": [
+    "binding",
+    "delivery_results",
+    "event",
+    "private_state",
+    "record",
+    "room_metadata",
+    "texts"
   ],
   "roomkit.tasks": [
     "BACKGROUND_TOOL",
@@ -1277,6 +1288,7 @@
     "Delivery",
     "EchoAgent",
     "RecordingTransport",
+    "check_conversation_store",
     "check_turn_broker",
     "check_turn_registry"
   ],

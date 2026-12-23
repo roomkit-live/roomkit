@@ -102,6 +102,7 @@ from roomkit.voice.testing import ScenarioVoiceBackend, tone
 from tests import redis_turn_mode
 from tests.conftest import kits_close_with
 from tests.loop_clock import HeldClock
+from tests.sqlite_writer import competing_writer
 from tests.test_av_channel import _CallsWithVideo
 from tests.test_framework import AILikeChannel, SimpleChannel
 from tests.test_kit_close_doors import _STORES
@@ -2475,16 +2476,12 @@ async def test_a_connection_held_past_the_unwind_does_not_hold_the_close_of_the_
 
 async def test_a_write_held_past_the_unwind_does_not_hold_the_close_of_the_kit_s_sqlite_file(
     close_grace: float,
-    cut_unwind: float,
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A commit waiting for the SQLite file's write lock, which another
     process holds, holds the store's connection past its cut: the close
-    gives it a moment, names it, and returns; the file the store opened
+    gives it a moment and returns; the file the store opened
     closes once the write ends (RFC §12.10.4)."""
-    monkeypatch.setattr(SQLiteStore, "_close_timeout", cut_unwind)
     path = tmp_path / "rooms.db"
     committing = asyncio.Event()
 
@@ -2497,19 +2494,13 @@ async def test_a_write_held_past_the_unwind_does_not_hold_the_close_of_the_kit_s
     kit = await _kit(_Transport("ws"), store=Committing(path))
     # Another process's write in progress: the commit waits for the file's
     # lock, its busy timeout 5 s.
-    other = sqlite3.connect(path, isolation_level=None)
-    other.execute("BEGIN IMMEDIATE")
-    call = asyncio.ensure_future(kit.process_inbound(_message("held"), room_id="r"))
-    try:
+    async with competing_writer(path):
+        call = asyncio.ensure_future(kit.process_inbound(_message("held"), room_id="r"))
         await asyncio.wait_for(committing.wait(), 2)
-        with caplog.at_level(logging.WARNING, logger="roomkit.store"):
-            await asyncio.wait_for(kit.close(), 2)
-    finally:
-        other.close()
-        await asyncio.gather(call, return_exceptions=True)
+        await asyncio.wait_for(kit.close(), 3)
+        assert (tmp_path / "rooms.db-wal").exists()
+    await asyncio.gather(call, return_exceptions=True)
 
-    named = "SQLiteStore closed with an operation still running"
-    assert [r for r in caplog.records if r.getMessage().startswith(named)] != []
     # The last connection to a file in write-ahead mode removes its log as
     # it closes.
     async with asyncio.timeout(2):
@@ -2524,14 +2515,14 @@ async def test_an_sqlite_file_failing_to_close_fails_the_kit_s_close(
     the store's own ``close()``: a close that returned would report the file
     let go."""
 
-    shut = SQLiteStore._shut
+    close = SQLiteStore.close
 
-    def fail(store: SQLiteStore) -> None:
-        shut(store)
+    async def fail(store: SQLiteStore) -> None:
+        await close(store)
         raise sqlite3.OperationalError("disk I/O error")
 
     kit = await _kit(store=SQLiteStore(tmp_path / "rooms.db"))
-    monkeypatch.setattr(SQLiteStore, "_shut", fail)
+    monkeypatch.setattr(SQLiteStore, "close", fail)
 
     with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
         await kit.close()

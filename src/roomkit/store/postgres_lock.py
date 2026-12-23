@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from roomkit.core.locks import RoomLockManager, _has_room_lock, _mark_room_locked
+from roomkit.core.locks import RoomLockManager, track_host_room_lock
 from roomkit.store._pg_pool import close_own_pool
 
 
@@ -94,17 +94,17 @@ class PostgresAdvisoryLockManager(RoomLockManager):
     @asynccontextmanager
     async def locked(self, room_id: str) -> AsyncGenerator[None, None]:
         """Hold a cross-process exclusive lock for *room_id* (reentrant)."""
-        if _has_room_lock(room_id, self):
-            # Reentrant: this execution context already holds the lock.
+        async with track_host_room_lock(self, room_id, self._acquire(room_id)):
             yield
-            return
+
+    @asynccontextmanager
+    async def _acquire(self, room_id: str) -> AsyncGenerator[None, None]:
         if self._pool is None:
             raise RuntimeError("PostgresAdvisoryLockManager.init() must be called before use")
         key = _advisory_key(room_id)
         async with self._pool.acquire() as conn:
             await conn.execute("SELECT pg_advisory_lock($1)", key)
             try:
-                with _mark_room_locked(self, room_id):
-                    yield
+                yield
             finally:
                 await conn.execute("SELECT pg_advisory_unlock($1)", key)

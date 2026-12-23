@@ -12,6 +12,7 @@ keep both services in one process.
 
 from __future__ import annotations
 
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.core._turn_scope import current_turn_id
 from roomkit.turns._memory_ports import InMemoryTurnBroker, InMemoryTurnRegistry
 from roomkit.turns.base import (
@@ -99,3 +100,10 @@ __all__ = [
     "current_turn_host",
     "current_turn_id",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "RedisTurnBackend": "roomkit_providers.turns.RedisTurnBackend",
+    },
+)

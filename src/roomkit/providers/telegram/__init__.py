@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.telegram.base import TelegramProvider
 from roomkit.providers.telegram.mock import MockTelegramProvider
 
@@ -57,3 +58,21 @@ __all__ = [
     "parse_telegram_update",
     "parse_telegram_webhook",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "TelegramBotAPI": "roomkit_providers.telegram.botapi.TelegramBotAPI",
+        "TelegramBotProvider": "roomkit_providers.telegram.botapi.TelegramBot",
+        "TelegramCallback": "roomkit_providers.telegram.TelegramCallback",
+        "TelegramConfig": "roomkit_providers.telegram.botapi.TelegramConfig",
+        "TelegramMessageParts": "roomkit_providers.telegram.TelegramMessageParts",
+        "TelegramUpdate": "roomkit_providers.telegram.TelegramUpdate",
+        "entity_text": "roomkit_providers.telegram.botapi.entity_text",
+        "mentions_bot": "roomkit_providers.telegram.botapi.mentions_bot",
+        "parse_telegram_callback": "roomkit_providers.telegram.botapi.parse_telegram_callback",
+        "parse_telegram_message": "roomkit_providers.telegram.botapi.parse_telegram_message",
+        "parse_telegram_update": "roomkit_providers.telegram.botapi.parse_telegram_update",
+        "parse_telegram_webhook": "roomkit_providers.telegram.botapi.parse_telegram_webhook",
+    },
+)

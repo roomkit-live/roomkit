@@ -10,10 +10,9 @@ offline while still covering the response→ModelInfo mapping and curated merge.
 from __future__ import annotations
 
 from datetime import date
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -39,6 +38,7 @@ from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.xai.ai import XAIAIProvider
+from tests.text_conformance.loopback import chat_server
 
 # (provider class, config class) for the providers that ship a curated catalog.
 CURATED = [
@@ -78,11 +78,6 @@ PRICED = [
     OpenRouterAIProvider,
     PolarGridAIProvider,
 ]
-
-
-def _bare(cls: type[AIProvider]) -> Any:
-    """Instantiate a provider without running its SDK-importing ``__init__``."""
-    return cls.__new__(cls)
 
 
 # --- ModelInfo + base ABC ------------------------------------------------------
@@ -256,6 +251,27 @@ def test_context_window_none_when_model_absent() -> None:
             return AIResponse(content="")
 
     assert _Bare().context_window is None
+
+
+@pytest.mark.parametrize(
+    ("model_id", "expected"),
+    [("claude-opus-5-6", 0.0071), ("claude-sonnet-5-6", 0.00355)],
+)
+def test_claude_5_6_prices_cache_reads_and_writes(model_id: str, expected: float) -> None:
+    model = next(m for m in AnthropicAIProvider.available_models() if m.id == model_id)
+    assert model.context_window == 1_000_000
+    assert model.supports_vision
+    assert "reasoning_floor_low" in model.capabilities
+    assert "thinking_bound" in model.capabilities
+    assert model.pricing is not None
+    assert model.pricing.cost_for(
+        {
+            "input_tokens": 1_000,
+            "output_tokens": 100,
+            "cache_read_input_tokens": 500,
+            "cache_creation_input_tokens": 200,
+        }
+    ) == pytest.approx(expected)
 
 
 def test_fable_5_2_has_its_context_and_prices_cached_usage() -> None:
@@ -443,14 +459,14 @@ def test_catalog_entry_is_none_for_an_unknown_model() -> None:
     ("provider_cls", "config_cls"),
     [(AnthropicAIProvider, AnthropicConfig), (OpenAIAIProvider, OpenAIConfig)],
 )
-def test_vision_is_reported_for_every_vision_model_in_the_catalog(
+async def test_vision_is_reported_for_every_vision_model_in_the_catalog(
     provider_cls: type[AIProvider], config_cls: type
 ) -> None:
     for model in provider_cls.available_models():
         if model.supports_vision is not True:
             continue
-        provider = _bare(provider_cls)
-        provider._config = config_cls(api_key=SecretStr("k"), model=model.id)
+        provider = provider_cls(config_cls(api_key=SecretStr("k"), model=model.id))
+        await provider.close()
         assert provider.supports_vision, f"{model.id} reported text-only"
 
 
@@ -465,11 +481,11 @@ def test_vision_is_reported_for_every_vision_model_in_the_catalog(
         (OpenAIAIProvider, OpenAIConfig, "Qwen/Qwen3-VL-8B-Instruct", False),
     ],
 )
-def test_vision_falls_back_to_family_prefix_for_unknown_ids(
+async def test_vision_falls_back_to_family_prefix_for_unknown_ids(
     provider_cls: type[AIProvider], config_cls: type, model: str, expected: bool
 ) -> None:
-    provider = _bare(provider_cls)
-    provider._config = config_cls(api_key=SecretStr("k"), model=model)
+    provider = provider_cls(config_cls(api_key=SecretStr("k"), model=model))
+    await provider.close()
     assert provider.supports_vision is expected
 
 
@@ -483,27 +499,29 @@ def test_azure_has_no_offline_catalog() -> None:
     assert AzureAIProvider.available_models() == []
 
 
-# --- Live list_models (fake client injected, offline) --------------------------
+# --- Live list_models (local endpoints) --------------------------
 
 
-async def test_openai_list_models_maps_and_merges() -> None:
-    provider = _bare(OpenAIAIProvider)
-    provider._client = SimpleNamespace(
-        models=SimpleNamespace(
-            list=AsyncMock(
-                return_value=SimpleNamespace(
-                    data=[
-                        SimpleNamespace(id="gpt-4o"),
-                        SimpleNamespace(id="gpt-6-luna"),
-                        SimpleNamespace(id="text-embedding-3"),
-                        SimpleNamespace(id="whisper-1"),
-                        SimpleNamespace(id="gpt-4o-mini-tts"),
-                    ]
-                )
-            )
+async def test_openai_list_models_maps_and_merges(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with chat_server(monkeypatch, "openai") as server:
+        server.answer = lambda request: httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": m}
+                    for m in (
+                        "gpt-4o",
+                        "gpt-6-luna",
+                        "text-embedding-3",
+                        "whisper-1",
+                        "gpt-4o-mini-tts",
+                    )
+                ]
+            },
         )
-    )
-    models = {m.id: m for m in await provider.list_models()}
+        provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model="gpt-4o", base_url=server.url))
+        server.clients.append(provider)
+        models = {m.id: m for m in await provider.list_models()}
     # Known chat model: backfilled from the curated catalog.
     assert models["gpt-4o"].display_name == "GPT-4o"
     assert models["gpt-4o"].supports_vision is True
@@ -516,49 +534,44 @@ async def test_openai_list_models_maps_and_merges() -> None:
     assert models["gpt-4o-mini-tts"].capabilities == ["speech"]
 
 
-async def test_anthropic_list_models_maps_and_merges() -> None:
-    provider = _bare(AnthropicAIProvider)
-    provider._client = SimpleNamespace(
-        models=SimpleNamespace(
-            list=AsyncMock(
-                return_value=SimpleNamespace(
-                    data=[SimpleNamespace(id="claude-opus-4-8", display_name="Claude Opus 4.8")]
-                )
-            )
+async def test_anthropic_list_models_maps_and_merges(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with chat_server(monkeypatch, "anthropic") as server:
+        server.answer = lambda request: httpx.Response(
+            200, json={"data": [{"id": "claude-opus-4-8", "display_name": "Claude Opus 4.8"}]}
         )
-    )
-    models = {m.id: m for m in await provider.list_models()}
+        provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-opus-4-8"))
+        server.clients.append(provider)
+        models = {m.id: m for m in await provider.list_models()}
     assert models["claude-opus-4-8"].display_name == "Claude Opus 4.8"
     # context_window comes from the curated catalog (the API list omits it).
     assert models["claude-opus-4-8"].context_window == 1_000_000
 
 
-async def test_gemini_list_models_strips_prefix_and_filters() -> None:
-    async def _pager() -> Any:
-        yield SimpleNamespace(
-            name="models/gemini-2.5-flash",
-            display_name="Gemini 2.5 Flash",
-            input_token_limit=1_048_576,
-            supported_actions=["generateContent"],
+async def test_gemini_list_models_strips_prefix_and_filters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with chat_server(monkeypatch, "gemini") as server:
+        server.answer = lambda request: httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "models/" + model,
+                        "displayName": display,
+                        "inputTokenLimit": limit,
+                        "supportedGenerationMethods": [action],
+                    }
+                    for model, display, limit, action in [
+                        ("gemini-2.5-flash", "Gemini 2.5 Flash", 1048576, "generateContent"),
+                        ("gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", 8192, "generateContent"),
+                        ("text-embedding-004", "Embedding", 2048, "embedContent"),
+                    ]
+                ]
+            },
         )
-        yield SimpleNamespace(
-            name="models/gemini-3.8-flash-tts",
-            display_name="Gemini 3.8 Flash TTS",
-            input_token_limit=8192,
-            supported_actions=["generateContent"],
-        )
-        yield SimpleNamespace(
-            name="models/text-embedding-004",
-            display_name="Embedding",
-            input_token_limit=2048,
-            supported_actions=["embedContent"],
-        )
-
-    provider = _bare(GeminiAIProvider)
-    provider._client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(list=AsyncMock(return_value=_pager())))
-    )
-    models = await provider.list_models()
+        provider = GeminiAIProvider(GeminiConfig(api_key="k"))
+        server.clients.append(provider)
+        models = await provider.list_models()
     # "models/" prefix stripped; embedding model filtered out.
     assert [m.id for m in models] == ["gemini-2.5-flash", "gemini-3.8-flash-tts"]
     assert [m.capabilities for m in models] == [[], ["speech"]]

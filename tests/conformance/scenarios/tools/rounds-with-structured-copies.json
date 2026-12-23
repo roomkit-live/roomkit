@@ -1,0 +1,353 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/rounds-with-structured-copies",
+  "title": "Text answers with a structured copy still get the repeat warning",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-569"
+  ],
+  "notes": "The third text carries the only warning. Its row keeps the handler's text and copy.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "read done",
+            "writes_structured_content": {
+              "state": "running"
+            }
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t1",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t2",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t3",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t4",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t5",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t6",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t7",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t8",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Stopped."
+            }
+          ]
+        },
+        "tool_repeat_policy": "consecutive_rounds"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "report",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t1",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t3",
+              "content": "read done\n\n[The last three tool rounds returned the same results. Check whether you have enough information, try a different approach or wait for a pending event.]",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t4",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t5",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t6",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t7",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t8",
+              "content": "read done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "report": [
+        {
+          "response": {
+            "loop_end_reason": "force_stopped",
+            "round_count": 8,
+            "tool_calls_count": 8
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "message"
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t1",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t2",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t3",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t4",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t5",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t6",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t7",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end",
+          "content": {
+            "tool_id": "t8",
+            "outcome": "served",
+            "result": "read done",
+            "structured_content": {
+              "state": "running"
+            }
+          }
+        },
+        {
+          "type": "message"
+        }
+      ]
+    }
+  }
+}

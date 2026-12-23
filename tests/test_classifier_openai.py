@@ -176,22 +176,10 @@ async def test_a_status_error_says_what_the_api_answered() -> None:
         await client.close()
 
 
-async def test_close_closes_only_the_client_it_made(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_close_leaves_a_lent_client_open() -> None:
     lent = FakeClient()
     await OpenAIClassifier(client=lent).close()
     assert not lent.closed
-
-    made: list[tuple[FakeClient, dict[str, Any]]] = []
-
-    def factory(**kwargs: Any) -> FakeClient:
-        made.append((FakeClient(), kwargs))
-        return made[-1][0]
-
-    monkeypatch.setattr(openai, "AsyncOpenAI", factory)
-    classifier = OpenAIClassifier("key", model="gpt-6-luna", timeout=1.5)
-    assert made[0][1] == {"api_key": "key", "timeout": 1.5}
-    await classifier.close()
-    assert made[0][0].closed
 
 
 def test_without_the_sdk_it_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:

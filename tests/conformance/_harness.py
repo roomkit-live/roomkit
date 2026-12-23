@@ -51,7 +51,6 @@ from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.sources import EmitCallback
 from roomkit.speaking import SpeakDecisionEvent, ThoughtEvent
 from roomkit.store.base import ConversationStore
-from roomkit.store.sqlite import SQLiteStore
 from roomkit.tasks import CompletedTaskCache, DelegatedTask, DelegateHandler, InMemoryTaskRunner
 from roomkit.voice.events import RecordingStartedEvent, RecordingStoppedEvent
 from roomkit.voice.realtime.events import RealtimeDelegationEvent
@@ -329,6 +328,7 @@ class Harness:
         observation_store: ConversationStore | None = None,
         lock_manager: RoomLockManager | None = None,
         open_process: OpenProcess | None = None,
+        store_factory: Callable[[], ConversationStore] | None = None,
     ) -> None:
         self.scenario = scenario
         # A separate reader can inspect persistent records after the scenario
@@ -339,6 +339,9 @@ class Harness:
         # manager, and the processes share it and the run's store.
         self._lock_manager = lock_manager
         self._open_process = open_process
+        self._store_factory = store_factory
+        if store_factory is not None:
+            store = store_factory()
         self.gates = Gates()
         # The setup's capture sources, made before the channels whose
         # transports capture from them (README, "Scripted capture sources").
@@ -929,11 +932,10 @@ class Harness:
             store = self._under_the_run_s_faults(store)
         else:
             store, lock_manager = self.kit.store, self.kit.lock_manager
-            file = store.inner if isinstance(store, FaultingStore) else store
-            if isinstance(file, SQLiteStore) and self.store_faults.owner is None:
+            if self._store_factory is not None and self.store_faults.owner is None:
                 # Processes share the file, never a connection that one's close
                 # would close for all the others (as in the Rust SQLite runner).
-                store = self._under_the_run_s_faults(SQLiteStore(file._path))
+                store = self._under_the_run_s_faults(self._store_factory())
         kit = RoomKit(
             store=store,
             lock_manager=lock_manager,

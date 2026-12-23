@@ -25,12 +25,12 @@ from roomkit.providers.ai.base import (
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.ai.openai_dialect import ToolCallSlots, message_tool_calls
 from roomkit.providers.ai.tool_calls import CallIds, arguments_cut, call_cut, tool_arguments
-from roomkit.providers.anthropic.ai import AnthropicAIProvider
-from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.gemini.ai import GeminiAIProvider
-from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.openai.ai import OpenAIAIProvider
-from roomkit.providers.openai.config import OpenAIConfig
+from tests.test_providers.chat_replies import (
+    anthropic_reply,
+    gemini_calls,
+    gemini_part,
+    openai_reply,
+)
 from tests.tool_loop_modes import run_tool_loop
 
 _CTX = AIContext(
@@ -140,21 +140,11 @@ class TestStreamedSlots:
         assert calls[1].arguments == {"raw": '{"path": "/tmp/a", "content": "hel'}
 
 
-def _openai(response: Any) -> OpenAIAIProvider:
-    provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-test", model="gpt-5.4"))
-    provider._client = SimpleNamespace(
-        chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(return_value=response)))
-    )
-    return provider
-
-
 def _openai_response(calls: list[tuple[str | None, str]], finish_reason: str) -> Any:
-    tool_calls = [
-        SimpleNamespace(id=i, function=SimpleNamespace(name="now", arguments=a)) for i, a in calls
-    ]
-    message = SimpleNamespace(content=None, tool_calls=tool_calls, refusal=None)
-    return SimpleNamespace(
-        choices=[SimpleNamespace(message=message, finish_reason=finish_reason)],
+    tool_calls = [dict(id=i, function=dict(name="now", arguments=a)) for i, a in calls]
+    message = dict(content=None, tool_calls=tool_calls, refusal=None)
+    return dict(
+        choices=[dict(message=message, finish_reason=finish_reason)],
         usage=None,
         model="m",
     )
@@ -166,7 +156,7 @@ class TestOpenAIDialect:
             [(None, ""), (None, "null"), (None, '{"q": "ab')], finish_reason="length"
         )
 
-        calls = (await _openai(response).generate(_CTX)).tool_calls
+        calls = (await openai_reply(response).generate(_CTX)).tool_calls
 
         assert [c.arguments for c in calls] == [{}, {}, {"raw": '{"q": "ab'}]
         # Only the last call can be cut: the ones another call followed were
@@ -176,23 +166,15 @@ class TestOpenAIDialect:
 
     async def test_a_stream_with_null_arguments_is_no_error(self) -> None:
         async def chunks() -> Any:
-            delta = SimpleNamespace(
+            delta = dict(
                 content=None,
-                tool_calls=[
-                    SimpleNamespace(
-                        index=0, id="c0", function=SimpleNamespace(name="now", arguments="null")
-                    )
-                ],
+                tool_calls=[dict(index=0, id="c0", function=dict(name="now", arguments="null"))],
             )
-            yield SimpleNamespace(
-                usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=None)]
-            )
-            done = SimpleNamespace(content=None, tool_calls=None)
-            yield SimpleNamespace(
-                usage=None, choices=[SimpleNamespace(delta=done, finish_reason="tool_calls")]
-            )
+            yield dict(usage=None, choices=[dict(delta=delta, finish_reason=None)])
+            done = dict(content=None, tool_calls=None)
+            yield dict(usage=None, choices=[dict(delta=done, finish_reason="tool_calls")])
 
-        provider = _openai(chunks())
+        provider = openai_reply(chunks())
 
         events = [e async for e in provider.generate_structured_stream(_CTX)]
 
@@ -201,24 +183,18 @@ class TestOpenAIDialect:
 
     async def test_a_stream_keeps_calls_apart_and_marks_the_cut_one(self) -> None:
         def chunk(index: int, call_id: str | None, name: str | None, args: str) -> Any:
-            call = SimpleNamespace(
-                index=index, id=call_id, function=SimpleNamespace(name=name, arguments=args)
-            )
-            delta = SimpleNamespace(content=None, tool_calls=[call])
-            return SimpleNamespace(
-                usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=None)]
-            )
+            call = dict(index=index, id=call_id, function=dict(name=name, arguments=args))
+            delta = dict(content=None, tool_calls=[call])
+            return dict(usage=None, choices=[dict(delta=delta, finish_reason=None)])
 
         async def chunks() -> Any:
             yield chunk(0, None, "now", '{"tz": "A"}')
             yield chunk(0, None, "now", '{"tz": "B"}')
             yield chunk(1, None, "write", '{"path": "/tmp/a", "content": "hel')
-            done = SimpleNamespace(content=None, tool_calls=None)
-            yield SimpleNamespace(
-                usage=None, choices=[SimpleNamespace(delta=done, finish_reason="length")]
-            )
+            done = dict(content=None, tool_calls=None)
+            yield dict(usage=None, choices=[dict(delta=done, finish_reason="length")])
 
-        events = [e async for e in _openai(chunks()).generate_structured_stream(_CTX)]
+        events = [e async for e in openai_reply(chunks()).generate_structured_stream(_CTX)]
 
         calls = [e for e in events if isinstance(e, StreamToolCall)]
         assert [(c.name, c.partial) for c in calls] == [
@@ -229,75 +205,40 @@ class TestOpenAIDialect:
         assert len({c.id for c in calls}) == 3
 
 
-class _AnthropicStream:
-    def __init__(self, events: list[Any], final: Any) -> None:
-        self._events, self._final = events, final
-
-    async def __aenter__(self) -> _AnthropicStream:
-        return self
-
-    async def __aexit__(self, *exc: Any) -> bool:
-        return False
-
-    def __aiter__(self) -> Any:
-        async def gen() -> Any:
-            for event in self._events:
-                yield event
-
-        return gen()
-
-    async def get_final_message(self) -> Any:
-        return self._final
-
-
 async def test_an_anthropic_tool_use_cut_by_max_tokens_is_partial() -> None:
     fragment = '{"path": "/tmp/a", "content": "hel'
     events = [
-        SimpleNamespace(
+        dict(
             type="content_block_start",
             index=0,
-            content_block=SimpleNamespace(type="tool_use", id="toolu_1", name="write_file"),
+            content_block=dict(type="tool_use", id="toolu_1", name="write_file"),
         ),
-        SimpleNamespace(
+        dict(
             type="content_block_delta",
             index=0,
-            delta=SimpleNamespace(type="input_json_delta", partial_json=fragment),
+            delta=dict(type="input_json_delta", partial_json=fragment),
         ),
-        SimpleNamespace(type="content_block_stop", index=0),
+        dict(type="content_block_stop", index=0),
     ]
-    usage = SimpleNamespace(
-        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
-    )
-    final = SimpleNamespace(content=[], usage=usage, stop_reason="max_tokens", model="claude")
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = SimpleNamespace(
-        messages=SimpleNamespace(stream=lambda **kw: _AnthropicStream(events, final))
-    )
-
-    [call] = (await provider.generate(_CTX)).tool_calls
+    async with anthropic_reply(events, "max_tokens") as provider:
+        [call] = (await provider.generate(_CTX)).tool_calls
 
     assert call.partial is True
     assert call.arguments == {"raw": fragment}
 
 
 async def test_an_anthropic_block_the_stream_never_closed_is_partial_when_cut() -> None:
-    usage = SimpleNamespace(
-        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
-    )
-    block = SimpleNamespace(type="tool_use", id="toolu_9", name="write_file", input={"path": "/a"})
-    final = SimpleNamespace(content=[block], usage=usage, stop_reason="max_tokens", model="claude")
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = SimpleNamespace(
-        # The stream opened, as every Anthropic stream does, and was cut
-        # before the block's stop.
-        messages=SimpleNamespace(
-            stream=lambda **kw: _AnthropicStream(
-                [SimpleNamespace(type="message_start", message=final)], final
-            )
+    events = [
+        dict(
+            type="content_block_start",
+            index=0,
+            content_block=dict(
+                type="tool_use", id="toolu_9", name="write_file", input={"path": "/a"}
+            ),
         )
-    )
-
-    [call] = (await provider.generate(_CTX)).tool_calls
+    ]
+    async with anthropic_reply(events, "max_tokens") as provider:
+        [call] = (await provider.generate(_CTX)).tool_calls
 
     assert (call.id, call.partial) == ("toolu_9", True)
 
@@ -327,27 +268,11 @@ def test_polargrid_reads_every_buffered_call_the_same_way() -> None:
 
 
 def _gemini_part(sig: bytes | None = None) -> Any:
-    call = SimpleNamespace(name="roll_die", args={"sides": 6}, id=None)
-    return SimpleNamespace(text=None, thought=False, function_call=call, thought_signature=sig)
+    return gemini_part(None, sig)
 
 
 async def _gemini_calls(chunks: list[list[Any]]) -> list[StreamToolCall]:
-    async def stream() -> Any:
-        for parts in chunks:
-            candidate = SimpleNamespace(finish_reason=None, content=SimpleNamespace(parts=parts))
-            yield SimpleNamespace(
-                usage_metadata=None, prompt_feedback=None, candidates=[candidate]
-            )
-
-    async def generate(**kwargs: Any) -> Any:
-        return stream()
-
-    provider = GeminiAIProvider(GeminiConfig(api_key="k"))
-    provider._client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content_stream=generate))
-    )
-    events = [e async for e in provider.generate_structured_stream(_CTX)]
-    return [e for e in events if isinstance(e, StreamToolCall)]
+    return await gemini_calls(chunks, _CTX)
 
 
 class TestGeminiCalls:

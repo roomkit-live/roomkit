@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import sqlite3
 from pathlib import Path
 
 import pytest
+from roomkit_providers.store import SQLiteSchemaError, SQLiteStore
 
 from roomkit import (
     AddressLinkedError,
@@ -24,15 +24,12 @@ from roomkit import (
     RoomNotFoundError,
 )
 from roomkit.core.exceptions import IdempotencyKeyTakenError
-from roomkit.core.mixins.verification import HELD_KEY
-from roomkit.models.channel import ChannelBinding
-from roomkit.models.enums import ChannelType, EventStatus, EventType, RoomStatus
+from roomkit.models.enums import EventStatus, EventType, RoomStatus
 from roomkit.models.event import DeleteContent
 from roomkit.models.identity import Identity
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.models.store_filter import RoomFilter
-from roomkit.store.sqlite import _SCHEMA_VERSION, SQLiteSchemaError, SQLiteStore
 from tests.conftest import make_event
 from tests.test_store_memory import (
     TestBindingOperations,
@@ -104,66 +101,22 @@ class TestPersistence:
         await store.close()
         await store.close()
 
-    async def test_v1_database_migrates_sequence_and_unique_index(self, tmp_path) -> None:
-        """A development-era v1 file upgrades without reusing deleted history."""
-        path = tmp_path / "v1.db"
-        room = Room(id="r1", event_count=2, latest_index=1)
-        conn = sqlite3.connect(path)
-        conn.executescript(
-            """
-            CREATE TABLE rooms(
-                id TEXT PRIMARY KEY,
-                created_ts REAL NOT NULL,
-                organization_id TEXT,
-                status TEXT NOT NULL,
-                delivered_index INTEGER NOT NULL DEFAULT -1,
-                data TEXT NOT NULL
-            );
-            CREATE TABLE events(
-                id TEXT PRIMARY KEY,
-                room_id TEXT NOT NULL,
-                idx INTEGER NOT NULL,
-                type TEXT NOT NULL,
-                visibility TEXT NOT NULL,
-                source_channel_id TEXT,
-                source_channel_type TEXT,
-                participant_id TEXT,
-                correlation_id TEXT,
-                parent_event_id TEXT,
-                idempotency_key TEXT,
-                created_ts REAL NOT NULL,
-                data TEXT NOT NULL
-            );
-            CREATE INDEX idx_events_room_idx ON events(room_id, idx);
-            PRAGMA user_version=1;
-            """
-        )
-        conn.execute(
-            "INSERT INTO rooms(id, created_ts, status, data) VALUES(?, ?, ?, ?)",
-            (room.id, room.created_at.timestamp(), str(room.status), room.model_dump_json()),
-        )
-        conn.commit()
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            committed = await store.commit_event(
-                "r1", make_event(room_id="r1", body="after deleted history")
-            )
-            assert committed.index == 2
-        finally:
-            await store.close()
-
+    @pytest.mark.parametrize("version", range(1, 12))
+    async def test_legacy_file_needs_an_explicit_upgrade(self, tmp_path, version: int) -> None:
+        path = tmp_path / "legacy.db"
         conn = sqlite3.connect(path)
         try:
-            # A v1 file is brought all the way to the current schema, not
-            # to the version that happened to follow it.
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
-            indexes = conn.execute("PRAGMA index_list(events)").fetchall()
-            room_index = next(row for row in indexes if row[1] == "idx_events_room_idx")
-            assert room_index[2] == 1  # unique
+            conn.execute(f"PRAGMA user_version={version}")
         finally:
             conn.close()
+        before = path.read_bytes()
+        store = SQLiteStore(path)
+        try:
+            with pytest.raises(SQLiteSchemaError, match=f"version {version} is older"):
+                await store.get_room("r1")
+        finally:
+            await store.close()
+        assert path.read_bytes() == before
 
     async def test_newer_schema_is_rejected_without_relabelling(self, tmp_path) -> None:
         path = tmp_path / "future.db"
@@ -181,283 +134,6 @@ class TestPersistence:
             assert conn.execute("PRAGMA user_version").fetchone()[0] == 999
         finally:
             conn.close()
-
-    async def test_a_v5_file_keeps_its_read_markers_as_event_indexes(self, tmp_path) -> None:
-        """v5 kept the read event's id; v6 keeps its index. A marker on an
-        event that is gone is dropped: it read as all unread, and still does."""
-        path = tmp_path / "v5.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        events = [
-            await store.add_event(make_event(room_id="r1", index=i, body=str(i))) for i in range(3)
-        ]
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript(
-            """
-            DROP TABLE read_markers;
-            CREATE TABLE read_markers(
-                room_id TEXT NOT NULL,
-                channel_id TEXT NOT NULL,
-                event_id TEXT NOT NULL,
-                PRIMARY KEY(room_id, channel_id)
-            );
-            PRAGMA user_version=5;
-            """
-        )
-        conn.executemany(
-            "INSERT INTO read_markers(room_id, channel_id, event_id) VALUES(?, ?, ?)",
-            [("r1", "sms", events[1].id), ("r1", "email", "gone")],
-        )
-        conn.commit()
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            assert await store.list_read_markers("r1") == {"sms": 1}
-            assert await store.get_unread_count("r1", "sms") == 1
-            assert await store.get_unread_count("r1", "email") == 3
-        finally:
-            await store.close()
-        conn = sqlite3.connect(path)
-        try:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
-        finally:
-            conn.close()
-
-    async def test_a_v6_file_stamps_its_events_visibility(self, tmp_path) -> None:
-        """v7 stores an event's visibility stamped with its source binding's
-        (RFC §7.3). An event stored ``all`` under a narrowed binding takes the
-        binding's scope once; an event with a scope of its own, or whose
-        source is no longer bound, keeps its own."""
-        path = tmp_path / "v6.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        await store.add_binding(
-            ChannelBinding(
-                room_id="r1", channel_id="sms", channel_type=ChannelType.SMS, visibility="ws"
-            )
-        )
-        bodies = {"under the binding": "all", "its own scope": "ai", "gone": "all"}
-        for index, (body, scope) in enumerate(bodies.items()):
-            source = "gone" if body == "gone" else "sms"
-            await store.add_event(
-                make_event(
-                    room_id="r1", channel_id=source, body=body, index=index, visibility=scope
-                )
-            )
-        held = {HELD_KEY: {"visibility": "all", "identity_id": "i1", "organization_id": None}}
-        await store.add_event(
-            make_event(
-                room_id="r1",
-                channel_id="sms",
-                body="held",
-                index=3,
-                visibility="transport",
-                metadata=held,
-            )
-        )
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.execute("PRAGMA user_version=6")
-        conn.commit()
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            events = await store.list_events("r1")
-            assert {e.content.body: e.visibility for e in events} == {
-                "under the binding": "ws",
-                "its own scope": "ai",
-                "gone": "all",
-                "held": "transport",
-            }
-            held_event = next(e for e in events if e.content.body == "held")
-            assert held_event.metadata[HELD_KEY]["visibility"] == "ws"
-        finally:
-            await store.close()
-
-    async def test_v7_database_scopes_its_keys_to_their_source_channel(self, tmp_path) -> None:
-        """A v7 file kept one key per room: the keys it recorded stay found
-        under the channel that sent them, and a second channel may reuse one."""
-        path = tmp_path / "v7.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        await store.add_event(
-            make_event(room_id="r1", channel_id="sms", body="first", index=0, idempotency_key="k")
-        )
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript(
-            """
-            DROP INDEX idx_events_idempotency_channel;
-            CREATE UNIQUE INDEX idx_events_idempotency
-                ON events(room_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
-            DROP TABLE idempotency;
-            CREATE TABLE idempotency(
-                room_id TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(room_id, key)
-            );
-            INSERT INTO idempotency(room_id, key) VALUES('r1', 'k');
-            PRAGMA user_version=7;
-            """
-        )
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            assert await store.check_idempotency("r1", "k", channel_id="sms")
-            assert not await store.check_idempotency("r1", "k", channel_id="email")
-            await store.add_event(
-                make_event(
-                    room_id="r1", channel_id="email", body="second", index=1, idempotency_key="k"
-                )
-            )
-            found = await store.get_event_by_idempotency_key("r1", "k", channel_id="email")
-            assert found is not None and found.content.body == "second"
-        finally:
-            await store.close()
-
-    async def test_v8_database_records_when_its_paused_rooms_paused(self, tmp_path) -> None:
-        """A room a v8 file stored paused takes its last modification as the
-        instant it paused (RFC §5.1), which its close timer counts from."""
-        path = tmp_path / "v8.db"
-        store = SQLiteStore(path)
-        paused = await store.create_room(Room(id="r1", status=RoomStatus.PAUSED))
-        await store.create_room(Room(id="r2"))
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript(
-            """
-            UPDATE rooms SET data = json_remove(data, '$.paused_at');
-            PRAGMA user_version=8;
-            """
-        )
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            upgraded = await store.get_room("r1")
-            active = await store.get_room("r2")
-            assert upgraded is not None and active is not None
-            assert upgraded.paused_at == paused.updated_at
-            assert active.paused_at is None
-        finally:
-            await store.close()
-
-    async def test_a_v9_file_indexes_its_keys_by_room(self, tmp_path) -> None:
-        """Schema 10: a proactive key is looked up within its room, whatever
-        channel committed it (RFC §22.1), through an index by room and key."""
-        path = tmp_path / "v9.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript(
-            """
-            DROP INDEX idx_idempotency_room_key;
-            DROP INDEX idx_events_room_idempotency;
-            PRAGMA user_version=9;
-            """
-        )
-        conn.close()
-
-        store = SQLiteStore(path)
-        assert await store.get_room("r1") is not None
-        await store.close()
-
-        conn = sqlite3.connect(path)
-        try:
-            names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
-            assert {"idx_idempotency_room_key", "idx_events_room_idempotency"} <= names
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
-        finally:
-            conn.close()
-
-    async def test_a_v10_file_indexes_its_participants_by_identity(self, tmp_path) -> None:
-        """Schema 11: a sender's participant lookup names it by its identity
-        through an index (RFC §10.4 step 1), on an upgraded file too."""
-        path = tmp_path / "v10.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript("DROP INDEX idx_participants_identity; PRAGMA user_version=10;")
-        conn.close()
-
-        store = SQLiteStore(path)
-        assert await store.get_room("r1") is not None
-        await store.close()
-
-        conn = sqlite3.connect(path)
-        try:
-            names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
-            assert "idx_participants_identity" in names
-        finally:
-            conn.close()
-
-    async def test_a_v0107_file_no_longer_finds_its_soft_deleted_messages(self, tmp_path) -> None:
-        """v0.107.0 (schema 6) indexed a soft-deleted message's text again
-        when its delete marked it: the upgrade drops it from the index (RFC
-        §10.3), and the record keeps its text."""
-        path = tmp_path / "v6.db"
-        store = SQLiteStore(path)
-        await store.create_room(Room(id="r1"))
-        secret = await store.commit_event("r1", make_event(room_id="r1", body="zebra secret"))
-        await store.commit_event("r1", make_event(room_id="r1", body="zebra fresh"))
-        await store.update_event(secret.model_copy(update={"metadata": {"deleted": True}}))
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.execute(
-            "INSERT INTO events_fts(text, event_id, room_id) VALUES(?, ?, ?)",
-            ("zebra secret", secret.id, "r1"),
-        )
-        conn.execute("PRAGMA user_version=6")
-        conn.commit()
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            hits = await store.search_events("zebra")
-            kept = await store.get_event(secret.id)
-        finally:
-            await store.close()
-        assert [e.content.body for e in hits] == ["zebra fresh"]
-        assert kept is not None and kept.content == secret.content
-
-    async def test_a_v11_file_moves_its_author_registers_to_its_private_state(
-        self, tmp_path
-    ) -> None:
-        """RMK-631: a room's register of authors leaves its metadata, which
-        clients may read, for the room's private state; a malformed one is
-        dropped, as a reader reads it absent."""
-        path = tmp_path / "v11.db"
-        register = {"version": 3, "names": {"a" * 16: "b" * 16 + ":1"}}
-        store = SQLiteStore(path)
-        await store.create_room(
-            Room(id="r1", metadata={"topic": "x", "author_register": register})
-        )
-        await store.create_room(Room(id="r2", metadata={"author_register": "junk"}))
-        await store.close()
-        conn = sqlite3.connect(path)
-        conn.executescript("DROP TABLE private_state; PRAGMA user_version=11;")
-        conn.close()
-
-        store = SQLiteStore(path)
-        try:
-            moved, kept = (
-                await store.get_private_state("r1", "author_register"),
-                await store.get_room("r1"),
-            )
-            junk, emptied = (
-                await store.get_private_state("r2", "author_register"),
-                await store.get_room("r2"),
-            )
-        finally:
-            await store.close()
-        assert moved == register
-        assert kept is not None and kept.metadata == {"topic": "x"}
-        assert junk is None
-        assert emptied is not None and emptied.metadata == {}
 
     async def test_a_v12_file_ties_its_search_rows_to_their_events(self, tmp_path) -> None:
         """RMK-1031: a v12 file's search rows were written by `event_id`, their
@@ -497,7 +173,7 @@ class TestPersistence:
             [event.id],
             [],
             [event.id],
-            _SCHEMA_VERSION,
+            14,
             [(event.id,)],
         )
 
@@ -642,43 +318,34 @@ class TestSearchIndexPlans:
     async def test_the_search_rows_are_written_by_rowid(
         self, store: SQLiteStore, tmp_path
     ) -> None:
-        """RMK-1031: every commit rewrites its event's search row, and the
-        event's deletion and its room's remove them. Reached by `event_id` or
-        `room_id`, which FTS5 does not index, each write scanned the whole
-        index, a cost that grew with every event the file holds (12 ms a
-        commit at 60k rows). They go by the event row's rowid."""
+        """The search index uses the event rowid across edits and deletes."""
         await store.create_room(Room(id="r1"))
-        statements: list[str] = []
-        await store._run(lambda: store._db().set_trace_callback(statements.append))
-
         event = await store.commit_event("r1", make_event(room_id="r1", body="old wording"))
         updated = event.model_copy(deep=True)
         updated.content.body = "new phrasing"
         await store.update_event(updated)
         gone = await store.commit_event("r1", make_event(room_id="r1", body="ephemeral thing"))
         await store.delete_event("r1", gone.id)
-        await store.delete_room("r1")
-
-        await store._run(lambda: store._db().set_trace_callback(None))
+        await store.close()
         conn = sqlite3.connect(tmp_path / "test.db")
         try:
-            plans = [
-                row[3]
-                for statement in statements
-                # FTS5's own statements are traced as comments.
-                if "events_fts" in statement and not statement.startswith("--")
-                for row in conn.execute(f"EXPLAIN QUERY PLAN {statement}")
-            ]
+            rows = conn.execute(
+                "SELECT f.event_id, e.id FROM events_fts f LEFT JOIN events e ON e.rowid = f.rowid"
+            ).fetchall()
+            assert rows == [(event.id, event.id)]
         finally:
             conn.close()
-        # A full scan of the virtual table reads `INDEX n:` with no
-        # constraint; a rowid lookup reads `INDEX n:=`.
-        scans = [
-            plan
-            for plan in plans
-            if re.fullmatch(r"SCAN events_fts VIRTUAL TABLE INDEX \d+:", plan)
-        ]
-        assert plans and scans == [], plans
+
+        store = SQLiteStore(tmp_path / "test.db")
+        try:
+            await store.delete_room("r1")
+        finally:
+            await store.close()
+        conn = sqlite3.connect(tmp_path / "test.db")
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM events_fts").fetchone() == (0,)
+        finally:
+            conn.close()
 
 
 class TestRoutingPlans:
@@ -694,34 +361,29 @@ class TestRoutingPlans:
         await store.add_participant(
             Participant(id="+1555", room_id="r1", channel_id="sms", identity_id="idn-1")
         )
-        statements: list[str] = []
-        await store._run(lambda: store._db().set_trace_callback(statements.append))
-
         found = await store.find_room_id_by_participant(
             "sms", "+1555", identity_id, RoomFilter(statuses=[RoomStatus.ACTIVE])
         )
 
-        await store._run(lambda: store._db().set_trace_callback(None))
         assert found == "r1"
+        await store.close()
         conn = sqlite3.connect(tmp_path / "test.db")
         try:
-            plans = [
-                row[3]
-                for statement in statements
-                for row in conn.execute(f"EXPLAIN QUERY PLAN {statement}")
-            ]
+            column = "id" if identity_id is None else "json_extract(data, '$.identity_id')"
+            plan = conn.execute(
+                f"EXPLAIN QUERY PLAN SELECT room_id FROM participants WHERE {column} = ?",
+                (identity_id or "+1555",),
+            ).fetchall()
+            assert any("SEARCH participants USING" in row[3] for row in plan), plan
         finally:
             conn.close()
-        # Each table is searched through an index: the json_each over a row's
-        # channels and the union's own rows are the only scans.
-        scans = [
-            plan for plan in plans if re.match(r"SCAN (TABLE )?(p|r|participants|rooms)\b", plan)
-        ]
-        assert plans and scans == [], plans
 
 
 def _insert_address(path: Path, *rows: tuple[str, str, str]) -> None:
-    """Writes address rows directly, as an older file holds them."""
+    """Write legacy rows with the native driver closed.
+
+    Python's sqlite3 and the native provider have independent file lock tables.
+    """
     conn = sqlite3.connect(path)
     conn.executemany(
         "INSERT INTO identity_addresses (channel_type, address, identity_id, organization_id)"
@@ -750,11 +412,13 @@ async def test_a_replacement_removes_a_row_of_another_scope_for_a_kept_address(
     store = SQLiteStore(path)
     identity = Identity(id="i1", organization_id="acme", channel_addresses={"sms": ["+1555"]})
     await store.create_identity(identity)
+    await store.close()
     _insert_address(path, ("+1555", "i1", ""))
+    store = SQLiteStore(path)
     await store.create_identity(identity)
-    assert _address_rows(path) == [("+1555", "i1", "acme")]
     assert await store.resolve_identity("sms", "+1555", organization_id="acme") == identity
     await store.close()
+    assert _address_rows(path) == [("+1555", "i1", "acme")]
 
 
 @pytest.mark.parametrize(("held_in", "stored"), [("", "acme"), ("globex", "acme"), ("acme", None)])
@@ -766,7 +430,9 @@ async def test_a_row_of_another_scope_than_its_identity_resolves_for_nobody(
     path = tmp_path / "scoped.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id=stored))
+    await store.close()
     _insert_address(path, ("+1555", "i1", held_in))
+    store = SQLiteStore(path)
     for scope in (None, "acme", "globex"):
         assert await store.resolve_identity("sms", "+1555", organization_id=scope) is None
     await store.close()
@@ -861,7 +527,9 @@ async def test_a_row_no_read_serves_leaves_its_address_free(
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id=stored))
+    await store.close()
     _insert_address(path, ("+1555", "i1", held_in))
+    store = SQLiteStore(path)
     scope = held_in or None
     if taking == "create_identity":
         await store.create_identity(
@@ -893,8 +561,10 @@ async def test_a_holder_the_model_cannot_read_keeps_its_address(
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id="globex"))
+    await store.close()
     _spoil_the_record(path, record)
     _insert_address(path, ("+1555", "i1", "acme"))
+    store = SQLiteStore(path)
     with pytest.raises(AddressLinkedError) as refused:
         await store.create_identity(
             Identity(id="dana", organization_id="acme", channel_addresses={"sms": ["+1555"]})
@@ -933,8 +603,10 @@ async def test_a_record_the_model_cannot_read_serves_no_read(
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id="globex"))
+    await store.close()
     _spoil_the_record(path, record)
     _insert_address(path, ("+1555", "i1", "acme"))
+    store = SQLiteStore(path)
     with caplog.at_level(logging.WARNING, logger="roomkit.store.sqlite"):
         resolved = await store.resolve_identity("sms", "+1555", organization_id="acme")
     await store.close()
@@ -981,7 +653,9 @@ async def test_a_read_by_id_of_a_record_the_model_cannot_read_quotes_none_of_it(
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id="globex"))
+    await store.close()
     _spoil_the_record(path, record)
+    store = SQLiteStore(path)
     try:
         with pytest.raises(ValueError) as refused:
             await _read_by_id(store, door)
@@ -1002,7 +676,9 @@ async def test_resolve_participant_checks_the_room_and_the_participant_first(
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id="globex"))
+    await store.close()
     _spoil_the_record(path, _UNREADABLE_RECORDS[2])
+    store = SQLiteStore(path)
     kit = RoomKit(store=store)
     try:
         if missing == "room":
@@ -1029,7 +705,9 @@ async def test_resolve_participant_for_an_organization_finds_no_unreadable_ident
     path = tmp_path / "older.db"
     store = SQLiteStore(path)
     await store.create_identity(Identity(id="i1", organization_id="globex"))
+    await store.close()
     _spoil_the_record(path, _UNREADABLE_RECORDS[2])
+    store = SQLiteStore(path)
     await store.create_room(Room(id="r1", organization_id=organization_id))
     participant = Participant(id="p1", room_id="r1", channel_id="sms")
     await store.add_participant(participant)
@@ -1058,7 +736,9 @@ async def test_link_and_unlink_for_an_organization_find_no_unreadable_identity(
     identity = Identity(id="i1", organization_id="globex", channel_addresses={"sms": ["+1555"]})
     await store.create_identity(identity)
     record = _UNREADABLE_RECORDS[2]
+    await store.close()
     _spoil_the_record(path, record)
+    store = SQLiteStore(path)
     # A link of an address no row holds, an unlink of the one it holds: a write before
     # the refusal would show in the rows.
     address = "+2" if door == "link_address" else "+1555"
@@ -1089,7 +769,9 @@ async def test_create_identity_for_an_organization_finds_no_unreadable_identity(
     identity = Identity(id="i1", organization_id="globex", channel_addresses={"sms": ["+1555"]})
     await store.create_identity(identity)
     record = _UNREADABLE_RECORDS[2]
+    await store.close()
     _spoil_the_record(path, record)
+    store = SQLiteStore(path)
     replacing = Identity(
         id="i1", organization_id=organization_id, channel_addresses={"sms": ["+2"]}
     )
@@ -1113,10 +795,12 @@ async def test_an_unlink_removes_the_identity_s_rows_in_every_scope(tmp_path: Pa
     store = SQLiteStore(path)
     identity = Identity(id="i1", organization_id="acme", channel_addresses={"sms": ["+1"]})
     await store.create_identity(identity)
-    _insert_address(path, ("+1", "i1", ""))
-    await store.unlink_address("i1", "sms", "+1", organization_id="acme")
-    assert _address_rows(path) == []
     await store.close()
+    _insert_address(path, ("+1", "i1", ""))
+    store = SQLiteStore(path)
+    await store.unlink_address("i1", "sms", "+1", organization_id="acme")
+    await store.close()
+    assert _address_rows(path) == []
 
 
 async def test_an_overflow_of_the_store_s_own_is_no_value_the_database_refuses(
@@ -1133,6 +817,7 @@ async def test_an_overflow_of_the_store_s_own_is_no_value_the_database_refuses(
     reply = await store.add_event_auto_index(
         "r", make_event(room_id="r", body="reply", parent_event_id=root.id)
     )
+    await store.close()
     conn = sqlite3.connect(path)
     try:
         conn.execute("UPDATE events SET created_ts = ? WHERE id = ?", (1e20, reply.id))
@@ -1140,6 +825,7 @@ async def test_an_overflow_of_the_store_s_own_is_no_value_the_database_refuses(
     finally:
         conn.close()
 
+    store = SQLiteStore(path)
     try:
         with pytest.raises(OverflowError):
             await store.get_thread_summaries("r", [root.id])

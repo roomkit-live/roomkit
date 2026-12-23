@@ -27,7 +27,7 @@ def test_optional_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "roomkit_providers.messenger.facebook", None)
     config = MessengerConfig(page_access_token="private")
     assert config.base_url.endswith("/v21.0/me/messages")
-    with pytest.raises(ImportError, match="roomkit-providers>=0.2.0") as error:
+    with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as error:
         FacebookMessengerProvider(config)
     assert "private" not in str(error.value)
     with pytest.raises(ImportError, match="roomkit-providers"):

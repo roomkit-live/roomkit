@@ -34,10 +34,10 @@ from roomkit.providers.ai.base import (
 )
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.skills import SkillRegistry
 from roomkit.tools.policy import ToolPolicy
 from tests.conftest import make_event
+from tests.test_providers.chat_http import Chat
 from tests.tool_loop_modes import LoopRun, respond
 
 _FIXTURES = Path(__file__).parents[1] / "benchmarks" / "chat" / "fixtures"
@@ -226,33 +226,35 @@ async def test_a_provider_that_cannot_hold_declares_what_it_shows(streaming: boo
     assert not any(part.references for part in _results(provider.calls[1]))
 
 
-def _anthropic_kwargs(tools: list[AITool], messages: list[AIMessage]) -> dict[str, Any]:
+async def _anthropic_kwargs(tools: list[AITool], messages: list[AIMessage]) -> dict[str, Any]:
     config = AnthropicConfig(api_key="k", model="claude-sonnet-5")
-    return build_kwargs(config, AIContext(messages=messages, tools=tools))
+    return await Chat(AnthropicAIProvider, config).capture(
+        AIContext(messages=messages, tools=tools)
+    )
 
 
-def test_anthropic_holds_a_deferred_tool_and_marks_the_last_one_it_shows() -> None:
+async def test_anthropic_holds_a_deferred_tool_and_marks_the_last_one_it_shows() -> None:
     tools = [
         _tool("find_tools"),
         _tool("read_stored_result"),
         _tool("track_shipment").model_copy(update={"defer_loading": True}),
     ]
 
-    rendered = _anthropic_kwargs(tools, [AIMessage(role="user", content="hi")])["tools"]
+    rendered = (await _anthropic_kwargs(tools, [AIMessage(role="user", content="hi")]))["tools"]
 
     assert [t.get("defer_loading", False) for t in rendered] == [False, False, True]
     assert [("cache_control" in t) for t in rendered] == [False, True, False]
 
 
-def test_anthropic_never_defers_every_tool() -> None:
+async def test_anthropic_never_defers_every_tool() -> None:
     tools = [_tool("a").model_copy(update={"defer_loading": True})]
 
-    rendered = _anthropic_kwargs(tools, [AIMessage(role="user", content="hi")])["tools"]
+    rendered = (await _anthropic_kwargs(tools, [AIMessage(role="user", content="hi")]))["tools"]
 
     assert "defer_loading" not in rendered[0]
 
 
-def test_anthropic_puts_references_alone_and_the_result_after_the_tool_results() -> None:
+async def test_anthropic_puts_references_alone_and_the_result_after_the_tool_results() -> None:
     """The API refuses a ``tool_reference`` mixed with other content in a
     ``tool_result``: the references go alone, the result follows the
     message's tool results, named after its call."""
@@ -265,7 +267,7 @@ def test_anthropic_puts_references_alone_and_the_result_after_the_tool_results()
         AIMessage(role="tool", content=[found, other]),
     ]
 
-    blocks = _anthropic_kwargs([_tool("find_tools")], messages)["messages"][1]["content"]
+    blocks = (await _anthropic_kwargs([_tool("find_tools")], messages))["messages"][1]["content"]
 
     assert blocks[0]["content"] == [{"type": "tool_reference", "tool_name": "track"}]
     assert blocks[1] == {"type": "tool_result", "tool_use_id": "c1", "content": "A-1 shipped"}
@@ -337,7 +339,9 @@ async def test_anthropic_flags_no_error_on_a_refusal_that_references_its_tool(
     request = provider.calls[1]
     [refusal] = _results(request)
     assert refusal.is_error and refusal.references == ["get_runs"]
-    result, said = _anthropic_kwargs(request.tools, request.messages)["messages"][-1]["content"]
+    result, said = (await _anthropic_kwargs(request.tools, request.messages))["messages"][-1][
+        "content"
+    ]
     assert result["content"] == [{"type": "tool_reference", "tool_name": "get_runs"}]
     assert "is_error" not in result
     assert said["text"].startswith("[Error of get_runs]") and "task_id" in said["text"]
@@ -352,7 +356,7 @@ _SHOT = AIImagePart(url="data:image/png;base64,aGk=", mime_type="image/png")
     ["down", [AITextPart(text="down")], [AITextPart(text="down"), _SHOT], [_SHOT], ""],
     ids=["text", "text-part", "text-and-image", "image", "empty"],
 )
-def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
+async def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
     result: Any, references: list[str]
 ) -> None:
     """The API's rule, whatever a failed result holds: ``is_error`` only where
@@ -362,7 +366,9 @@ def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
     )
     messages = [AIMessage(role="user", content="hi"), AIMessage(role="tool", content=[failed])]
 
-    block, *beside = _anthropic_kwargs([_tool("lookup")], messages)["messages"][1]["content"]
+    block, *beside = (await _anthropic_kwargs([_tool("lookup")], messages))["messages"][1][
+        "content"
+    ]
 
     held = block["content"]
     kinds = {"text"} if isinstance(held, str) else {part["type"] for part in held}
@@ -545,7 +551,7 @@ async def test_a_turn_handed_to_a_provider_that_holds_keeps_its_plain_declaratio
         assert all(not held for _, held in _declaration(request))
 
 
-def test_anthropic_behind_a_base_url_holds_no_tool() -> None:
+async def test_anthropic_behind_a_base_url_holds_no_tool() -> None:
     config = AnthropicConfig(api_key="k", model="claude-sonnet-5", base_url="https://gw.example")
     assert not AnthropicAIProvider(config).supports_deferred_tools
 
@@ -565,7 +571,7 @@ def test_anthropic_behind_a_base_url_holds_no_tool() -> None:
     ],
     ids=["empty-text", "empty-parts", "parts"],
 )
-def test_anthropic_renders_a_referencing_result_of_any_shape(
+async def test_anthropic_renders_a_referencing_result_of_any_shape(
     result: Any, expected: list[dict[str, Any]]
 ) -> None:
     part = AIToolResultPart(
@@ -573,7 +579,7 @@ def test_anthropic_renders_a_referencing_result_of_any_shape(
     )
     messages = [AIMessage(role="user", content="hi"), AIMessage(role="tool", content=[part])]
 
-    blocks = _anthropic_kwargs([_tool("x")], messages)["messages"][1]["content"]
+    blocks = (await _anthropic_kwargs([_tool("x")], messages))["messages"][1]["content"]
 
     assert blocks[0]["content"] == [{"type": "tool_reference", "tool_name": "inventory"}]
     unmarked = [{k: v for k, v in b.items() if k != "cache_control"} for b in blocks[1:]]

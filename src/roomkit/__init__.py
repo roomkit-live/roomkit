@@ -6,6 +6,7 @@ import contextlib
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit._version import __version__
 from roomkit.channels import (
     TOOL_FIND_TOOLS,
@@ -166,7 +167,7 @@ from roomkit.core.framework import (
 )
 from roomkit.core.hooks import TURN_TRIGGERS, HookEngine, HookRegistration
 from roomkit.core.inbound_router import DefaultInboundRoomRouter, InboundRoomRouter
-from roomkit.core.locks import InMemoryLockManager, RoomLockManager
+from roomkit.core.locks import InMemoryLockManager, RoomLockManager, track_host_room_lock
 from roomkit.core.visibility import visibility_allows, visible_events
 from roomkit.delivery import (
     DeliveryBackend,
@@ -329,7 +330,7 @@ from roomkit.speaking import (
     Thought,
     ThoughtEvent,
 )
-from roomkit.store import ConversationStore, InMemoryStore, SQLiteSchemaError, SQLiteStore
+from roomkit.store import ConversationStore, InMemoryStore
 from roomkit.telemetry.redaction import content_logging_enabled, set_content_logging
 from roomkit.tools.base import Tool, ToolSource
 from roomkit.tools.human_input import HumanInputHandler, HumanInputToolHandler
@@ -453,6 +454,7 @@ if TYPE_CHECKING:
         SystemOneClassifier,
     )
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
+    from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
 else:
     __getattr__ = lazy_exports(
         __name__,
@@ -461,6 +463,8 @@ else:
             "JevClassifier": "roomkit.classifiers",
             "LlamaCppClassifier": "roomkit.classifiers",
             "OpenAIClassifier": "roomkit.classifiers",
+            "SQLiteSchemaError": "roomkit.store.sqlite",
+            "SQLiteStore": "roomkit.store.sqlite",
             "SystemOneClassifier": "roomkit.classifiers",
             "CerebrasAIProvider": "roomkit.providers.cerebras",
             "CerebrasConfig": "roomkit.providers.cerebras",
@@ -760,6 +764,7 @@ __all__ = [
     # Locking (extension point — RFC §13.5)
     "InMemoryLockManager",
     "RoomLockManager",
+    "track_host_room_lock",
     # Inbound routing (extension point)
     "DefaultInboundRoomRouter",
     "InboundRoomRouter",
@@ -904,3 +909,19 @@ __all__ = [
     "get_llms_full_txt",
     "get_llms_txt",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "CerebrasAIProvider": "roomkit_providers.llm.cerebras.Cerebras",
+        "CerebrasConfig": "roomkit_providers.llm.cerebras.CerebrasConfig",
+        "GeminiClassifier": "roomkit_providers.classifiers.gemini.GeminiClassifier",
+        "JevClassifier": "roomkit_providers.classifiers.jev.JevClassifier",
+        "LlamaCppClassifier": "roomkit_providers.classifiers.llamacpp.LlamaCppClassifier",
+        "OpenAIClassifier": "roomkit_providers.classifiers.openai.OpenAIClassifier",
+        "RedisTurnBackend": "roomkit_providers.turns.RedisTurnBackend",
+        "SQLiteSchemaError": "roomkit_providers.store.SQLiteSchemaError",
+        "SQLiteStore": "roomkit_providers.store.SQLiteStore",
+        "SystemOneClassifier": "roomkit_providers.classifiers.system_one.SystemOneClassifier",
+    },
+)

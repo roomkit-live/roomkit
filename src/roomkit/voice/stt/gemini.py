@@ -4,8 +4,8 @@ The API accepts a complete recording, not a stream, and answers in seconds,
 which is why this provider is batch-only. For live turn-taking reach for
 :mod:`~roomkit.voice.stt.gemini_transcribe`, which drives Google's dedicated
 ``gemini-3.5-transcribe-live`` recogniser over a WebSocket, or for
-:mod:`~roomkit.voice.stt.deepgram`, :mod:`~roomkit.voice.stt.gradium` or a
-local :mod:`~roomkit.voice.stt.sherpa_onnx` model.
+:mod:`~roomkit_providers.stt.deepgram`, :mod:`~roomkit_providers.stt.gradium` or a
+local :mod:`~roomkit_providers.stt.sherpa_onnx` model.
 
 What the batch shape buys is what a streaming recogniser structurally cannot
 give: the model hears the whole recording before it answers, so one pass returns

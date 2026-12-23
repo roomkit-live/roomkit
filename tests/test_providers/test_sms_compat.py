@@ -33,7 +33,7 @@ def test_config_without_native_package(vendor: str, monkeypatch: pytest.MonkeyPa
     monkeypatch.setitem(sys.modules, "roomkit_providers", None)
     monkeypatch.setitem(sys.modules, f"roomkit_providers.sms.{vendor.lower()}", None)
     config = getattr(module, vendor + "Config")(from_number=_NUMBER, **_VENDORS[vendor])
-    with pytest.raises(ImportError, match="pip install 'roomkit-providers>=0.2.0'") as error:
+    with pytest.raises(ImportError, match="pip install 'roomkit-providers>=0.6.0'") as error:
         getattr(module, vendor + "SMSProvider")(config)
     assert "private" not in str(error.value)
 

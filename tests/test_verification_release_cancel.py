@@ -385,7 +385,8 @@ async def test_a_release_during_the_held_messages_own_delivery_is_named() -> Non
     await kit.close()
 
 
-async def test_a_release_from_a_hook_keeps_its_answer_named() -> None:
+@pytest.mark.parametrize("allow_note", [False, True])
+async def test_a_release_from_a_hook_keeps_its_answer_named(allow_note: bool) -> None:
     """``complete_verification`` called under the room's lock (a sync hook):
     the release's answer waits in the lane, still named, so a cancel stops it."""
     kit, ai, _ = _kit()
@@ -403,20 +404,25 @@ async def test_a_release_from_a_hook_keeps_its_answer_named() -> None:
         if event.source.channel_id == "bank":
             await kit.complete_verification(request.id, secret)
             counted.append(await kit.cancel_delivery(KEY, reason="user_stopped"))
-            return HookResult.block("console note")
+            return HookResult.allow() if allow_note else HookResult.block("console note")
         return HookResult.allow()
 
     note = InboundMessage(
         channel_id="bank", sender_id="advisor", content=TextContent(body="Verified by phone")
     )
-    await kit.process_inbound(note, room_id=held.event.room_id)
+    async with asyncio.timeout(5):
+        await kit.process_inbound(note, room_id=held.event.room_id)
 
     async def answer_ran() -> bool:  # the release's answer, cancelled in the lane
         return _named_nothing(kit)
 
     await _until(answer_ran)
     assert counted == [1]
-    assert ai.calls == []
+    if allow_note:
+        assert len(ai.calls) == 1
+        assert "Verified by phone" in ai.calls[0].messages[-1].content
+    else:
+        assert ai.calls == []
     assert _named_nothing(kit)
     await kit.close()
 
@@ -496,19 +502,25 @@ async def test_a_release_from_a_hook_whose_work_then_closes_the_room_is_answered
     await kit.close()
 
 
-@pytest.mark.in_process(
-    "RMK-1683: across Redis the two answers' turns come back in either order, and "
-    "the hook's event's answer may be stored first"
-)
 @pytest.mark.parametrize("store", STORES)
 async def test_a_release_from_a_hook_whose_work_then_lets_its_event_through_is_answered_first(
-    store: str, tmp_path: Path
+    store: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The released answer's place in the lane is ahead of the hook's event's
     delivery: the released message is answered first (RFC §11.7.6). The shared
     scenario ``a-release-from-a-hook-that-allows-its-event-is-answered-first``
     has no await in its hook; here the lane reaches the answer while the
     hook's work goes on, and the answer keeps its place all the same."""
+    # The two streams are read off the lane. Give the confirmation a
+    # chance to overtake the release while its reader fetches the room.
+    read_context = RoomKit._stream_context
+
+    async def slower_release(self: RoomKit, room_id: str, stream: Any) -> Any:
+        if stream.trigger_event.source.channel_id == "sms":
+            await asyncio.sleep(0.05)
+        return await read_context(self, room_id, stream)
+
+    monkeypatch.setattr(RoomKit, "_stream_context", slower_release)
     kit, agent, held, result, refused = await _a_hook_releases(store, tmp_path, closes=False)
     room_id = held.room_id
 

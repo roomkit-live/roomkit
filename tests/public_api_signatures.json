@@ -4333,7 +4333,7 @@
     "supports_vision": ["property"]
   },
   "roomkit.providers.llamacpp.LlamaCppConfig": {
-    "__init__": ["def", "*", "model", "context_size=8192", "gpu_layers=None", "max_tokens=1024", "enable_thinking=None", "binary=None", "variant=None", "cache_dir=None", "port=None", "startup_timeout=1800.0", "timeout=120.0", "extra_args=<factory>"]
+    "__init__": ["def", "*", "model", "context_size=8192", "gpu_layers=None", "max_tokens=4096", "enable_thinking=None", "binary=None", "variant=None", "cache_dir=None", "port=None", "startup_timeout=1800.0", "timeout=120.0", "extra_args=<factory>"]
   },
   "roomkit.providers.messenger.FacebookMessengerProvider": {
     "__init__": ["def", "config"],
@@ -5094,14 +5094,14 @@
   "roomkit.providers.whatsapp.WhatsAppPersonalProvider": {
     "__init__": ["def", "source"],
     "changes_by_provider_message_id": ["property"],
+    "channel": ["def", "*", "default_country_code=None"],
     "close": ["async def"],
-    "mark_read": ["async def", "message_ids", "chat", "sender"],
     "name": ["property"],
     "parse_webhook": ["async def", "payload"],
     "send": ["async def", "event", "to"],
     "send_reaction": ["async def", "chat", "sender", "message_id", "emoji"],
     "send_template": ["async def", "to", "template_name", "params=None"],
-    "send_typing": ["async def", "to", "*", "is_typing=True", "media='text'"]
+    "send_typing": ["async def", "to", "*", "is_typing=True"]
   },
   "roomkit.providers.whatsapp.WhatsAppProvider": {
     "changes_by_provider_message_id": ["property"],
@@ -5404,7 +5404,6 @@
   "roomkit.sources.BuzzRelaySource": {
     "__init__": ["def", "config", "channel_id='buzz'", "*", "relay_channel_id", "parser=None", "kinds=None", "on_event=None", "on_owner_command=None"],
     "channel_id": ["property"],
-    "client": ["property"],
     "healthcheck": ["async def"],
     "name": ["property"],
     "on_owner_command": ["property"],
@@ -5460,15 +5459,22 @@
     "stop": ["async def"]
   },
   "roomkit.sources.WhatsAppPersonalSourceProvider": {
-    "__init__": ["def", "db='whatsapp-session.db'", "channel_id='whatsapp-personal'", "*", "parser=None", "on_event=None", "device_name='RoomKit'", "device_platform='chrome'", "self_chat=False"],
-    "client": ["property"],
+    "__init__": ["def", "device", "channel_id='whatsapp-personal'", "*", "groups=False", "live_only=False", "self_chat=False", "own_group_messages=False", "group_media=False", "private_media=False"],
+    "download_group_media": ["async def", "message"],
+    "download_private_media": ["async def", "message"],
     "healthcheck": ["async def"],
-    "mark_read": ["async def", "message_ids", "chat", "sender"],
+    "last_typing_route": ["property"],
     "name": ["property"],
-    "send": ["async def", "jid", "text"],
-    "send_composing": ["async def", "jid", "*", "media='text'"],
-    "send_paused": ["async def", "jid"],
-    "send_reaction": ["async def", "chat", "sender", "message_id", "emoji"],
+    "react_to_group": ["async def", "message", "emoji"],
+    "react_to_private": ["async def", "message", "emoji"],
+    "react_to_self": ["async def", "message_id", "emoji"],
+    "reply_text": ["async def", "message", "body"],
+    "send_recording": ["async def", "to", "*", "is_recording=True"],
+    "send_rich": ["async def", "to", "content"],
+    "send_self_poll": ["async def", "question", "choices"],
+    "send_text": ["async def", "to", "body"],
+    "send_typing": ["async def", "to", "*", "is_typing=True"],
+    "send_voice_note": ["async def", "to", "pcm", "*", "sample_rate=24000"],
     "start": ["async def", "emit"],
     "status": ["property"],
     "stop": ["async def"]
@@ -5579,6 +5585,27 @@
     "update_task": ["async def", "task"],
     "update_verification_request": ["async def", "request"],
     "write_change_target": ["async def", "room_id", "target"]
+  },
+  "roomkit.store.written.binding": {
+    "__call__": ["def", "binding"]
+  },
+  "roomkit.store.written.delivery_results": {
+    "__call__": ["def", "results"]
+  },
+  "roomkit.store.written.event": {
+    "__call__": ["def", "event"]
+  },
+  "roomkit.store.written.private_state": {
+    "__call__": ["def", "room_id", "key", "value"]
+  },
+  "roomkit.store.written.record": {
+    "__call__": ["def", "record"]
+  },
+  "roomkit.store.written.room_metadata": {
+    "__call__": ["def", "patch"]
+  },
+  "roomkit.store.written.texts": {
+    "__call__": ["def", "record", "members"]
   },
   "roomkit.tasks.BackgroundSetup": {
     "__init__": ["def", "worker=None", "hand_back='relay'"]
@@ -5843,6 +5870,9 @@
     "trace_enabled": ["property"],
     "update_binding": ["def", "room_id", "binding"]
   },
+  "roomkit.testing.check_conversation_store": {
+    "__call__": ["async def", "open_store"]
+  },
   "roomkit.testing.check_turn_broker": {
     "__call__": ["async def", "broker"]
   },
@@ -5959,6 +5989,9 @@
   },
   "roomkit.tools.wait_for_steering": {
     "__call__": ["async def"]
+  },
+  "roomkit.track_host_room_lock": {
+    "__call__": ["def", "manager", "room", "acquire"]
   },
   "roomkit.video.AudioVideoBackend": {
     "accept": ["async def", "session", "connection"],
@@ -8349,7 +8382,8 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.DeepgramConfig": {
-    "__init__": ["def", "api_key", "model='nova-2'", "language='en'", "version=None", "punctuate=True", "smart_format=True", "numerals=False", "dictation=False", "profanity_filter=False", "redact=None", "replace=None", "detect_entities=False", "diarize=False", "diarize_model=None", "filler_words=False", "multichannel=False", "keywords=<factory>", "keyterm=<factory>", "search=<factory>", "interim_results=True", "endpointing=300", "utterance_end_ms=None", "vad_events=True", "tag=None", "extra=<factory>", "mip_opt_out=False"]
+    "__init__": ["def", "*", "api_key", "model='nova-2'", "language=None", "version=None", "punctuate=True", "smart_format=True", "numerals=False", "dictation=False", "profanity_filter=False", "redact=None", "replace=None", "detect_entities=False", "diarize=False", "diarize_model=None", "filler_words=False", "multichannel=False", "keywords=<factory>", "keyterm=<factory>", "search=<factory>", "interim_results=True", "endpointing=300", "utterance_end_ms=None", "vad_events=True", "eot_threshold=None", "eot_timeout_ms=None", "tag=None", "extra=<factory>", "mip_opt_out=False"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.DeepgramSTTProvider": {
     "__init__": ["def", "config"],
@@ -8426,7 +8460,8 @@
     "__init__": ["def", "text", "start", "end", "speaker=None"]
   },
   "roomkit.voice.stt.GradiumSTTConfig": {
-    "__init__": ["def", "api_key", "region='us'", "model_name='default'", "input_format='pcm'", "language=None", "json_config=None", "connect_buffer_ms=300", "delay_in_frames=7", "vad_threshold=0.9", "vad_steps=10", "timeout_s=3.0"]
+    "__init__": ["def", "*", "api_key", "region='us'", "model_name='default'", "input_format='pcm'", "language=None", "json_config=None", "connect_buffer_ms=0", "delay_in_frames=7", "vad_threshold=0.5", "vad_steps=3", "timeout_s=10.0"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.GradiumSTTProvider": {
     "__init__": ["def", "config"],
@@ -8446,10 +8481,11 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.MetaSTTConfig": {
-    "__init__": ["def", "api_key", "model='muse-voice-transcribe-1.0'", "mode='ENDPOINTING'", "keywords=<factory>", "language_bias=<factory>", "base_url='https://api.meta.ai/v1'", "realtime_url='wss://api.meta.ai/v1/asr/realtime'", "timeout_s=60.0", "handshake_timeout_s=10.0"]
+    "__init__": ["def", "*", "api_key", "model='muse-voice-transcribe-1.0'", "mode='ENDPOINTING'", "keywords=<factory>", "language_bias=<factory>", "base_url='https://api.meta.ai/v1'", "realtime_url='wss://api.meta.ai/v1/asr/realtime'", "timeout_s=60", "handshake_timeout_s=10"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.MetaSTTError": {
-    "__init__": ["def", "message", "*", "code=None", "error_type=None", "retryable=False", "status_code=None"]
+    "__init__": ["def", "message", "*", "provider='STT'", "code=None", "error_type=None", "retryable=False", "status_code=None"]
   },
   "roomkit.voice.stt.MetaSTTProvider": {
     "__init__": ["def", "config"],
@@ -8535,8 +8571,9 @@
     "NATIVE": ["member", "'native'"]
   },
   "roomkit.voice.stt.SherpaOnnxSTTConfig": {
-    "__init__": ["def", "mode='transducer'", "tokens=''", "encoder=''", "decoder=''", "joiner=''", "model_type=''", "language='en'", "stream_language=''", "task='transcribe'", "sample_rate=16000", "num_threads=2", "provider='cpu'", "enable_endpoint_detection=True", "rule1_min_trailing_silence=2.4", "rule2_min_trailing_silence=1.2", "rule3_min_utterance_length=20.0", "tail_padding_s=0.66"],
-    "from_local_model": ["classmethod", "name", "*", "models_dir=None", "**overrides"]
+    "__init__": ["def", "*", "mode='transducer'", "tokens=''", "encoder=''", "decoder=''", "joiner=''", "model_type=''", "language='en'", "stream_language=''", "task='transcribe'", "sample_rate=16000", "num_threads=2", "provider='cpu'", "enable_endpoint_detection=True", "rule1_min_trailing_silence=2.4", "rule2_min_trailing_silence=1.2", "rule3_min_utterance_length=20.0", "tail_padding_s=0.66"],
+    "from_local_model": ["classmethod", "name", "*", "models_dir=None", "**overrides"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.SherpaOnnxSTTProvider": {
     "__init__": ["def", "config"],

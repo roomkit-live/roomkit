@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.voice.stt.base import DiarizationSession, STTMode, STTProvider
 
 if TYPE_CHECKING:
@@ -111,3 +112,18 @@ __all__ = [
     "VoxtralSTTProvider",
     "VoxtralTurnDetection",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "DeepgramConfig": "roomkit_providers.stt.deepgram.DeepgramSTTConfig",
+        "DeepgramSTTProvider": "roomkit_providers.stt.deepgram.DeepgramSTTProvider",
+        "GradiumSTTConfig": "roomkit_providers.stt.gradium.GradiumSTTConfig",
+        "GradiumSTTProvider": "roomkit_providers.stt.gradium.GradiumSTTProvider",
+        "MetaSTTConfig": "roomkit_providers.stt.meta.MetaSttConfig",
+        "MetaSTTError": "roomkit_providers.stt.STTError",
+        "MetaSTTProvider": "roomkit_providers.stt.meta.MetaSttProvider",
+        "SherpaOnnxSTTConfig": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTConfig",
+        "SherpaOnnxSTTProvider": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTProvider",
+    },
+)

@@ -30,7 +30,7 @@ import json
 import logging
 import sys
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +40,7 @@ import pytest
 
 from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
 from roomkit.models.delivery import InboundMessage, InboundResult
-from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
+from roomkit.providers.ai.base import AIContext, AIMessage
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.azure import (
     AzureAIConfig,
@@ -49,7 +49,7 @@ from roomkit.providers.azure import (
     AzureImageProvider,
 )
 from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig, GeminiLiveProvider
+from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.meta import MetaImageConfig, MetaImageProvider
@@ -77,8 +77,7 @@ from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
 from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL, llama_config
@@ -204,16 +203,16 @@ async def _openrouter_draws(vendor: str) -> None:
 
 
 async def _gemini_lists_models(vendor: str) -> None:
-    # GeminiConfig names no endpoint: the SDK's own variable does. Every
-    # Gemini class builds its client the same way (build_genai_client).
+    from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
+
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("GOOGLE_GEMINI_BASE_URL", f"{vendor}/")
-        provider = GeminiAIProvider(GeminiConfig(api_key="k"))
+        provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k"))
         try:
-            models = await provider.list_models()
+            page = await provider._get_client().aio.models.list()
+            assert [model.name async for model in page] == ["models/gemini-x"]
         finally:
             await provider.close()
-    assert [model.id for model in models] == ["gemini-x"]
 
 
 async def _sse_receives(vendor: str) -> None:
@@ -339,11 +338,6 @@ async def _elevenlabs_connects() -> Any:
     return provider
 
 
-async def _deepgram_built() -> Any:
-    pytest.importorskip("deepgram", reason="roomkit[deepgram] is not installed")
-    return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
-
-
 # The other classes that build an HTTP client through their SDK.
 # The OpenAI derivatives that build none of their own (DeepSeek,
 # vLLM, xAI's and Meta's chat...) build OpenAIAIProvider's. Walked only
@@ -375,7 +369,6 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
     "elevenlabs-realtime": _elevenlabs_lists_voices,
     "elevenlabs-realtime-connect": _elevenlabs_connects,
-    "deepgram-stt": _deepgram_built,
 }
 
 
@@ -535,26 +528,11 @@ def test_invalid_proxy_does_not_expose_another_proxy(monkeypatch: pytest.MonkeyP
 _CONTEXT = AIContext(messages=[AIMessage(role="user", content="hi")])
 
 
-async def _drained(stream: AsyncIterator[Any]) -> None:
-    async for _ in stream:
-        pass
-
-
-async def _one_chunk() -> AsyncIterator[AudioChunk]:
-    yield AudioChunk(data=_PCM)
-
-
-# Places a client is built once its class is: when llama.cpp's server
-# starts and for each Deepgram stream. The host sets an invalid proxy
-# after constructing the provider.
+# The host sets an invalid proxy after constructing the provider.
 _LATER_BUILDS: dict[str, tuple[Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[Any]]]] = {
     "llamacpp-start": (
         lambda: _built(LlamaCppAIProvider(llama_config())),
         lambda provider: provider.start(),
-    ),
-    "deepgram-stream": (
-        _deepgram_built,
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
 }
 
@@ -580,31 +558,13 @@ async def test_a_proxy_unreadable_once_built_is_refused_without_its_password(
     _assert_no_password(refused.value, caplog)
 
 
-_POLARGRID_CALLS: dict[str, Callable[[PolarGridAIProvider], Awaitable[Any]]] = {
-    "generate": lambda provider: provider.generate(_CONTEXT),
-    "stream": lambda provider: _drained(provider.generate_structured_stream(_CONTEXT)),
-    "list-models": lambda provider: provider.list_models(),
-}
-
-
-@pytest.mark.parametrize("call", list(_POLARGRID_CALLS))
-async def test_polargrid_refuses_an_unreadable_proxy_without_its_password(
-    call: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_polargrid_refuses_an_unreadable_proxy_without_its_password(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # Its SDK builds an HTTP client for every request: each call is refused,
-    # in the provider error every SDK failure reads as.
-    variable, url, refusal, _ = _UNREADABLE_PROXIES["password-cut"]
+    variable, url, refusal, classes = _UNREADABLE_PROXIES["password-cut"]
     set_proxy_environment(monkeypatch)
     monkeypatch.setenv(variable, url)
-    caplog.set_level(logging.DEBUG)
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="pg_fake", region="toronto"))
-
-    try:
-        with pytest.raises(ProviderError) as refused:
-            await _POLARGRID_CALLS[call](provider)
-    finally:
-        await provider.close()
-
-    assert str(refused.value) == f"polargrid: {refusal}"
-    assert isinstance(refused.value.__cause__, httpx.InvalidURL)
+    with pytest.raises(classes) as refused:
+        PolarGridAIProvider(PolarGridConfig(api_key="pg_fake", region="toronto"))
+    assert str(refused.value) == refusal
     _assert_no_password(refused.value, caplog)

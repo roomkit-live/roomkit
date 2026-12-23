@@ -221,7 +221,7 @@ async def test_optional_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert source.client is None
     assert source.name == "discord:discord"
     assert (await source.healthcheck()).status == SourceStatus.STOPPED
-    with pytest.raises(ImportError, match="roomkit-providers>=0.2.0") as exc:
+    with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as exc:
         await source.start(AsyncMock())
     assert "private" not in str(exc.value)
     with pytest.raises(ImportError, match="roomkit-providers"):

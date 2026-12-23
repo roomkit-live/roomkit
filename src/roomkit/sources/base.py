@@ -85,7 +85,7 @@ class SourceProvider(ABC):
     """Base class for event-driven message sources.
 
     A SourceProvider actively listens for inbound messages from an external
-    system (WebSocket, NATS, SSE, WhatsApp via neonize, etc.) and emits them
+    system (WebSocket, NATS, SSE, WhatsApp Personal, etc.) and emits them
     into RoomKit's inbound pipeline.
 
     Unlike webhook-based providers that receive HTTP POST requests, source
@@ -129,7 +129,7 @@ class SourceProvider(ABC):
         """Unique identifier for this source instance.
 
         Used for logging and framework events. Should be descriptive,
-        e.g. "neonize:session.db" or "nats:events.inbound".
+        e.g. "whatsapp-personal:wa" or "nats:events.inbound".
         """
         ...
 

@@ -17,22 +17,20 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 ### AI Providers
 
 ```bash
-pip install roomkit[anthropic]    # Anthropic (Claude)
-pip install roomkit[openai]       # OpenAI (GPT), on the openai SDK 3.x
-pip install roomkit[gemini]       # Google Gemini
-pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.3.1
-pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.3.1
-pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.3.0
-pip install roomkit[vllm]         # vLLM local inference (uses openai SDK)
-pip install roomkit[azure]        # Azure OpenAI
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
+
+Import chat clients from `roomkit_providers.llm` and image clients from
+`roomkit_providers.image`. Named SDK extras such as `roomkit[anthropic]`
+remain available during migration.
 
 ### Voice — Speech-to-Text
 
 ```bash
-pip install roomkit[deepgram]     # Deepgram STT (cloud)
-pip install roomkit[sherpa-onnx]  # SherpaOnnx STT (local, offline)
-pip install roomkit[gradium]      # Gradium STT
+pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
+pip install "roomkit-providers[sherpa-onnx]>=0.11.0"  # Local Sherpa-ONNX STT
+pip install "roomkit[sherpa-onnx]"  # Include the other local Sherpa-ONNX stages
+pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3 ASR
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 ```
@@ -79,10 +77,10 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-pip install "roomkit-providers>=0.2.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
-pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
+pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
 pip install roomkit[websocket]         # WebSocket source
 # Server-Sent Events source (SSESource): no extra (httpx2, in the core)
 ```
@@ -90,14 +88,14 @@ pip install roomkit[websocket]         # WebSocket source
 ### Storage & Infrastructure
 
 ```bash
-pip install roomkit[postgres]          # PostgreSQL persistence (asyncpg)
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
 pip install roomkit[mcp]               # Model Context Protocol tools
-pip install roomkit[opentelemetry]     # OpenTelemetry tracing
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 ```
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for managed llama.cpp chat and classification, Mistral and Ollama chat, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.6.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -128,7 +126,7 @@ at resolution naming the two extras rather than backtracking onto an older
 Provider-specific API keys are passed via configuration objects, not environment variables. Example:
 
 ```python
-from roomkit.providers.anthropic import AnthropicConfig
+from roomkit_providers.llm.anthropic import AnthropicConfig
 
 config = AnthropicConfig(api_key="sk-ant-...", model="claude-opus-5")
 ```
@@ -137,9 +135,9 @@ Voice providers are imported from their package; a provider's module, and the
 extra it needs, load on first use of its name:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(api_key="..."))
+stt = DeepgramSTTProvider(DeepgramSTTConfig(api_key="..."))
 ```
 
 ## Development Setup

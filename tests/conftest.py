@@ -27,7 +27,6 @@ from roomkit.models.event import EventContent as EventContentType
 from roomkit.models.room import Room
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
-from roomkit.store.sqlite import SQLiteStore
 from roomkit.tools import _mcp_check_budget
 from roomkit.turns import InMemoryTurnBackend
 from roomkit.turns.base import TurnBackend
@@ -95,6 +94,8 @@ async def contract_store(request: pytest.FixtureRequest) -> AsyncIterator[Conver
     if request.param == "memory":
         store = InMemoryStore()
     elif request.param == "sqlite":
+        from roomkit_providers.store import SQLiteStore
+
         store = SQLiteStore(":memory:")
     else:
         dsn = os.environ.get("POSTGRES_DSN")

@@ -76,8 +76,8 @@ def is_reference(url: str) -> bool:
 
 def lowercase_scheme(url: str) -> str:
     """*url* with a link's or a data URI's scheme in lower case, the spelling
-    every reader tests: neonize fetches only ``^https?://`` and opens any other
-    string as a local file, so ``HTTP://../secret`` would be read from disk. A
+    every reader tests. A reader that fetches only ``^https?://`` and opens any other
+    string as a local file could read ``HTTP://../secret`` from disk. A
     reference keeps its scheme, which is the application's to spell."""
     if not (is_link(url) or is_data_uri(url)):
         return url

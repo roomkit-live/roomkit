@@ -37,12 +37,13 @@ from roomkit.providers.ai.tool_calls import (
     partial_call_error,
     unreadable_arguments,
 )
-from roomkit.providers.anthropic.ai import AnthropicAIProvider
-from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.gemini.ai import GeminiAIProvider
-from roomkit.providers.gemini.config import GeminiConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
-from roomkit.providers.openai.config import OpenAIConfig
+from tests.test_providers.chat_replies import (
+    anthropic_reply,
+    gemini_calls,
+    gemini_part,
+    openai_reply,
+)
 from tests.tool_loop_modes import run_tool_loop
 
 _CTX = AIContext(messages=[AIMessage(role="user", content="hi")])
@@ -108,11 +109,9 @@ class TestTheRule:
 
 
 def _chunk(index: int, call_id: str | None, name: str | None, args: str) -> Any:
-    call = SimpleNamespace(
-        index=index, id=call_id, function=SimpleNamespace(name=name, arguments=args)
-    )
-    delta = SimpleNamespace(content=None, tool_calls=[call])
-    return SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=None)])
+    call = dict(index=index, id=call_id, function=dict(name=name, arguments=args))
+    delta = dict(content=None, tool_calls=[call])
+    return dict(usage=None, choices=[dict(delta=delta, finish_reason=None)])
 
 
 def _openai(chunks: list[Any], finish_reason: str | None) -> OpenAIAIProvider:
@@ -120,16 +119,10 @@ def _openai(chunks: list[Any], finish_reason: str | None) -> OpenAIAIProvider:
         for chunk in chunks:
             yield chunk
         if finish_reason is not None:
-            done = SimpleNamespace(content=None, tool_calls=None)
-            yield SimpleNamespace(
-                usage=None, choices=[SimpleNamespace(delta=done, finish_reason=finish_reason)]
-            )
+            done = dict(content=None, tool_calls=None)
+            yield dict(usage=None, choices=[dict(delta=done, finish_reason=finish_reason)])
 
-    provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-test", model="gpt-5.4"))
-    provider._client = SimpleNamespace(
-        chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(return_value=stream())))
-    )
-    return provider
+    return openai_reply(stream())
 
 
 async def _streamed_calls(provider: Any) -> list[StreamToolCall]:
@@ -256,95 +249,47 @@ class TestCompositionIds:
         assert call.arguments == {"a": 1}
 
 
-def _gemini_part(call_id: str | None, sig: bytes | None = None, sides: int = 6) -> Any:
-    call = SimpleNamespace(name="roll_die", args={"sides": sides}, id=call_id)
-    return SimpleNamespace(text=None, thought=False, function_call=call, thought_signature=sig)
-
-
 async def _gemini_calls(chunks: list[list[Any]]) -> list[StreamToolCall]:
-    async def stream() -> Any:
-        for parts in chunks:
-            candidate = SimpleNamespace(finish_reason=None, content=SimpleNamespace(parts=parts))
-            yield SimpleNamespace(
-                usage_metadata=None, prompt_feedback=None, candidates=[candidate]
-            )
-
-    async def generate(**kwargs: Any) -> Any:
-        return stream()
-
-    provider = GeminiAIProvider(GeminiConfig(api_key="k"))
-    provider._client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content_stream=generate))
-    )
-    return await _streamed_calls(provider)
+    return await gemini_calls(chunks, _CTX)
 
 
 class TestGeminiReEmission:
     async def test_a_re_emission_without_the_id_folds_into_the_signed_copy(self) -> None:
-        [call] = await _gemini_calls([[_gemini_part("f1", b"s")], [_gemini_part(None)]])
+        [call] = await _gemini_calls([[gemini_part("f1", b"s")], [gemini_part(None)]])
 
         assert call.metadata.get("thought_signature")
 
     async def test_a_re_emission_with_the_id_folds_into_the_id_less_copy(self) -> None:
-        [call] = await _gemini_calls([[_gemini_part(None)], [_gemini_part("f1", b"s")]])
+        [call] = await _gemini_calls([[gemini_part(None)], [gemini_part("f1", b"s")]])
 
         assert call.metadata.get("thought_signature")
 
     async def test_two_calls_with_different_ids_stay_two(self) -> None:
-        calls = await _gemini_calls([[_gemini_part("f1", b"s")], [_gemini_part("f2")]])
+        calls = await _gemini_calls([[gemini_part("f1", b"s")], [gemini_part("f2")]])
 
         assert len(calls) == 2
 
 
-class _AnthropicStream:
-    def __init__(self, events: list[Any], final: Any) -> None:
-        self._events, self._final = events, final
-
-    async def __aenter__(self) -> _AnthropicStream:
-        return self
-
-    async def __aexit__(self, *exc: Any) -> bool:
-        return False
-
-    def __aiter__(self) -> Any:
-        async def gen() -> Any:
-            for event in self._events:
-                yield event
-
-        return gen()
-
-    async def get_final_message(self) -> Any:
-        return self._final
-
-
 def _anthropic_block(index: int, server_id: str, args: str) -> list[Any]:
     return [
-        SimpleNamespace(
+        dict(
             type="content_block_start",
             index=index,
-            content_block=SimpleNamespace(type="tool_use", id=server_id, name="now"),
+            content_block=dict(type="tool_use", id=server_id, name="now"),
         ),
-        SimpleNamespace(
+        dict(
             type="content_block_delta",
             index=index,
-            delta=SimpleNamespace(type="input_json_delta", partial_json=args),
+            delta=dict(type="input_json_delta", partial_json=args),
         ),
-        SimpleNamespace(type="content_block_stop", index=index),
+        dict(type="content_block_stop", index=index),
     ]
 
 
 async def test_anthropic_calls_sharing_a_server_id_get_their_own() -> None:
-    usage = SimpleNamespace(
-        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
-    )
-    final = SimpleNamespace(content=[], usage=usage, stop_reason="tool_use", model="claude")
     events = [*_anthropic_block(0, "toolu_1", "{}"), *_anthropic_block(1, "toolu_1", "{}")]
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = SimpleNamespace(
-        messages=SimpleNamespace(stream=lambda **kw: _AnthropicStream(events, final))
-    )
-
-    items = [e async for e in provider.generate_structured_stream(_CTX)]
+    async with anthropic_reply(events, "tool_use") as provider:
+        items = [e async for e in provider.generate_structured_stream(_CTX)]
 
     calls = [e for e in items if isinstance(e, StreamToolCall)]
     deltas = [e for e in items if isinstance(e, StreamToolCallDelta)]
@@ -353,18 +298,9 @@ async def test_anthropic_calls_sharing_a_server_id_get_their_own() -> None:
 
 
 async def test_an_anthropic_block_the_stream_never_closed_keeps_its_announced_id() -> None:
-    usage = SimpleNamespace(
-        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0
-    )
-    block = SimpleNamespace(type="tool_use", id="toolu_1", name="now", input={"path": "/a"})
-    final = SimpleNamespace(content=[block], usage=usage, stop_reason="max_tokens", model="claude")
     events = _anthropic_block(0, "toolu_1", '{"path": "/a", "content": "hel')[:2]
-    provider = AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-sonnet-5-5"))
-    provider._client = SimpleNamespace(
-        messages=SimpleNamespace(stream=lambda **kw: _AnthropicStream(events, final))
-    )
-
-    items = [e async for e in provider.generate_structured_stream(_CTX)]
+    async with anthropic_reply(events, "max_tokens") as provider:
+        items = [e async for e in provider.generate_structured_stream(_CTX)]
 
     [call] = [e for e in items if isinstance(e, StreamToolCall)]
     assert {e.id for e in items if isinstance(e, StreamToolCallDelta)} == {call.id}

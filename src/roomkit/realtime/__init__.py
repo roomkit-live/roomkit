@@ -1,5 +1,6 @@
 """Realtime backend for ephemeral events."""
 
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.realtime.base import (
     EphemeralCallback,
     EphemeralEvent,
@@ -24,3 +25,10 @@ try:
     __all__ += ["RedisRealtimeBackend"]
 except ImportError:
     pass
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "RedisRealtimeBackend": "roomkit_providers.realtime.RedisRealtimeBackend",
+    },
+)

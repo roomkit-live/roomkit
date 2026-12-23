@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ from importlib.util import find_spec
 from typing import Any
 from unittest.mock import Mock
 
+import httpx2
 import pytest
 
 from roomkit.providers.ai import (
@@ -37,8 +39,8 @@ from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
 from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 
 pytestmark = pytest.mark.skipif(
-    find_spec("roomkit_providers") is None or find_spec("openai") is not None,
-    reason="run in the native chat environment without optional vendor SDKs",
+    find_spec("roomkit_providers") is None,
+    reason="requires the native binding",
 )
 
 
@@ -55,31 +57,23 @@ def clear_vendor_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(setting, raising=False)
 
 
-@pytest.mark.parametrize(
-    ("module", "client", "constructor"),
-    [
-        ("anthropic", "Anthropic", "AnthropicAIProvider"),
-        ("azure", "AzureAI", "AzureAIProvider"),
-        ("cerebras", "Cerebras", "CerebrasAIProvider"),
-        ("deepseek", "DeepSeek", "DeepSeekAIProvider"),
-        ("gemini", "Gemini", "GeminiAIProvider"),
-        ("kimi", "Kimi", "KimiAIProvider"),
-        ("litellm", "LiteLLM", "LiteLLMAIProvider"),
-        ("llamacpp", "LlamaCpp", "LlamaCppAIProvider"),
-        ("meta", "Meta", "MetaAIProvider"),
-        ("minimax", "MiniMax", "MiniMaxAIProvider"),
-        ("mistral", "Mistral", "MistralAIProvider"),
-        ("ollama", "Ollama", "OllamaAIProvider"),
-        ("openai", "OpenAI", "OpenAIAIProvider"),
-        ("openrouter", "OpenRouter", "OpenRouterAIProvider"),
-        ("polargrid", "PolarGrid", "PolarGridAIProvider"),
-        ("qwen", "Qwen", "QwenAIProvider"),
-        ("gemini", "GeminiVertex", "GeminiVertexProvider"),
-        ("vllm", "VLLM", "create_vllm_provider"),
-        ("xai", "XAI", "XAIAIProvider"),
-    ],
-)
-async def test_native_constructors(module: str, client: str, constructor: str) -> None:
+_HTTP_CLIENTS = [
+    ("azure", "AzureAI", "AzureAIProvider"),
+    ("cerebras", "Cerebras", "CerebrasAIProvider"),
+    ("deepseek", "DeepSeek", "DeepSeekAIProvider"),
+    ("kimi", "Kimi", "KimiAIProvider"),
+    ("litellm", "LiteLLM", "LiteLLMAIProvider"),
+    ("meta", "Meta", "MetaAIProvider"),
+    ("minimax", "MiniMax", "MiniMaxAIProvider"),
+    ("openai", "OpenAI", "OpenAIAIProvider"),
+    ("openrouter", "OpenRouter", "OpenRouterAIProvider"),
+    ("qwen", "Qwen", "QwenAIProvider"),
+    ("vllm", "VLLM", "create_vllm_provider"),
+    ("xai", "XAI", "XAIAIProvider"),
+]
+
+
+def _chat_client(module: str, client: str, constructor: str, **kwargs: Any) -> AIProvider:
     api = import_module(f"roomkit.providers.{module}")
     config = getattr(api, client + "Config")
     values = {
@@ -94,7 +88,25 @@ async def test_native_constructors(module: str, client: str, constructor: str) -
         settings.pop("api_key", None)
     if client == "LlamaCpp":
         settings["model"] = "example/model:Q4_K_M"
-    provider = getattr(api, constructor)(config(**settings))
+    return getattr(api, constructor)(config(**settings), **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("module", "client", "constructor"),
+    [
+        *_HTTP_CLIENTS,
+        ("anthropic", "Anthropic", "AnthropicAIProvider"),
+        ("gemini", "Gemini", "GeminiAIProvider"),
+        ("llamacpp", "LlamaCpp", "LlamaCppAIProvider"),
+        ("mistral", "Mistral", "MistralAIProvider"),
+        ("ollama", "Ollama", "OllamaAIProvider"),
+        ("polargrid", "PolarGrid", "PolarGridAIProvider"),
+        ("gemini", "GeminiVertex", "GeminiVertexProvider"),
+    ],
+)
+async def test_native_constructors(module: str, client: str, constructor: str) -> None:
+    api = import_module(f"roomkit.providers.{module}")
+    provider = _chat_client(module, client, constructor)
     try:
         assert isinstance(provider, AIProvider)
         if client != "VLLM":
@@ -109,11 +121,35 @@ async def test_native_constructors(module: str, client: str, constructor: str) -
         await provider.close()
 
 
+@pytest.mark.parametrize(("module", "client", "constructor"), _HTTP_CLIENTS)
+async def test_sdk_transport_receives_authenticated_request(
+    module: str, client: str, constructor: str
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        data = _chat_answer(json.loads(request.content))
+        return httpx2.Response(200, content=data, headers={"Content-Type": "application/json"})
+
+    provider = _chat_client(module, client, constructor, transport=httpx2.MockTransport(answer))
+    try:
+        reply = await provider.generate(AIContext(messages=[AIMessage(role="user", content="Hi")]))
+    finally:
+        await provider.close()
+    assert reply.content == "Hello"
+    [request] = requests
+    assert request.url.path.endswith("/chat/completions")
+    assert json.loads(request.content)["messages"][-1]["content"] == "Hi"
+    assert "sample-key" in (request.headers.get("api-key") or request.headers["authorization"])
+
+
 def test_transport_never_falls_back_to_a_different_client() -> None:
-    with pytest.raises(ImportError, match="openai"):
-        OpenAIAIProvider(OpenAIConfig(api_key="sample-key", model="local"), transport=object())
-    with pytest.raises(ImportError, match="openai"):
-        create_vllm_provider(VLLMConfig(model="local"), transport=object())
+    invalid: Any = object()
+    with pytest.raises(TypeError, match="httpx2.AsyncBaseTransport"):
+        OpenAIAIProvider(OpenAIConfig(api_key="sample-key", model="local"), transport=invalid)
+    with pytest.raises(TypeError, match="httpx2.AsyncBaseTransport"):
+        create_vllm_provider(VLLMConfig(model="local"), transport=invalid)
 
 
 def _chat_answer(payload: dict[str, Any]) -> bytes:
@@ -208,7 +244,6 @@ async def test_native_chat_and_tools(kind: str, loopback: None) -> None:
     assert telemetry.record_metric.call_count == 3
 
 
-@pytest.mark.skipif(find_spec("anthropic") is not None, reason="requires no Anthropic SDK")
 async def test_failure_uses_one_client(loopback: None) -> None:
     paths: list[str] = []
     async with _endpoint(paths, refused=True) as url:
@@ -226,21 +261,27 @@ async def test_failure_uses_one_client(loopback: None) -> None:
     assert "sample-key" not in str(error.value)
 
 
-def test_application_subclass_keeps_its_sdk_hooks() -> None:
+async def test_application_subclass_uses_its_parents_native_binding(loopback: None) -> None:
     class CustomClient(OpenAIAIProvider):
         pass
 
-    with pytest.raises(ImportError, match="openai"):
-        CustomClient(OpenAIConfig(api_key="sample-key", model="local"))
+    paths: list[str] = []
+    async with _endpoint(paths) as url:
+        client = CustomClient(OpenAIConfig(api_key="sample-key", model="local", base_url=url))
+        try:
+            ctx = AIContext(messages=[AIMessage(role="user", content="Hi")])
+            assert (await client.generate(ctx)).content == "Hello"
+        finally:
+            await client.close()
+    assert len(paths) == 1
 
 
-@pytest.mark.skipif(find_spec("polargrid") is not None, reason="requires no PolarGrid SDK")
-async def test_polargrid_requires_its_sdk_for_the_connected_edge() -> None:
-    provider = PolarGridAIProvider(PolarGridConfig(api_key="sample-key"))
+async def test_polargrid_reports_the_clients_pinned_edge() -> None:
+    provider = PolarGridAIProvider(PolarGridConfig(api_key="sample-key", region="yul-02"))
     try:
-        assert provider.available_regions()
-        with pytest.raises(ImportError, match="connected_region"):
-            await provider.connected_region()
+        edge = await provider.connected_region()
+        assert edge.id == "yul-02"
+        assert edge in provider.available_regions()
     finally:
         await provider.close()
 
@@ -274,6 +315,7 @@ async def test_early_exit_releases_the_underlying_stream(
         context = AIContext(messages=[AIMessage(role="user", content="Hello")])
         generate = provider.generate_structured_stream if structured else provider.generate_stream
         stream = generate(context)
+        assert inspect.isasyncgen(stream)
         await anext(stream)
         await stream.aclose()
         assert closed.is_set()
@@ -322,10 +364,6 @@ def test_gateway_is_never_silently_ignored(
     setting: str, value: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(setting, value)
-    if setting.startswith("GOOGLE_") and find_spec("google") and find_spec("google.genai"):
-        pytest.skip("requires no Google GenAI SDK")
-    if setting == "ANTHROPIC_BASE_URL" and find_spec("anthropic"):
-        pytest.skip("requires no Anthropic SDK")
     with pytest.raises(ValueError, match=setting) as error:
         if setting == "OPENAI_BASE_URL":
             OpenAIAIProvider(OpenAIConfig(model="local-test", api_key="sample-key"))

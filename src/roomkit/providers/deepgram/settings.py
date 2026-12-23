@@ -12,7 +12,7 @@ from copy import deepcopy
 from typing import Any
 
 from roomkit.providers.ai.tool_declaration import ToolNameRule, declared_parameters
-from roomkit.providers.anthropic.request import ANTHROPIC_TOOL_NAMES
+from roomkit.providers.anthropic.ai import ANTHROPIC_TOOL_NAMES
 from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.gemini.schema import GEMINI_TOOL_NAMES
 from roomkit.providers.openai.ai import OPENAI_TOOL_NAMES

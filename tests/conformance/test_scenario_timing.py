@@ -1,18 +1,19 @@
-"""A timeout scenario must leave time for every turn expected to complete."""
+"""Verify scenario ordering and deadlines with slow reads."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from roomkit_providers.store import SQLiteStore
 
 from roomkit.channels._mark_copies import compile_mark_patterns
 from roomkit.models.framework_event import FrameworkEvent
 from roomkit.models.room import Room
-from roomkit.store.sqlite import SQLiteStore
 from tests.conformance._harness import Harness
 
 _SCENARIOS = Path(__file__).parent / "scenarios/orchestration"
@@ -24,6 +25,32 @@ WORKER_BOUNDS = [
 ]
 
 
+@pytest.mark.parametrize("store", ["memory", "sqlite"])
+async def test_an_adopted_stream_keeps_its_target_during_a_slow_read(
+    store: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first stream still belongs to the handle the scenario cancels."""
+    name = "an-adopted-call-s-handle-cuts-its-turn-while-a-target-reads"
+    path = _SCENARIOS.parent / "delivery" / f"{name}.json"
+    scenario = json.loads(await asyncio.to_thread(path.read_text, encoding="utf-8"))
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    harness = Harness(scenario, store_factory=factory)
+    read = harness.kit._stream_context
+    delayed = False
+
+    async def slow_read(room_id: str, stream: Any) -> Any:
+        nonlocal delayed
+        if stream.trigger_event.content.body == "side":
+            delayed = True
+            await asyncio.sleep(0.05)
+        return await read(room_id, stream)
+
+    monkeypatch.setattr(harness.kit, "_stream_context", slow_read)
+    problems = await harness.run()
+    assert delayed
+    assert not problems, "\n".join(problems)
+
+
 @pytest.mark.wallclock
 @pytest.mark.parametrize("store", ["memory", "sqlite"])
 async def test_nested_deadlines_leave_room_for_post_timeout_reads(
@@ -33,8 +60,8 @@ async def test_nested_deadlines_leave_room_for_post_timeout_reads(
     name = "a-hook-waiting-on-an-adopted-call-whose-answer-sends-into-the-room-ends-at-the-timeout"
     path = _SCENARIOS.parent / "delivery" / f"{name}.json"
     scenario = json.loads(await asyncio.to_thread(path.read_text, encoding="utf-8"))
-    on = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    harness = Harness(scenario, on)
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    harness = Harness(scenario, store_factory=factory)
     outer_ended = asyncio.Event()
     delayed = False
     get_room = harness.kit.store.get_room
@@ -81,9 +108,9 @@ async def test_a_worker_timeout_leaves_room_for_preparation(
     path = _SCENARIOS / f"{scenario_name}.json"
     scenario = json.loads(await asyncio.to_thread(path.read_text, encoding="utf-8"))
     await compile_mark_patterns()
-    on = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    reader = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    harness = Harness(scenario, on, observation_store=reader)
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    reader = factory() if factory else None
+    harness = Harness(scenario, store_factory=factory, observation_store=reader)
     prepared = delay_child_preparation(harness, monkeypatch)
     try:
         problems = await harness.run()
@@ -124,9 +151,9 @@ async def test_a_team_timeout_leaves_room_for_a_slow_successful_turn(
     )
     slow["model"]["rounds"][round_index]["gate"] = "slow-successful-turn"
     await compile_mark_patterns()
-    on = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    reader = SQLiteStore(tmp_path / "store.db") if store == "sqlite" else None
-    harness = Harness(scenario, on, observation_store=reader)
+    factory = partial(SQLiteStore, tmp_path / "store.db") if store == "sqlite" else None
+    reader = factory() if factory else None
+    harness = Harness(scenario, store_factory=factory, observation_store=reader)
     run = asyncio.create_task(harness.run())
     try:
         await harness.gates.wait_for("slow-successful-turn")

@@ -75,7 +75,7 @@ When you send a message from a transport channel, it flows to the AI and back au
 
 ```python
 from roomkit import RoomKit, AIChannel, WebSocketChannel, ChannelCategory, InboundMessage, TextContent
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
@@ -85,7 +85,7 @@ ws.register_connection("conn-1", on_recv, room_id="chat")
 kit.register_channel(ws)
 
 # Intelligence channel (AI)
-ai = AIChannel("ai", provider=AnthropicAIProvider(AnthropicConfig(
+ai = AIChannel("ai", provider=Anthropic(AnthropicConfig(
     api_key="sk-ant-...", model="claude-opus-5",
 )))
 kit.register_channel(ai)
@@ -127,8 +127,9 @@ Every core component follows the ABC + default pattern:
 Replace any component at construction:
 
 ```python
-from roomkit import RoomKit, SQLiteStore
-from roomkit.store import PostgresStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
+from roomkit_providers.store import PostgresStore
 
 embedded = RoomKit(store=SQLiteStore("roomkit.db"))
 kit = RoomKit(store=PostgresStore("postgresql://..."))

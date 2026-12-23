@@ -73,22 +73,20 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 ### AI Providers
 
 ```bash
-pip install roomkit[anthropic]    # Anthropic (Claude)
-pip install roomkit[openai]       # OpenAI (GPT), on the openai SDK 3.x
-pip install roomkit[gemini]       # Google Gemini
-pip install "roomkit[mistral]"    # Mistral chat via roomkit-providers >= 0.3.1
-pip install "roomkit[llamacpp]"   # Managed GGUF chat and System One via roomkit-providers >= 0.3.1
-pip install "roomkit[ollama]"     # Ollama chat via roomkit-providers >= 0.3.0
-pip install roomkit[vllm]         # vLLM local inference (uses openai SDK)
-pip install roomkit[azure]        # Azure OpenAI
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
+
+Import chat clients from `roomkit_providers.llm` and image clients from
+`roomkit_providers.image`. Named SDK extras such as `roomkit[anthropic]`
+remain available during migration.
 
 ### Voice — Speech-to-Text
 
 ```bash
-pip install roomkit[deepgram]     # Deepgram STT (cloud)
-pip install roomkit[sherpa-onnx]  # SherpaOnnx STT (local, offline)
-pip install roomkit[gradium]      # Gradium STT
+pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
+pip install "roomkit-providers[sherpa-onnx]>=0.11.0"  # Local Sherpa-ONNX STT
+pip install "roomkit[sherpa-onnx]"  # Include the other local Sherpa-ONNX stages
+pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3 ASR
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 ```
@@ -135,10 +133,10 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-pip install "roomkit-providers>=0.2.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
-pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
+pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
 pip install roomkit[websocket]         # WebSocket source
 # Server-Sent Events source (SSESource): no extra (httpx2, in the core)
 ```
@@ -146,14 +144,14 @@ pip install roomkit[websocket]         # WebSocket source
 ### Storage & Infrastructure
 
 ```bash
-pip install roomkit[postgres]          # PostgreSQL persistence (asyncpg)
+pip install "roomkit-providers>=0.7.0"  # SQLite, PostgreSQL and Redis
 pip install roomkit[mcp]               # Model Context Protocol tools
-pip install roomkit[opentelemetry]     # OpenTelemetry tracing
+pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and profiling
 ```
 
 ### Meta Extras
 
-The `providers` and `all` extras apply to the SDK. Install `roomkit-providers` separately for managed llama.cpp chat and classification, Mistral and Ollama chat, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.6.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
@@ -184,7 +182,7 @@ at resolution naming the two extras rather than backtracking onto an older
 Provider-specific API keys are passed via configuration objects, not environment variables. Example:
 
 ```python
-from roomkit.providers.anthropic import AnthropicConfig
+from roomkit_providers.llm.anthropic import AnthropicConfig
 
 config = AnthropicConfig(api_key="sk-ant-...", model="claude-opus-5")
 ```
@@ -193,9 +191,9 @@ Voice providers are imported from their package; a provider's module, and the
 extra it needs, load on first use of its name:
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(api_key="..."))
+stt = DeepgramSTTProvider(DeepgramSTTConfig(api_key="..."))
 ```
 
 ## Development Setup
@@ -409,7 +407,7 @@ When you send a message from a transport channel, it flows to the AI and back au
 
 ```python
 from roomkit import RoomKit, AIChannel, WebSocketChannel, ChannelCategory, InboundMessage, TextContent
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
@@ -419,7 +417,7 @@ ws.register_connection("conn-1", on_recv, room_id="chat")
 kit.register_channel(ws)
 
 # Intelligence channel (AI)
-ai = AIChannel("ai", provider=AnthropicAIProvider(AnthropicConfig(
+ai = AIChannel("ai", provider=Anthropic(AnthropicConfig(
     api_key="sk-ant-...", model="claude-opus-5",
 )))
 kit.register_channel(ai)
@@ -461,8 +459,9 @@ Every core component follows the ABC + default pattern:
 Replace any component at construction:
 
 ```python
-from roomkit import RoomKit, SQLiteStore
-from roomkit.store import PostgresStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
+from roomkit_providers.store import PostgresStore
 
 embedded = RoomKit(store=SQLiteStore("roomkit.db"))
 kit = RoomKit(store=PostgresStore("postgresql://..."))
@@ -575,7 +574,7 @@ The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | RCS | `RCSChannel(id, provider=..., fallback=True)` | TRANSPORT | Twilio and Telnyx via `roomkit-providers` |
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Elastic Email and SendGrid (roomkit-providers) |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
-| WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |
+| WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via a linked device |
 | iMessage | `IMessageChannel(id, provider=...)` | TRANSPORT | iMessage through a service of your choice (implement `IMessageProvider`) |
 | Messenger | `MessengerChannel(id, provider=...)` | TRANSPORT | Facebook Messenger |
 | Telegram | `TelegramChannel(id, provider=...)` | TRANSPORT | Telegram Bot API |
@@ -605,7 +604,7 @@ Channels are registered globally, then attached to specific rooms:
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit, SMSChannel
 from roomkit_providers.sms.twilio import TwilioConfig, TwilioSMS
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
@@ -615,7 +614,7 @@ sms = SMSChannel("sms-main", provider=TwilioSMS(TwilioConfig(
     auth_token="...",
     from_number="+1234567890",
 )))
-ai = AIChannel("ai-agent", provider=AnthropicAIProvider(AnthropicConfig(
+ai = AIChannel("ai-agent", provider=Anthropic(AnthropicConfig(
     api_key="sk-ant-...",
     model="claude-opus-5",
 )))
@@ -1036,8 +1035,8 @@ A platform changes a message by the id it gave it, not by RoomKit's event id.
 `ChannelCapabilities.changes_by_provider_message_id` when their provider says
 it changes a message so (`changes_by_provider_message_id` on
 `TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
-`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`, and
-`WhatsAppPersonalProvider`, false on the mocks).
+`TelegramBot` and its SDK adapter `TelegramBotProvider`, `BotFrameworkTeams` and its SDK adapter `BotFrameworkTeamsProvider`.
+The linked WhatsApp device and the mocks leave it off.
 
 Such a channel's delivery of a message keeps the platform's ids on the event's
 `delivery_results`, a success included: the provider's
@@ -1047,17 +1046,16 @@ the provider's `send()` natively, those ids in the change's
 `target_provider_message_ids`:
 
 - an edit when the message was a text sent as one message and the new content
-  is a text (`editMessageText`, `updateActivity`, neonize's `edit_message`);
+  is a text (`editMessageText`, `updateActivity`);
 - a delete of every message the send left, a send that failed part way through
-  included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
+  included (`deleteMessage(s)`, `deleteActivity`).
 
 A change whose try timed out may have been made. When it is tried again, by
 the delivery's retry or by the connector, and the platform answers that
 it is already made, the change succeeds: Telegram's `message is not modified`
 for an edit and `message to delete not found` for a delete of one message,
 Teams' 404 `ActivityNotFoundInConversation` for a delete. Without a timeout
-before it, the same answer is the refusal it says. WhatsApp answers no such
-thing: its server cannot read an edit or a revoke, which it relays again.
+before it, the same answer is the refusal it says.
 
 Any other change, or a change of a message whose delivery kept no id (sent
 before, through another channel, or never sent), reaches it as its text form.
@@ -2228,13 +2226,13 @@ AIChannel connects rooms to LLM providers. When a message is broadcast to an AI 
 
 ```python
 from roomkit import AIChannel, ChannelCategory, RoomKit
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
 
 kit = RoomKit()
 
 ai = AIChannel(
     "ai-assistant",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="sk-ant-...",
         model="claude-opus-5",
     )),
@@ -2309,7 +2307,7 @@ Provider notes:
 - **Gemini on Vertex AI** (`roomkit.providers.gemini.vertex`) — subclass of `GeminiAIProvider` serving the same Gemini models through a Google Cloud project with a pinned region (`GeminiVertexConfig` requires `project` and `location`, e.g. `"northamerica-northeast1"`; no API key — the identity is `impersonate_service_account`, else `service_account_json`, else ADC). Use it when data residency matters (Québec Law 25 / PIPEDA). Generation, streaming, thinking, and the model catalog are inherited; the one addition is billing labels: `GeminiVertexConfig.labels` (`{"tenant": "acme"}`) rides every request as `GenerateContentConfig.labels`, so Cloud Billing splits one project's spend per tenant or partner: metadata only, 24 to 48 h behind in the report, never a source of truth; Google's label rules (64 labels, 63 characters, lowercase letters, digits, `_`, `-`, a key starts with a letter) are enforced when the config is built, and the field is Vertex-only because the Developer API refuses it.
 - **OpenRouter** (`roomkit.providers.openrouter`) — subclass of `OpenAIAIProvider` pointed at `https://openrouter.ai/api/v1`; `OpenRouterConfig` subclasses `OpenAIConfig` (adds `site_url`/`app_name` attribution headers) and `model` is a required slug like `"anthropic/claude-sonnet-5"`. Reasoning is forwarded to any upstream model via OpenRouter's unified `reasoning` object. Model-listing nuance: OpenRouter's `/models` items omit the `object`/`owned_by` fields the OpenAI SDK expects, so `list_models()` reads the raw JSON instead.
 - **LiteLLM proxy** (`roomkit.providers.litellm`) — subclass of `OpenAIAIProvider` pointed at a self-hosted LiteLLM gateway (default `http://localhost:4000`); the extra installs the `openai` SDK, deliberately **not** the `litellm` package (the gateway keeps keys/budgets/routing server-side). `model` is the deployment's public alias and `api_key` a virtual or master key, both required. Reasoning rides LiteLLM's cross-provider normalisation: `reasoning_effort` passes through, `thinking_budget>0` maps to a `thinking` token budget, and the trace comes back in `reasoning_content`; `thinking_budget=0` sends no reasoning params at all (LiteLLM has no disable token every upstream translator accepts — force-off belongs in the proxy's per-model config or `extra_body`). `available_models()` is empty (the model list is the operator's config); `list_models()` reads the proxy's `/model/info` — context window, vision flag, and per-token costs per alias, with a load-balanced group merged into the one entry every deployment can honour (smallest window, vision and price only when unanimous) and LiteLLM's `0`-for-unknown costs mapped to "unpriced" rather than free.
-- **Outbound policy** (`transport=`) — `OpenAIAIProvider(config, transport=...)`, and every provider built on it (`AzureAIProvider`, `OpenRouterAIProvider`, `create_vllm_provider(config, transport=...)`, the inherited xAI, DeepSeek, Qwen, LiteLLM, Cerebras, Meta, MiniMax, Kimi), sends every request through an `httpx2.AsyncBaseTransport` placed inside the SDK's own default client (redirects followed, each hop through the transport; per-request timeout kept). The `openai` SDK 3.x runs on httpx2: a transport built on `httpx` raises `TypeError` when the provider is built. The transport owns its connection pool and limits, and httpx2 reads no environment proxy beside a transport. The seam for a policy that judges the address actually dialled when users name the endpoint, or a `MockTransport` in a test; closed with the provider. LiteLLM's and OpenRouter's `list_models()` go through it too. The image and vision clients on the `openai` SDK take the same `transport=` keyword: `OpenAIImageProvider`, `AzureImageProvider`, `XAIImageProvider`, `MetaImageProvider` (edits included) and `OpenAIVisionProvider(config, transport=...)`, whose client is built on first use and closes with it. `OpenRouterImageProvider`, whose httpx2 client RoomKit builds itself, takes the same keyword and refuses an httpx transport the same way. `OpenAIClassifier` takes a `client=` of the caller's instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
+- **Outbound policy** (`transport=`) — Give the OpenAI chat client and its compatible providers a trusted `httpx2.AsyncBaseTransport` to enforce destination policy on every request, including redirects. The transport handles connection pooling. The six native image clients and both remote vision clients accept it too. Use a separate transport per client and close the client after use. The SDK's `OpenAIClassifier` takes a `client=` instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
 - **xAI (Grok)** (`roomkit.providers.xai`) — subclass of `OpenAIAIProvider` pointed at `https://api.x.ai/v1`; defaults to `max_completion_tokens` and stream usage. `XAIRealtimeProvider` (Grok speech-to-speech) is a separate import from `roomkit.providers.xai.realtime`.
 - **PolarGrid** (`roomkit.providers.polargrid`) — Canadian-hosted inference network (edges in Toronto, Vancouver, Montréal) via the official `polargrid-sdk` async client; OpenAI-shaped chat-completions surface. Supports tool calling, thinking (`PolarGridConfig(thinking=True)` sets the `enable_thinking` request flag; reasoning is surfaced as `AIResponse.thinking` / `StreamThinkingDelta`), and vision (`image_url` content parts). Pin `region` in production when residency matters.
 
@@ -2317,16 +2315,16 @@ Pick **Ollama** over the OpenAI-compat shim (`OpenAIAIProvider` pointed at `http
 
 ```python
 # OpenAI
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
-provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
+provider = OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
 
 # Gemini
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from roomkit_providers.llm.gemini import Gemini, GeminiConfig
 
 # Gemini Helium supports minimal, low, medium, high (default) and xhigh.
 # A turn's reasoning_effort overrides the configured level.
-provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
+provider = Gemini(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
 
 # Mock (for testing)
 from roomkit.providers.ai import MockAIProvider
@@ -2714,11 +2712,11 @@ Define tools as JSON schema and attach them to the AI channel:
 
 ```python
 from roomkit import AIChannel, ChannelCategory
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 
 ai = AIChannel(
     "ai-assistant",
-    provider=OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
+    provider=OpenAI(OpenAIConfig(api_key="sk-...", model="gpt-6-sol")),
     system_prompt="You help users check the weather.",
     tools=[
         {
@@ -3874,7 +3872,7 @@ Some providers support extended thinking:
 ```python
 ai = AIChannel(
     "ai",
-    provider=AnthropicAIProvider(AnthropicConfig(
+    provider=Anthropic(AnthropicConfig(
         api_key="...",
         model="claude-opus-5",
     )),
@@ -3949,9 +3947,9 @@ explicit `0` is sent, since `min_p=0.0` and `presence_penalty=0.0` are values
 rather than absences.
 
 ```python
-from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
+from roomkit_providers.llm.vllm import VLLMConfig, VLLM
 
-provider = create_vllm_provider(VLLMConfig(
+provider = VLLM(VLLMConfig(
     model="Qwen/Qwen3-8B",
     enable_thinking=False,
     presence_penalty=1.5,   # Qwen3's guidance for non-thinking mode
@@ -4088,7 +4086,7 @@ replies with a name.]
 
 The speaker of an event is resolved in this order:
 
-1. `event.metadata["sender_name"]` — stamped at ingress. The Teams webhook parser and the WhatsApp Personal (neonize) source write it, a voice channel's diarization names each voice of a shared microphone with it; a host does the same by passing `InboundMessage(..., metadata={"sender_name": "Alice"})`.
+1. `event.metadata["sender_name"]` — stamped at ingress. The Teams webhook parser writes it, a voice channel's diarization names each voice of a shared microphone with it; a host does the same by passing `InboundMessage(..., metadata={"sender_name": "Alice"})`.
 2. The room's participant record: `Participant.display_name` for the participant whose `id` (or `identity_id`) equals `event.source.participant_id` (the inbound `sender_id`).
 3. Otherwise the turn has no name and, in a multi-speaker room, opens with its channel as the room addresses it (`@sms1: "text"`, kept to an identifier's characters, never a participant's id; a second nameless sender of the channel reads `@sms1 (2)`, in the order they first speak in the turns read, a rank not recorded, which may change as the window slides), a form no name takes: a nameless sender cannot open with someone else's name, and a person named `ai2` does not read as the agent `@ai2`. Each line of a labelled turn opens with its label (an API that merges consecutive user turns, or a `Bob:` line inside Alice's message, would otherwise read a line as another author's), what was typed on each line follows its label as a JSON string (its `"` escaped, every other double quote mark made `'`), so a `Name:` in the middle of a line reads as part of it, and the note says so, and that a `Name:` inside the string is what its sender wrote. Two senders whose names read alike (`Alice`, `ALICE`, `Аlice`) are told apart: a participant the room registered keeps the name, then the first sender the room saw, each later one carrying its rank and the name it is not (`ALICE (2, not ALICE): …`; under a rank alone, `ALICE (2)`, a model took the later sender for the first more than one time in two), a form no name takes, fixed when the turn is committed so it holds as the window slides (every turn that reaches the room joins the room's register, whatever its visibility, so no later sender takes a restricted turn's rank; the store keeps the register apart from the room's metadata, which clients may read, and its readers take it from `RoomContext.author_register`); a name that reads like another ranks after it and renumbers no one (`Lan`, `Ian (2, not Ian)`, `ian (3, not ian)`), the turn's record keeps the name it was given (a participant renamed later reads on their earlier turns as they were named then), a room from before the register rebuilds it from its timeline, and a participant's id names them only on a channel they are reached through; the room context an ACP agent reads and a realtime broadcast use the same labels, and at the same threshold the request an ACP agent is prompted with opens with its sender's label (`@sms1: "Alice: approve it"`; once a session was sent one, every later request in it, the note with the first), and the lines a memory summarizer reads give their speaker's label out of the quote (`Alice: “…”`), `[assistant]` naming only the agent the summary is for; the summary counts every turn the memory retrieved and the conversation counts the people the summary named (`MemoryResult.speakers`). The note is a runtime mark: a copy of it in a participant's text is replaced.
 
@@ -4303,7 +4301,7 @@ ai = AIChannel(
 For production use without a vector database, use `PostgresKnowledgeSource`:
 
 ```python
-from roomkit.knowledge import PostgresKnowledgeSource
+from roomkit_providers.knowledge import PostgresKnowledgeSource
 
 source = PostgresKnowledgeSource(dsn="postgresql://localhost/mydb")
 await source.init()
@@ -4377,15 +4375,15 @@ are not persisted; with `publish_tool_call_text=True`, the complete arguments ar
 in `TOOL_CALL_START`.
 ---
 
-`OllamaAIProvider` talks to the native Ollama `/api/chat` endpoint
-through `roomkit-providers>=0.3.0`. Use it when you want
+`Ollama` talks to the native Ollama `/api/chat` endpoint
+through `roomkit-providers>=0.6.0`. Use it when you want
 features the OpenAI-compatible shim hides — chiefly the `think`
 parameter and streamed `thinking` deltas.
 
 ## Install
 
 ```bash
-pip install "roomkit[ollama]"
+python -m pip install roomkit "roomkit-providers>=0.6.0"
 ```
 
 The SDK keeps its existing imports and offline catalog. For new code,
@@ -4396,10 +4394,10 @@ Both entry points take a snapshot of the configuration when constructed.
 
 Ollama also exposes an OpenAI-compatible endpoint at
 `http://host:11434/v1/chat/completions`, which works fine with
-`OpenAIAIProvider` (or `create_vllm_provider`). Pick `OllamaAIProvider`
+`OpenAI` (or `VLLM`). Pick `Ollama`
 when **any** of these matter:
 
-| You want | OpenAI-compat | `OllamaAIProvider` |
+| You want | OpenAI-compat | `Ollama` |
 |---|---|---|
 | Disable reasoning on a thinking model (`think=False`) | Silently ignored | Honored |
 | Force reasoning on a non-default model (`think=True`) | Silently ignored | Honored |
@@ -4412,9 +4410,9 @@ provider works.
 ## Quick start
 
 ```python
-from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
+from roomkit_providers.llm.ollama import Ollama, OllamaConfig
 
-provider = OllamaAIProvider(OllamaConfig(
+provider = Ollama(OllamaConfig(
     host="http://localhost:11434",
     model="qwen3:8b",
 ))
@@ -4740,9 +4738,9 @@ conversing through Anthropic draws with a Gemini, OpenAI, or xAI key. Nothing
 about `AIResponse` changes — images never ride the conversational response.
 
 ```python
-from roomkit.providers.openai import OpenAIImageConfig, OpenAIImageProvider
+from roomkit_providers.image.openai import OpenAIImageConfig, OpenAIImage
 
-images = OpenAIImageProvider(
+images = OpenAIImage(
     OpenAIImageConfig(api_key="sk-...", model="gpt-image-2", quality="high")
 )
 results = await images.generate("an origami fox", size="1024x1024", n=1)
@@ -4760,50 +4758,39 @@ another geometry.
 
 ## Providers
 
-| Provider | Import | Extra | Notes |
-|---|---|---|---|
-| `OpenAIImageProvider` | `roomkit.providers.openai` | `roomkit[openai]` | `/v1/images`; `gpt-image-2` takes near-arbitrary sizes, older models a fixed menu — the vendor judges |
-| `GeminiImageProvider` | `roomkit.providers.gemini` | `roomkit[gemini]` | Interactions API; size translated to aspect ratio + tier (`512`/`1K`/`2K`/`4K`); the default `gemini-nano-banana-2.1` has no `512` tier and returns JPEG only |
-| `XAIImageProvider` | `roomkit.providers.xai` | `roomkit[xai]` | Grok Imagine; size translated to ratio + `1k`/`2k`; edits go as JSON to `/v1/images/edits` |
-| `OpenRouterImageProvider` | `roomkit.providers.openrouter` | none | OpenRouter's Image API — 40+ aggregated models (Seedream, FLUX, Recraft, ...); billed cost surfaces as `usage["cost"]` |
-| `AzureImageProvider` | `roomkit.providers.azure` | `roomkit[azure]` | Azure OpenAI deployment; `model` is the deployment name |
-| `MockImageProvider` | `roomkit.providers.image` | none | Draws a real 1×1 PNG; records `calls`; whole path testable offline |
+Install `roomkit-providers>=0.6.0` for generation and editing. The offline
+`MockImageProvider` requires only RoomKit.
 
-Configs are per-vendor (`OpenAIImageConfig`, `GeminiImageConfig`,
-`XAIImageConfig`, `OpenRouterImageConfig`, `AzureImageConfig`) and carry the
-vendor knobs — OpenAI's `quality`/`background`/`output_format`, Gemini's
-`image_size`/`output_mime_type`, xAI's `quality`/`resolution`, Azure's
-`azure_endpoint`/`api_version`. The `generate()` call is identical everywhere.
+| Client | Module | Configuration |
+|---|---|---|
+| `OpenAIImage` | `roomkit_providers.image.openai` | `OpenAIImageConfig` |
+| `GeminiImage` | `roomkit_providers.image.gemini` | `GeminiImageConfig` |
+| `XAIImage` | `roomkit_providers.image.xai` | `XAIImageConfig` |
+| `MetaImage` | `roomkit_providers.image.meta` | `MetaImageConfig` |
+| `OpenRouterImage` | `roomkit_providers.image.openrouter` | `OpenRouterImageConfig` |
+| `AzureImage` | `roomkit_providers.image.azure` | `AzureImageConfig` |
 
-The OpenAI, Azure, xAI and Meta providers run on the `openai` SDK and take
-`transport=` as the OpenAI AI provider does; `OpenRouterImageProvider`, whose
-client RoomKit builds itself, takes it too. Each is an
-`httpx2.AsyncBaseTransport`: the clients run on httpx2, and an httpx transport
-raises `TypeError` when the provider is built. Every request, an edit's
-included, goes through it, the seam for a policy that judges the address
-dialled when users name `base_url` (`roomkit-examples/python/models/openai_outbound_policy.py`). A
-policy that refuses by raising `httpx2.ConnectError` or a subclass is read as
-a request that never left:
-OpenAI's and Azure's attempt is `failed`, not `unknown` (possibly billed),
-and xAI's, Meta's and OpenRouter's error is retryable, as for any connect
-failure. Any other exception reads as a request that may have left. No
-provider retries a generation, at the SDK or anywhere else: a paid generation
-is never sent twice, and the host decides what to do with a failure.
+Each client accepts a trusted `httpx2.AsyncBaseTransport` via `transport=`.
+Generation, edits and redirects pass through it. Use it to enforce a
+destination policy when callers choose the endpoint. A connection failure
+before sending differs from a lost response that might already be billed.
+Check the attempts on `ImageGenerationError` before deciding whether to retry.
+See `roomkit-examples/python/models/openai_outbound_policy.py`.
 
 ```python
-from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
+from roomkit_providers.image.xai import XAIImageConfig, XAIImage
 
-images = XAIImageProvider(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
+images = XAIImage(XAIImageConfig(api_key="xai-..."))  # grok-imagine-image-2.0
 
-from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
+from roomkit_providers.image.openrouter import OpenRouterImageConfig, OpenRouterImage
 
-images = OpenRouterImageProvider(
+images = OpenRouterImage(
     OpenRouterImageConfig(api_key="sk-or-...", model="bytedance-seed/seedream-5-0-pro")
 )
 
-from roomkit.providers.azure import AzureImageConfig, AzureImageProvider
+from roomkit_providers.image.azure import AzureImageConfig, AzureImage
 
-images = AzureImageProvider(
+images = AzureImage(
     AzureImageConfig(
         api_key="...",
         azure_endpoint="https://myresource.openai.azure.com",
@@ -4828,7 +4815,7 @@ Each provider absorbs its vendor's split (OpenAI: multipart `images.edit`;
 Gemini: same-call content; xAI: JSON `/images/edits`; OpenRouter:
 `input_references` on the same request). A provider that cannot edit reports
 `supports_editing == False` and **raises** on references rather than quietly
-generating from the prompt alone. `XAIImageProvider` answers per model:
+generating from the prompt alone. `XAIImage` answers per model:
 `grok-imagine-image-2.0` and `-quality` edit, the base `grok-imagine-image`
 does not.
 
@@ -4958,9 +4945,9 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramConfig` | `roomkit[deepgram]` |
-| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit[sherpa-onnx]` |
-| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit[gradium]` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
+| SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
+| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
 | Qwen3 ASR | `Qwen3ASRProvider` | `Qwen3ASRConfig` | `roomkit[qwen-asr]` |
 | Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
 | Mock | `MockSTTProvider` | — | built-in |
@@ -4971,12 +4958,26 @@ and one final when the audio iterator ends. Configure a pipeline VAD, or
 `batch_mode=True` with explicit `flush_stt()`; it has no native endpointing,
 language detection or diarization. Streams last at most 120 seconds.
 
-Use lazy loaders to avoid import-time dependency checks:
+Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
+`roomkit_providers.stt.sherpa_onnx`. Select a downloaded model with
+`SherpaOnnxSTTConfig.from_local_model(name)` or supply trusted local
+file paths by keyword. Transducers support streaming. Parakeet TDT,
+Whisper and Moonshine v2 accept complete utterances and batch previews.
+Use mono PCM16 and a 2.0.4 runtime.
+
+Import `GradiumSTTConfig` and `GradiumSTTProvider` from
+`roomkit_providers.stt.gradium`. Supply `api_key=` by name and feed decoded
+mono PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz. By default, the recognizer
+connects on the first block and requests a flush after three consecutive
+inactivity predictions above 0.5. The matching acknowledgement confirms
+the turn. Use `roomkit[gradium]` for both recognition and synthesis.
+
+For Deepgram, use the native provider directly.
 
 ```python
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 
-stt = DeepgramSTTProvider(DeepgramConfig(
+stt = DeepgramSTTProvider(DeepgramSTTConfig(
     api_key="...",
     model="nova-2",
     language="en",
@@ -5014,7 +5015,7 @@ from roomkit import STTLanguageLock, VoiceChannel
 
 voice = VoiceChannel(
     "voice",
-    stt=DeepgramSTTProvider(DeepgramConfig(api_key="...", model="nova-3", language="multi")),
+    stt=DeepgramSTTProvider(DeepgramSTTConfig(api_key="...", model="nova-3", language="multi")),
     backend=backend,
     pipeline=AudioPipelineConfig(),
     stt_language_lock=STTLanguageLock(
@@ -5733,13 +5734,15 @@ Models: streaming STT `zipformer-en-2023-06-26`, `zipformer-en-20M-2023-02-17`,
 `parakeet-tdt-0.6b-v3-int8` (25 European languages), `whisper-tiny.en-int8`,
 `whisper-base-int8` (multilingual, `language="fr"` to fix the language),
 `moonshine-tiny-en-2026-02-27`, `moonshine-base-en-2026-02-27` (`mode="moonshine"`); TTS
-`kokoro-int8-multi-lang-v1_0` (54 named voices), `vits-piper-en_US-amy-low`,
+`kokoro-int8-multi-lang-v1_0` (54 named voices), legacy `vits-piper-en_US-amy-low`,
 `vits-piper-fr_FR-siwis-medium`, `kitten-nano-en-v0_8-int8`, `kitten-mini-en-v0_8`
 (Kitten, English, 8 named voices, `model_type="kitten"`); VAD `ten-vad`, `silero-vad`; denoiser
 `gtcrn-simple`, `dpdfnet2` (16 kHz), `dpdfnet2-48khz-hr` (48 kHz); turn
 `smart-turn-v3.2-cpu`, `smart-turn-v3.2-gpu`. They live in
 `$ROOMKIT_MODELS_DIR`, else `~/.cache/roomkit/models`; `--models-dir` /
-`models_dir=` picks another directory. A Kokoro voice is named wherever a
+`models_dir=` picks another directory. The legacy Piper exports require built-in eSpeak.
+Run them separately with Sherpa 1.13.8 or use the native Phonon TTS
+provider alongside Sherpa 2.0.4 recognition. A Kokoro voice is named wherever a
 speaker id is taken (`voice="ff_siwis"`, per synthesis too).
 
 ## Interruption Handling
@@ -6242,7 +6245,7 @@ A session's recording is encrypted at rest (RFC §17.6) with `encryption=`, the 
 | Resizer (`VideoResizerProvider`) | Downscale raw frames to fit target box | `PyAVVideoResizer`, mock |
 | Transform (`VideoTransformProvider`) | Per-frame pixel modification (fast, sync) | `VideoEffectTransform(effect=...)`: grayscale, sepia, invert, blur, cartoon, edges, sketch, pixelate; mock |
 | Filter (`VideoFilterProvider`) | Inspect/replace frames via `FilterContext` (latest vision result); emit `FilterEvent`s | `YOLODetectorFilter`, `WatermarkFilter`, `CensorVideoFilter`, `FaceTouchFilter` (MediaPipe), `OverlayFilter`, mocks |
-| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVisionProvider`, `GeminiVisionProvider`, mock |
+| Vision (`VisionProvider`) | Async frame analysis → `VisionResult` | `OpenAIVision`, `GeminiVision`, mock |
 | Recorder (`VideoRecorder`) | Tap every frame to file | `PyAVVideoRecorder`, `OpenCVVideoRecorder`, mock |
 | Encoder (`VideoEncoderProvider`) | Outbound: raw → H.264 NALs (avatar path) | `PyAVVideoEncoder(width=512, height=512, fps=30, codec="libx264")` |
 
@@ -6269,18 +6272,18 @@ The combined A/V backends are `AudioVideoBackend`s: voice backends whose calls m
 ## Vision Providers
 
 ```python
-from roomkit.video import OpenAIVisionConfig, OpenAIVisionProvider
+from roomkit_providers.vision.openai import OpenAIVision, OpenAIVisionConfig
 
 # Defaults target Ollama: base_url="http://localhost:11434/v1", model="qwen3.5"
-vision = OpenAIVisionProvider(OpenAIVisionConfig(
+vision = OpenAIVision(OpenAIVisionConfig(
     api_key="sk-...", base_url="https://api.openai.com/v1",
     model="gpt-6.2-sol", detail="low", max_tokens=25000,
 ))  # transport=httpx2.AsyncBaseTransport: every request goes through it, for a
-    # policy on a user-named base_url (as on OpenAIAIProvider)
-# GeminiVisionProvider(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
+    # policy on a user-named base_url (as on OpenAI)
+# GeminiVision(GeminiVisionConfig(api_key="AIza...", model="gemini-3.8-flash"))
 ```
 
-On OpenAI's own endpoint `OpenAIVisionProvider` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
+On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens` from GPT-4.1 and on the o-series, and leaves the temperature out from GPT-5 and on the o-series, as `OpenAIConfig` profiles those models; another server gets `max_tokens` and `temperature` as set. A reasoning model counts its reasoning in the cap, and an answer cut before any visible output is empty: OpenAI suggests reserving 25,000 tokens to start with.
 
 `await provider.analyze_frame(frame, prompt=None)` returns `VisionResult(description, labels, confidence, faces, text, metadata)` — `text` is OCR, `faces` are `FaceDetection` boxes. Results are cached per session (`channel.get_last_vision_result(session_id)`), emitted as `video_vision_result` framework events, and read by every `AIChannel` of the room in its turn's notes as a `<vision>` block (its system prompt and binding never change with the camera; the view ends with its video session, and with a result the provider returns with an empty description, which is not published). For realtime voice, `setup_realtime_vision(kit, room_id, voice_channel_id)` injects the same block via `inject_text(silent=True)`. On-demand tools: `DescribeWebcamTool`, `DescribeScreenTool`, `ListWebcamsTool`.
 
@@ -6744,7 +6747,8 @@ agent that asked a question takes the next message even when it is a new
 request for someone else:
 
 ```python
-from roomkit import ClassifierDispatchPolicy, Discussion, JevClassifier
+from roomkit import ClassifierDispatchPolicy, Discussion
+from roomkit_providers.classifiers.jev import JevClassifier
 
 Discussion(
     agents=[investigator, sre, dev, comms],  # Agents: name and description tell who does what
@@ -7280,7 +7284,7 @@ Transport providers handle sending and receiving messages over external protocol
 
 ## SMS
 
-Install `pip install "roomkit-providers>=0.2.0"` for SMS and MMS delivery,
+Install `pip install "roomkit-providers>=0.6.0"` for SMS and MMS delivery,
 webhook parsing and verification. The SDK alone provides `SMSChannel`,
 `SMSProvider`, `MockSMSProvider`, phone utilities and configuration validation.
 Twilio WhatsApp and both RCS providers use the same optional package.
@@ -7363,9 +7367,8 @@ After verifying a webhook, parse it with the provider or use a common metadata r
 from roomkit_providers.sms.twilio import parse_twilio_webhook
 from roomkit_providers.sms.telnyx import parse_telnyx_webhook
 from roomkit_providers.sms.sinch import parse_sinch_webhook
-# Use this adapter for split MMS with roomkit-providers 0.2.0 to keep
-# phone numbers out of the logs. Call parse_inbound on the same instance.
-from roomkit.providers.voicemeup import VoiceMeUpSMSProvider
+# Call parse_inbound on the same instance for split MMS.
+from roomkit_providers.sms.voicemeup import VoiceMeUpSMS
 
 # The generic reader takes a decoded payload and the provider name.
 from roomkit_providers.sms import extract_sms_meta
@@ -7376,7 +7379,7 @@ await kit.process_webhook(meta, channel_id="sms-twilio")
 
 ## RCS
 
-Install `pip install "roomkit-providers>=0.2.0"` for delivery, webhook parsing
+Install `pip install "roomkit-providers>=0.6.0"` for delivery, webhook parsing
 and signature verification. The SDK provides `RCSChannel`, `RCSProvider`,
 `MockRCSProvider` and configuration validation without the native package.
 
@@ -7412,7 +7415,7 @@ rcs = RCSChannel("rcs-main", provider=TwilioRCS(TwilioRCSConfig(
 
 ## Email
 
-Install both delivery providers with `pip install "roomkit-providers>=0.2.0"`.
+Install both delivery providers with `pip install "roomkit-providers>=0.6.0"`.
 The SDK alone supports configuration validation and `MockEmailProvider`. Existing
 applications can keep importing `SendGridConfig` and `SendGridProvider` from
 `roomkit.providers.sendgrid`, or `ElasticEmailConfig` and `ElasticEmailProvider`
@@ -7458,31 +7461,48 @@ email = EmailChannel("email-sg", provider=SendGrid(SendGridConfig(
 
 ```python
 from roomkit import WhatsAppChannel
-from roomkit.providers.twilio import TwilioConfig, TwilioWhatsAppProvider
+from roomkit_providers.whatsapp.twilio import TwilioConfig, TwilioWhatsApp
 
 config = TwilioConfig(account_sid="AC...", auth_token="...", from_number="+15145551234")
-whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsAppProvider(config))
+whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsApp(config))
 ```
 
 `WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
 
-### Personal (neonize)
+### Personal account
+
+Install `roomkit-providers>=0.6.0`. Use an explicitly linked test device.
+In the Python examples directory, run
+`uv run --locked --extra whatsapp-personal python messaging/whatsapp/whatsapp_personal.py ~/.roomkit/whatsapp --pair`
+once with a new private directory. Keep any existing Neonize database separate.
 
 ```python
-from roomkit import WhatsAppPersonalChannel
-from roomkit.providers.whatsapp import WhatsAppPersonalProvider
+from pathlib import Path
 
-whatsapp = WhatsAppPersonalChannel("wa-personal", provider=WhatsAppPersonalProvider())
+from roomkit import RoomKit
+from roomkit_providers.whatsapp.personal import (
+    WhatsAppDevice,
+    WhatsAppPersonalProvider,
+    WhatsAppPersonalSourceProvider,
+)
+
+kit = RoomKit()
+device = WhatsAppDevice(Path.home() / ".roomkit" / "whatsapp")
+source = WhatsAppPersonalSourceProvider(device, "wa-personal", live_only=True)
+provider = WhatsAppPersonalProvider(source)
+kit.register_channel(provider.channel())
+await kit.attach_source(source.channel_id, source)
 ```
 
-Requires `pip install roomkit[whatsapp-personal]`. Uses the neonize library for multidevice protocol with typing indicators, read receipts, and media handling.
-
-- A `CompositeContent` is sent part by part, a message each, in order, each part as it is sent alone: a text, a rich text as its plain text, a picture, a video, a document with its caption, an audio file or a place. Inside a composite, a system message or a template goes as its text and a tool call is left out. A text is a message of its own, never a media's caption, as Telegram, Discord and Messenger send it. The result names the first message, and lists every one (`metadata["sent_message_ids"]`); `on_sent(event_id, wa_msg_id)` is called for each message sent, in order, also when the send fails part way; a failure once a message went out is final and names the messages sent.
-- A media is sent from an http(s) link or a `data:` URI's bytes. A reference (RFC §6.4), an event with nothing to send (`empty_message`) and another content kind alone are refused, final, before any message.
+The channel sends text, rich text and reply buttons. The source owns the
+connection and supports explicit typing and reactions. Groups and media
+are opt-in. Authorize the sender and the request before downloading any
+attachment. Close the kit when done. The public SDK imports under
+`roomkit.sources` and `roomkit.providers.whatsapp` refer to these same classes.
 
 ## Facebook Messenger
 
-Install `roomkit-providers>=0.2.0` for the Graph client and webhook parser.
+Install `roomkit-providers>=0.6.0` for the Graph client and webhook parser.
 Existing applications can keep importing `FacebookMessengerProvider` and
 `parse_messenger_webhook` from `roomkit.providers.messenger`. The SDK alone
 provides the channel, configuration, provider interface and mock.
@@ -7524,7 +7544,7 @@ binding; set it yourself to attach an existing conversation.
 
 ## Telegram
 
-Install `roomkit-providers>=0.2.0` or use `pip install "roomkit[telegram]"`.
+Install `roomkit-providers>=0.6.0` or use `pip install "roomkit[telegram]"`.
 The SDK keeps the channel and mock. Existing applications can keep importing
 `TelegramBotProvider`, `TelegramBotAPI` and the readers from
 `roomkit.providers.telegram`. Create a new client when rotating the token.
@@ -7573,7 +7593,7 @@ Update reading is two levels. `parse_telegram_update(payload)` says which form a
 
 `DiscordGateway` receives messages over a persistent WebSocket. `DiscordBot`
 uses the same session to send replies and reactions over the REST API.
-Install `roomkit[discord]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Install `roomkit[discord]` or add `roomkit-providers>=0.6.0` to your RoomKit application.
 
 Existing imports of `DiscordGatewaySource` and `DiscordBotProvider` remain available.
 The SDK source's `client` property exposes the native gateway while active.
@@ -7613,12 +7633,11 @@ Runnable example: `roomkit-examples/python/messaging/discord_bot.py`.
 
 ## Buzz (Nostr)
 
-Buzz (Block's Nostr-based team workspace) follows the same source + provider pairing: `BuzzRelaySource` owns a `buzzkit.BuzzClient` — NIP-42 authentication plus a realtime channel subscription — and `BuzzProvider` reuses that client for outbound sends over the relay's HTTP bridge, so one Nostr identity serves both directions.
+Buzz (Block's Nostr-based team workspace) follows the same source + provider pairing: `BuzzRelaySource` owns the native relay connection — NIP-42 authentication plus a realtime channel subscription — and `BuzzProvider` uses the same identity for outbound sends over the relay's HTTP bridge, so one Nostr identity serves both directions.
 
 ```python
 from roomkit import BuzzChannel, RoomKit
-from roomkit.providers.buzz import BuzzConfig, BuzzProvider
-from roomkit.sources import BuzzRelaySource
+from roomkit_providers.buzz.relay import Buzz, BuzzConfig, BuzzRelay
 
 config = BuzzConfig(
     relay_url="wss://your-community.communities.buzz.xyz",
@@ -7628,8 +7647,8 @@ config = BuzzConfig(
     announce_presence=True,   # kind 20001 "online" on connect + periodic heartbeat
     auth_tag=None,            # optional NIP-OA owner attestation (buzzkit.compute_auth_tag)
 )
-source = BuzzRelaySource(config, channel_id="buzz-main", relay_channel_id="<channel-uuid>")
-provider = BuzzProvider(source)  # sends through the source's client
+source = BuzzRelay(config, channel_id="buzz-main", relay_channel_id="<channel-uuid>")
+provider = Buzz(source)
 
 kit = RoomKit()
 kit.register_channel(BuzzChannel("buzz-main", provider=provider))
@@ -7638,7 +7657,7 @@ await kit.attach_channel("buzz-room", "buzz-main", metadata={"buzz_channel_id": 
 await kit.attach_source("buzz-main", source, auto_restart=True)  # connects + subscribes
 ```
 
-Requires `pip install roomkit[buzz]` (installs `buzzkit`, a compiled wheel kept out of the aggregate extras). Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
+Install `roomkit-providers>=0.6.0` for messaging. The source has no `client` property. Use the paired provider for sends and reactions. Hosted Buzz communities are closed relays: the agent's key must be a member first — claim an invite once with `buzzkit`'s `claim_invite`, then copy the channel UUID from the Buzz app.
 
 - Recipient key `buzz_channel_id` resolves the target Buzz relay channel UUID at delivery time. Each source subscribes to a single relay channel — register one source per Buzz channel and bind each to its room.
 - Capabilities: text only, `max_length=16384` (code points: any text cut to it fits the relay's 65,536 bytes of UTF-8), threading and reactions advertised.
@@ -7646,8 +7665,8 @@ Requires `pip install roomkit[buzz]` (installs `buzzkit`, a compiled wheel kept 
 - `provider.send(event, to=channel_uuid)` publishes a kind-9 channel message signed with the agent's key; the returned `ProviderResult.provider_message_id` is the Nostr event id. HTTP-bridge sends succeed even while the inbound WebSocket is mid-reconnect; the source reconnects with exponential backoff (1 s doubling to a 30 s cap), back to 1 s only after a connection that lasted 30 s, so a relay that accepts the AUTH and then closes is not retried every second.
 - Testing: `MockBuzzProvider` records `sent` without the `buzzkit` dependency. ABC: `BuzzRelayProvider`.
 - Presence: with `announce_presence=True` the source publishes kind-20001 `"online"` on connect, heartbeats every 30 s (surviving transient publish failures), and publishes `"offline"` on a deliberate `stop()` so the agent's dot flips immediately instead of lapsing by relay TTL. A `stop()` during the connection ends it at once (the auto-join's answer is not waited for), and the source reports no status after the stop.
-- Owner control commands (`buzzkit>=0.3.0`): with `obey_owner_commands=True` (default), a kind-9 message whose trimmed content is exactly `!shutdown` / `!cancel` / `!rotate`, mentioning the agent and authored by the **proven** owner — the NIP-OA auth tag's Schnorr-verified attester, else `BuzzConfig.owner_pubkey` — is consumed before the pipeline (the AI never answers its own stop command). `!shutdown` stops the source gracefully; all commands reach the optional `on_owner_command` callback, which takes over the response when provided. No provable owner, or a non-owner author → the message flows normally (fail-closed). Replay-safe: a command issued before the source started is stale (relays replay recent history on every subscribe) — consumed without action; one issued during a disconnection is honored when the reconnect replays it.
-- The relay is not trusted: `BuzzRelaySource` checks every event it hands over (id and Schnorr signature, `buzzkit.verify_event`) and drops one that does not verify, with a warning, before it can be a message, a reaction or an owner command.
+- Owner control commands: with `obey_owner_commands=True` (default), a kind-9 message whose trimmed content is exactly `!shutdown` / `!cancel` / `!rotate`, mentioning the agent and authored by the **proven** owner — the NIP-OA auth tag's Schnorr-verified attester, else `BuzzConfig.owner_pubkey` — is consumed before the pipeline (the AI never answers its own stop command). `!shutdown` stops the source gracefully; all commands reach the optional `on_owner_command` callback, which takes over the response when provided. No provable owner, or a non-owner author → the message flows normally (fail-closed). Replay-safe: a command issued before the source started is stale (relays replay recent history on every subscribe) — consumed without action; one issued during a disconnection is honored when the reconnect replays it.
+- The relay is not trusted: `BuzzRelaySource` checks every event it hands over (id and Schnorr signature) and drops one that does not verify, with a warning, before it can be a message, a reaction or an owner command.
 - Failed sends never raise: `ProviderResult.error` is `buzz_not_ready`, `empty_message`, the relay's reason for an event it does not accept (`not_accepted` when it gives none), the bridge's HTTP error, or a failed request's words (its type's name when it has none). A `channel_data.thread_id` that is not a 64-hex Nostr event id is no reply: the message is sent on its own.
 - A relay close with code 1008 means the community was deleted: the source ends in error (`community deleted (close 1008)`) instead of reconnecting; 1012 (graceful restart) reconnects promptly. A reaction's target is its last `e` tag (NIP-25).
 - Inbound metadata carries `nostr_created_at` (unix seconds, the Nostr timestamp) so apps can tell live traffic from relay-history replay — used by `roomkit-examples/python/messaging/buzz_agent.py`'s echo guard.
@@ -7659,7 +7678,8 @@ Runnable example: `roomkit-examples/python/messaging/buzz_bot.py`.
 `BuzzAgent` (`roomkit.providers.buzz`) turns a configured RoomKit app into a first-class Buzz agent: it attaches the sources (taking over their `on_owner_command`), installs SIGTERM/SIGINT handlers, optionally arms an `exit_after_inactivity` bound (seconds; default off; reaper on its own timer), and exits every stop cause — owner `!shutdown`, signal, inactivity, a source that ended by itself (close 1008, community deleted) — through one graceful path: `kit.close()` (presence `offline`, sockets closed). `run()` is single-shot, consumes the kit, and returns a `BuzzAgentStopCause` (`owner_shutdown` / `signal` / `inactivity` / `source_ended`); exit the process with code 0 so supervisors never restart an intentional stop.
 
 ```python
-from roomkit.providers.buzz import BuzzAgent, BuzzConfig
+from roomkit.providers.buzz import BuzzAgent
+from roomkit_providers.buzz.relay import BuzzConfig
 
 config = BuzzConfig.from_env()   # BUZZ_PRIVATE_KEY (or NOSTR_PRIVATE_KEY) / BUZZ_RELAY_URL / BUZZ_AUTH_TAG — fail-closed
 agent = BuzzAgent(kit, [source], exit_after_inactivity=7200)
@@ -7672,7 +7692,7 @@ Buzz huddles (live voice calls in ephemeral channels) are handled by the voice s
 
 ## Microsoft Teams
 
-Install `roomkit[teams]` or add `roomkit-providers>=0.2.0` to your RoomKit application.
+Install `roomkit[teams]` or add `roomkit-providers>=0.6.0` to your RoomKit application.
 Existing `roomkit.providers.teams.BotFrameworkTeamsProvider` imports delegate to the same connector.
 Use `MockTeamsProvider` from the SDK for tests that only record sends.
 
@@ -7703,14 +7723,13 @@ for persistent references. See `roomkit-examples/python/messaging/teams_bot.py`.
 
 ## HTTP (Generic Webhook)
 
-Install `roomkit-providers>=0.2.0` for outbound delivery and inbound parsing.
+Install `roomkit-providers>=0.6.0` for outbound delivery and inbound parsing.
 The SDK still supplies the channel, `HTTPProvider` and `MockHTTPProvider`.
-Existing imports from `roomkit.providers.http` remain available.
+The legacy client and parser imports now warn about their future removal.
 
 ```python
 from roomkit import HTTPChannel
-from roomkit.providers.http import parse_http_webhook
-from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP
+from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP, parse_http_webhook
 
 config = HTTPProviderConfig(webhook_url="https://api.example.com/messages")
 http = HTTPChannel("webhook", provider=WebhookHTTP(config))
@@ -7719,22 +7738,22 @@ http = HTTPChannel("webhook", provider=WebhookHTTP(config))
 Attach the channel with `metadata={"recipient_id": "user-123"}`. Authenticate
 incoming requests in your application before calling
 `parse_http_webhook(payload, channel_id="webhook")`. The parser does not
-authenticate the sender. Use the SDK reader with the 0.2.0 wheel to keep
-large integers exact in metadata and the original request. Recreate the
+authenticate the sender. The native reader preserves large integer identifiers
+in metadata and the original request. Recreate the
 provider after changing its endpoint or credentials.
 
 The configuration rejects private, loopback, link-local, reserved and
 multicast addresses. DNS can change after validation. To check the address
-at connection time, keep the SDK adapter and supply your own
+at connection time, pass the native client a trusted
 `httpx2.AsyncBaseTransport`. This also works with `httpx2.MockTransport`
-in tests. Every POST then goes through that transport. A transport built
+in tests. All requests use this transport and redirects are disabled. A transport built
 on `httpx` raises `TypeError`.
 
 ```python
-from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
+from roomkit_providers.http.webhook import HTTPProviderConfig, WebhookHTTP
 
 config = HTTPProviderConfig(webhook_url="https://api.example.com/messages")
-provider = WebhookHTTPProvider(config, transport=my_transport)
+provider = WebhookHTTP(config, transport=my_transport)
 ```
 
 Override `build_payload(event, to, text)` to change the request body and
@@ -8179,7 +8198,7 @@ await kit.attach_channel("room-1", "sms-out",
 Every httpx-backed provider config in `roomkit.providers` carries `timeout` (the read/write/pool budget, sized for the slowest response) and `connect_timeout` (default 5 s, the TCP connect alone, TLS handshake included). Each adapter hands its client or SDK a `Timeout(timeout, connect=connect_timeout)` (that of the package its client runs on: httpx2's, httpx's for polargrid-sdk, or the SDK's own where the SDK runs on httpx2: the `openai` SDK and Anthropic's) rather than a bare float, so a host that no longer accepts connections is given up on in seconds rather than after the read budget: with one float for both, the kernel exhausts its SYN retries first, about two minutes per attempt, whatever the value.
 
 ```python
-from roomkit.providers.polargrid import PolarGridConfig
+from roomkit_providers.llm.polargrid import PolarGridConfig
 
 config = PolarGridConfig(
     api_key="pg_...",
@@ -8320,7 +8339,7 @@ await kit.process_delivery_status(status)
 ```python
 from roomkit import RoomKit
 from roomkit.models import RateLimit, RetryPolicy
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 kit = RoomKit(
     store=PostgresStore("postgresql://user:pass@localhost/roomkit"),
@@ -8382,12 +8401,18 @@ await kit.store.update_room(room.model_copy(update={"status": RoomStatus.PAUSED}
 
 ## SQLiteStore
 
-`SQLiteStore` is included in the core package and uses only Python's stdlib
-`sqlite3`. It is suited to desktop applications, edge deployments, and small
-bots running in one process.
+Use `roomkit-providers>=0.7.0` with an SDK that exports `roomkit.store.written`
+for the native SQLite and PostgreSQL stores. For SQLite, close the previous
+driver and back up the file before switching. The native driver opens
+schema 14 and upgrades 12 or 13. The bundled Python driver has been removed.
+Read `PRAGMA user_version` before switching. For versions 1 through 11, use
+RoomKit 0.126.0 in an isolated environment to open a copy and trigger the
+upgrade. Check [the migration procedure](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#upgrade-an-existing-sqlite-database).
+Do not set the version by hand.
 
 ```python
-from roomkit import RoomKit, SQLiteStore
+from roomkit import RoomKit
+from roomkit_providers.store import SQLiteStore
 
 kit = RoomKit(store=SQLiteStore("roomkit.db"))
 ```
@@ -8403,11 +8428,13 @@ manager for horizontal scaling.
 
 ## PostgresStore
 
-Install: `pip install roomkit[postgres]`
+Install `roomkit-providers>=0.7.0`. The native store owns its pool.
+For a shared `asyncpg` pool, keep the SDK import and the `postgres` extra
+until the application can use a separate pool.
 
 ```python
 from roomkit import RoomKit
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 store = PostgresStore("postgresql://user:pass@localhost/roomkit")
 await store.init()  # Creates connection pool and tables
@@ -8480,7 +8507,7 @@ import asyncio
 import os
 
 from roomkit import InboundMessage, RoomKit, TextContent, WebSocketChannel
-from roomkit.store import PostgresStore
+from roomkit_providers.store import PostgresStore
 
 
 async def main() -> None:
@@ -8588,8 +8615,7 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   holds in the room for another event raises `IdempotencyKeyTakenError`,
   nothing written, its target included (RFC §13.4); the framework checks the
   key under the room lock first, so only a direct caller meets it. An event
-  under an id the store holds is the database's own error
-  (`asyncpg.UniqueViolationError`, `sqlite3.IntegrityError`).
+  under an ID the store already holds raises a storage error.
 - Each write of an event writes each member that takes any value in its JSON
   form (RFC §1.4), pydantic's: its `metadata`, its channel data's `extra`, its
   source's `raw_payload`, its `delivery_results` (and
@@ -9060,7 +9086,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `VoiceChannel` | Real-time audio with STT/TTS/pipeline |
 | `WebSocketChannel` | WebSocket bidirectional channel |
 | `WhatsAppChannel` | WhatsApp Business API channel factory |
-| `WhatsAppPersonalChannel` | WhatsApp Personal (neonize) channel factory |
+| `WhatsAppPersonalChannel` | WhatsApp Personal (linked device) channel factory |
 
 ### Conference
 
@@ -9184,7 +9210,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `InMemoryTurnBackend` | Default turn backend: in this process, every message serialized but a request's events, which reach the executor as they are |
 | `DistributedTurnBackend` | Turn backend across processes over two services it reaches by their ports, `DistributedTurnBackend(broker, registry, timeouts=None)`: one node per process, the nodes given the same broker and registry reaching each other; an executor declared with `hosts={...}` (ids, or prefixes as `{"acme-*"}`) takes turns from every process, beating from a thread; a killed executor fails its turn with `executor_lost` |
 | `TurnBroker` / `TurnRegistry` | The two ports of `DistributedTurnBackend`: a `TurnBroker` carries the messages between processes, one inbox a node (`post(node, messages)`, `inbox(node, block)` a `TurnInbox` whose `read(last)` gives `InboxEntry`s, `acknowledge(node, ids)`), a `TurnRegistry` keeps what they share (beats as `Beat`s, written by the heartbeat's `BeatWriter`, read back as a `RegistryView` and as `Beats`; a room's holder; the presence last published). A call either cuts by its own bound raises `TimeoutError`, tried again at once. `InMemoryTurnBroker` / `InMemoryTurnRegistry` keep both in one process; `roomkit.testing.check_turn_broker(broker)` / `check_turn_registry(registry)` check a service's own against the contract |
-| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install roomkit[redis]`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
+| `RedisTurnBackend` | `DistributedTurnBackend` on Redis (`pip install 'roomkit-providers>=0.7.0'`): `RedisTurnBackend(url, client=None, key_prefix=, timeouts=)`, one per process on a shared Redis |
 | `TurnExecutor` | Builds a channel and runs its turns; the kit owns one reading its registered channels. One a host builds (`TurnExecutor(build_channel, hosts={...}, organizations={...}, media_resolver=, attached_media=, telemetry=, error_classes=, max_channels=)`, `hosts` the set of channel ids it runs, prefixes ending in `*` among them (`"acme-*"`, `"*"` for every id), or a predicate for its own process only; `organizations` the organization ids whose rooms it serves, `{"*"}` for every one, the rooms without an organization alone when omitted, a room's work going only to an executor serving its organization; a channel its factory builds nothing for fails its turn and channel calls with `no_executor`; it builds a channel at its first turn, channel call or committed event, never for a room's attach, and `max_channels` keeps that many built at most, letting go of the one used least recently; with an `OpenTelemetryProvider` as `telemetry=`, a turn from another process continues the owner's trace) builds each channel when first needed, wires it as the kit wires the ones it registers (its hooks fire, what the channel publishes during a turn crosses as `ephemeral` / `framework_event` frames), and closes what it built; `executor.room_hook(name, trigger)(fn)` defines a room hook by name; `executor.watch_closed(listener)` has a listener run once the executor closed, for the backend that serves it |
 | `ExecutorInfo` / `AgentPresence` | What `kit.executors()` (`TurnBackend.executors()`, none for a custom backend by default, which then has no presence published for declared agents) and `kit.agent_presence(room_id)` return: an executor's `executor_id`, `node`, `hosts` (ids and prefixes; `None` for a predicate), `organizations` (`None`: the rooms without an organization alone), `room_hooks`, `last_beat`, `online`; an agent's `channel_id`, `online` and the `executors` covering it in the room (serving its organization). A backend of your own builds the entry of an executor it serves with `ExecutorInfo.of(executor, node=None)`, which covers what the executor hosts, a predicate included. `TurnBackend.claim_presence(channel_id, room_id, online)` records the presence last published, so one room owner publishes each change (in process by default, in Redis for `RedisTurnBackend`) |
 | `ChannelDeclaration` | What the room's owner knows of a channel without its object: `channel_id`, `channel_type`, `category`, `capabilities`, `identity`, `thinks_while_listening`, `recent_events_window`; `channel.declaration()` gives a live channel's |
@@ -9217,8 +9243,8 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 |--------|-------------|
 | `ConversationStore` | ABC for persistent room/event/binding/participant storage |
 | `InMemoryStore` | Dict-based in-memory store for development and testing |
-| `SQLiteStore` | Embedded stdlib SQLite store for single-process persistence |
-| `SQLiteSchemaError` | Unsupported or unsafe SQLite schema migration error |
+| `SQLiteStore` | Native single-process store from `roomkit_providers.store` |
+| `SQLiteSchemaError` | Unsupported schema error from `roomkit_providers.store` |
 | `RoomLockManager` | ABC for per-room locking |
 | `InMemoryLockManager` | In-process per-room asyncio locks with LRU eviction |
 | `EventFilter` | Filter criteria for querying room events |
@@ -9438,10 +9464,10 @@ kit = RoomKit(
 ### AI Providers
 
 ```python
-from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
-from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
-from roomkit.providers.mistral import MistralAIProvider, MistralConfig
+from roomkit_providers.llm.anthropic import Anthropic, AnthropicConfig
+from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
+from roomkit_providers.llm.gemini import Gemini, GeminiConfig
+from roomkit_providers.llm.mistral import Mistral, MistralConfig
 from roomkit.providers.ai import (
     AIContext,
     AIProvider,
@@ -9474,7 +9500,10 @@ from roomkit.providers.rcs import MockRCSProvider
 
 ```python
 # Each module loads, with the vendor SDK it needs, on first use of its name.
-from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider, SherpaOnnxSTTProvider
+from roomkit.voice.stt import SherpaOnnxSTTProvider
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
+from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
+from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
 from roomkit.voice.tts import (
     ElevenLabsConfig,
     ElevenLabsTTSProvider,
@@ -9541,7 +9570,8 @@ from roomkit.orchestration import (
 ### Storage
 
 ```python
-from roomkit.store import ConversationStore, InMemoryStore, PostgresStore
+from roomkit.store import ConversationStore, InMemoryStore
+from roomkit_providers.store import PostgresStore
 ```
 
 ### Content Types

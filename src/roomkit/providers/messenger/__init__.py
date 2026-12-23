@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.mock import MockMessengerProvider
 
@@ -27,3 +28,12 @@ __all__ = [
     "MockMessengerProvider",
     "parse_messenger_webhook",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "FacebookMessengerProvider": "roomkit_providers.messenger.facebook.FacebookMessenger",
+        "MessengerConfig": "roomkit_providers.messenger.facebook.MessengerConfig",
+        "parse_messenger_webhook": "roomkit_providers.messenger.facebook.parse_messenger_webhook",
+    },
+)

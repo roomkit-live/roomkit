@@ -61,14 +61,13 @@ clients = [
     OpenAIVisionProvider()._get_client(),
     OpenAIClassifier(api_key="k")._client,
 ]
-print(len(clients), sorted({type(client.timeout).__name__ for client in clients}))
+assert all(type(client).__module__.startswith("roomkit_providers.") for client in clients)
+print(len(clients))
 """
 
 
-def test_the_clients_on_the_openai_sdk_build_without_httpx() -> None:
-    """A host that installed ``roomkit[openai]`` alone has httpx2 and no
-    httpx: each client RoomKit builds on the SDK is built there, its
-    connect/read timeout included (the classifier's is one number)."""
+def test_openai_clients_build_without_httpx() -> None:
+    """The SDK builds native clients even when httpx is unavailable."""
     proc = subprocess.run(
         [sys.executable, "-c", _CLIENTS_ON_THE_OPENAI_SDK],
         capture_output=True,
@@ -77,16 +76,17 @@ def test_the_clients_on_the_openai_sdk_build_without_httpx() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "11 ['Timeout', 'float']"
+    assert proc.stdout.strip() == "11"
 
 
 # The providers' own lists, read as the tests that walk them read them: each
 # built as an integrator builds it, and the client it builds on first use
 # opened. google-genai builds its sync client on httpx2 as well, unless
 # GOOGLE_GENAI_HTTP_CLIENT names httpx.
-_PROVIDERS_ON_HTTPX2 = """
+_PROVIDERS_WITHOUT_HTTPX = """
 import asyncio
 import os
+import secrets
 import sys
 sys.modules['httpx'] = None
 os.environ.pop('GOOGLE_GENAI_HTTP_CLIENT', None)
@@ -95,6 +95,9 @@ from tests.ai_image_providers import HTTPX2_AI_IMAGE_PROVIDERS
 import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
+from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
+from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
+from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 
 
 async def build_and_close_all():
@@ -104,6 +107,10 @@ async def build_and_close_all():
     ]
     providers += [await build() for build in HTTPX2_AI_IMAGE_PROVIDERS.values()]
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
+    # Native STT providers own their transports.
+    providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
+    providers.append(GradiumSTTProvider(GradiumSTTConfig(api_key=secrets.token_hex(16))))
+    providers.append(MetaSttProvider(MetaSttConfig(api_key=secrets.token_hex(16))))
     for provider in providers:
         await provider.close()
     return len(providers)
@@ -113,12 +120,10 @@ print(asyncio.run(build_and_close_all()))
 """
 
 
-def test_the_providers_on_httpx2_build_without_httpx() -> None:
-    """The messaging, AI, image and voice providers, the SSE source and the
-    WebSocket avatar, whose client RoomKit builds on httpx2, a base
-    dependency, are built in a host without httpx."""
+def test_httpx2_and_native_clients_build_without_httpx() -> None:
+    """Construct and close the httpx2 clients and native STT without httpx."""
     proc = subprocess.run(
-        [sys.executable, "-c", _PROVIDERS_ON_HTTPX2],
+        [sys.executable, "-c", _PROVIDERS_WITHOUT_HTTPX],
         capture_output=True,
         text=True,
         timeout=120,
@@ -126,7 +131,7 @@ def test_the_providers_on_httpx2_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "21"
+    assert proc.stdout.strip() == "23"
 
 
 def test_sdk_contracts_do_not_load_vendor_configs() -> None:

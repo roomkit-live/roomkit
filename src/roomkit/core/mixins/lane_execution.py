@@ -32,7 +32,7 @@ from roomkit.core.event_router import (
 )
 from roomkit.core.exceptions import KitClosedError, RoomNotFoundError, error_type_name
 from roomkit.core.lanes import anchor_index
-from roomkit.core.locks import lending_hook
+from roomkit.core.locks import held_lease, lending_hook
 from roomkit.core.mixins.helpers import (
     _RECENT_EVENTS_LIMIT,
     HelpersMixin,
@@ -598,6 +598,11 @@ class LaneExecutionMixin(HelpersMixin):
         after_index: int = -1,
     ) -> None:
         from roomkit.core.lanes import ExecEntry
+
+        if plan.under_lock is not None:
+            cascade.order_release(plan.under_lock)
+        elif plan.emit_processed and (lease := held_lease(room_id, self._lock_manager)):
+            cascade.preceding_releases = lease.released_answers
 
         # The room the set was placed in, as its plan's context read it under
         # the lock: a room created again under its id takes another lane.

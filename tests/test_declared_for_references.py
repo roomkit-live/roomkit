@@ -23,9 +23,9 @@ from roomkit.providers.ai.base import (
 )
 from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
+from tests.test_providers.chat_http import anthropic_body
 
 FIND = AITool(name="find_tools", description="d")
 HELD = AITool(name="send_mail", description="d", defer_loading=True)
@@ -87,7 +87,7 @@ def test_anthropic_behind_a_gateway_sends_the_result_as_text() -> None:
     config = _anthropic(GATEWAY)
     context = declared_for(AnthropicAIProvider(config), _turn())
 
-    kwargs = build_kwargs(config, context)
+    kwargs = anthropic_body(config, context)
 
     assert kwargs["messages"][2]["content"][0]["content"] == "send_mail: send a mail"
 
@@ -96,7 +96,7 @@ def test_anthropic_on_its_own_endpoint_keeps_the_references() -> None:
     config = _anthropic()
     context = declared_for(AnthropicAIProvider(config), _turn())
 
-    kwargs = build_kwargs(config, context)
+    kwargs = anthropic_body(config, context)
 
     assert kwargs["messages"][2]["content"][0]["content"] == [
         {"type": "tool_reference", "tool_name": "send_mail"}

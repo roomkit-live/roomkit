@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
 from roomkit.providers.ai.base import AIImagePart
 from roomkit.providers.image import ImageAttempt, ImageGenerationError, ImageOptions
-from roomkit.providers.image.usage import gemini_image_usage, openai_image_usage
 from tests.test_providers.test_gemini_image import _interaction
 from tests.test_providers.test_gemini_image import _provider as gemini
 from tests.test_providers.test_gemini_image import _usage as gemini_usage
@@ -29,8 +27,8 @@ from tests.test_providers.test_openai_image import _usage as openai_usage
 )
 async def test_openai_options_and_aliases_reach_the_sdk(model: str, quality: str) -> None:
     provider = openai(model=model)
-    create = AsyncMock(return_value=_response(output_format="webp"))
-    provider._client.images.generate = create
+    create = _response(output_format="webp")
+    provider.wire.reply = create
     [result] = await provider.generate_with_options(
         "a fox",
         size="auto",
@@ -41,8 +39,8 @@ async def test_openai_options_and_aliases_reach_the_sdk(model: str, quality: str
             output_compression=75,
         ),
     )
-    assert create.await_args.kwargs["quality"] == quality
-    assert create.await_args.kwargs["output_compression"] == 75
+    assert provider.wire.body["quality"] == quality
+    assert provider.wire.body["output_compression"] == 75
     assert result.mime_type == "image/webp"
     assert result.effective_options["size"] == "auto"
 
@@ -64,21 +62,21 @@ async def test_openai_incompatible_options_never_spend(
     options: ImageOptions, size: str | None
 ) -> None:
     provider = openai()
-    create = AsyncMock()
-    provider._client.images.generate = create
+    create = None
+    provider.wire.reply = create
     with pytest.raises(ValueError):
         await provider.generate_with_options("a fox", options=options, size=size)
-    create.assert_not_awaited()
+    assert not provider.wire.requests
 
 
 async def test_mask_and_ordered_references_use_edit() -> None:
     provider = openai()
-    provider._client.images.edit = AsyncMock(return_value=_response())
+    provider.wire.reply = _response()
     part = AIImagePart(url=f"data:image/png;base64,{PNG_B64}", mime_type="image/png")
     await provider.generate_with_options(
         "change the background", reference_images=[part, part], mask=part
     )
-    kwargs = provider._client.images.edit.await_args.kwargs
+    kwargs = provider.wire.body
     assert len(kwargs["image"]) == 2
     assert kwargs["mask"][2] == "image/png"
 
@@ -87,7 +85,7 @@ async def test_openai_short_or_corrupted_response_keeps_billed_usage_and_good_pi
     provider = openai()
     response = _response(count=1, usage=openai_usage(120, 20, 1000))
     response._request_id = "request-one"
-    provider._client.images.generate = AsyncMock(return_value=response)
+    provider.wire.reply = response
     with pytest.raises(ImageGenerationError) as caught:
         await provider.generate_with_options("two foxes", n=2)
     error = caught.value
@@ -103,7 +101,7 @@ async def test_gemini_native_geometry_continuity_thinking_and_grounding() -> Non
     response = _interaction(usage=gemini_usage(output_total=1120, output_image=1120))
     response.id = "interaction-one"
     response.steps = [{"type": "google_search_result", "search_suggestions": "<p>Sources</p>"}]
-    provider._client.aio.interactions.create = AsyncMock(return_value=response)
+    provider.wire.reply = response
     [result] = await provider.generate_with_options(
         "edit the fox",
         options=ImageOptions(
@@ -115,7 +113,7 @@ async def test_gemini_native_geometry_continuity_thinking_and_grounding() -> Non
             thinking_level="high",
         ),
     )
-    request = provider._client.aio.interactions.create.await_args.kwargs
+    request = provider.wire.body
     assert request["response_format"] == {
         "type": "image",
         "aspect_ratio": "16:9",
@@ -136,14 +134,14 @@ async def test_gemini_nano_banana_2_1_takes_flash_controls_at_its_sizes() -> Non
     provider = gemini(model="gemini-nano-banana-2.1")
     # A 4K image on Nano Banana 2.1 is 3780 output tokens (measured 2026-10-09).
     response = _interaction(usage=gemini_usage(output_total=3780, output_image=3780))
-    provider._client.aio.interactions.create = AsyncMock(return_value=response)
+    provider.wire.reply = response
     options = ImageOptions(
         aspect_ratio="8:1", image_size="4K", search_types=["image_search"], thinking_level="high"
     )
 
     await provider.generate_with_options("a banner", options=options)
 
-    request = provider._client.aio.interactions.create.await_args.kwargs
+    request = provider.wire.body
     assert request["response_format"]["aspect_ratio"] == "8:1"
     assert request["response_format"]["image_size"] == "4K"
     assert request["tools"][0]["search_types"] == ["image_search"]
@@ -154,11 +152,11 @@ async def test_gemini_medium_thinking_reaches_the_wire_on_nano_banana_2_1() -> N
     """Google's default level on Nano Banana 2.1, ``medium``, can be asked for
     explicitly there and only there (RMK-654)."""
     provider = gemini(model="gemini-nano-banana-2.1")
-    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    provider.wire.reply = _interaction()
 
     await provider.generate_with_options("a poster", options=ImageOptions(thinking_level="medium"))
 
-    request = provider._client.aio.interactions.create.await_args.kwargs
+    request = provider.wire.body
     assert request["generation_config"] == {"thinking_level": "medium"}
 
 
@@ -166,14 +164,14 @@ async def test_gemini_nano_banana_3_returns_png_at_its_sizes() -> None:
     """Nano Banana 3 is catalogued: PNG, which 2.1 refuses, reaches the wire
     with 2.1's other controls."""
     provider = gemini(model="gemini-nano-banana-3")
-    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    provider.wire.reply = _interaction()
     options = ImageOptions(
         aspect_ratio="8:1", image_size="4K", output_format="png", thinking_level="medium"
     )
 
     await provider.generate_with_options("a banner", options=options)
 
-    request = provider._client.aio.interactions.create.await_args.kwargs
+    request = provider.wire.body
     assert request["response_format"]["aspect_ratio"] == "8:1"
     assert request["response_format"]["image_size"] == "4K"
     assert request["response_format"]["mime_type"] == "image/png"
@@ -202,21 +200,19 @@ async def test_gemini_capabilities_belong_to_the_selected_model(
     model: str, options: ImageOptions
 ) -> None:
     provider = gemini(model=model)
-    create = AsyncMock()
-    provider._client.aio.interactions.create = create
+    create = None
+    provider.wire.reply = create
     with pytest.raises(ValueError):
         await provider.generate_with_options("a fox", options=options)
-    create.assert_not_awaited()
+    assert not provider.wire.requests
 
 
 async def test_gemini_failed_conversion_and_success_both_keep_their_usage() -> None:
     provider = gemini()
-    provider._client.aio.interactions.create = AsyncMock(
-        side_effect=[
-            _interaction(usage=gemini_usage(output_total=1120, output_image=1120)),
-            _interaction(data=None, usage=gemini_usage(thoughts=45)),
-        ]
-    )
+    provider.wire.reply = [
+        _interaction(usage=gemini_usage(output_total=1120, output_image=1120)),
+        _interaction(data=None, usage=gemini_usage(thoughts=45)),
+    ]
     events: list[ImageAttempt] = []
 
     async def progress(event: ImageAttempt) -> None:
@@ -226,7 +222,9 @@ async def test_gemini_failed_conversion_and_success_both_keep_their_usage() -> N
         await provider.generate_with_options("two foxes", n=2, on_progress=progress)
     assert len(caught.value.results) == 1
     assert len(caught.value.attempts) == 2
-    assert caught.value.attempts[1].usage["output_tokens"] == 45
+    by_status = {attempt.status: attempt for attempt in caught.value.attempts}
+    assert by_status["failed"].usage["output_tokens"] == 45
+    assert by_status["succeeded"].usage["output_image_tokens"] == 1120
     assert [event.status for event in events].count("succeeded") == 1
     assert [event.status for event in events].count("failed") == 1
 
@@ -234,6 +232,7 @@ async def test_gemini_failed_conversion_and_success_both_keep_their_usage() -> N
 async def test_cancellation_preserves_completed_siblings_and_marks_inflight_unknown() -> None:
     provider = gemini()
     ready = asyncio.Event()
+    completed = asyncio.Event()
     events: list[ImageAttempt] = []
     count = 0
 
@@ -247,10 +246,14 @@ async def test_cancellation_preserves_completed_siblings_and_marks_inflight_unkn
 
     async def progress(event: ImageAttempt) -> None:
         events.append(event)
+        if event.status == "succeeded":
+            completed.set()
 
-    provider._client.aio.interactions.create = create
+    provider.wire.reply = create
     task = asyncio.create_task(provider.generate_with_options("foxes", n=2, on_progress=progress))
-    await ready.wait()
+    # The second request may arrive before the first response crosses the bridge.
+    async with asyncio.timeout(5):
+        await asyncio.gather(ready.wait(), completed.wait())
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -260,7 +263,7 @@ async def test_cancellation_preserves_completed_siblings_and_marks_inflight_unkn
 
 async def test_callback_failure_keeps_the_vendor_result() -> None:
     provider = gemini()
-    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    provider.wire.reply = _interaction()
 
     async def progress(event: ImageAttempt) -> None:
         if event.status == "succeeded":
@@ -272,19 +275,22 @@ async def test_callback_failure_keeps_the_vendor_result() -> None:
     assert not caught.value.retryable
 
 
-def test_empty_usage_objects_do_not_invent_zero_counters() -> None:
-    assert openai_image_usage(SimpleNamespace()) == {}
-    assert gemini_image_usage(SimpleNamespace()) == {}
-    assert openai_image_usage(SimpleNamespace(input_tokens=42)) == {
-        "unclassified_input_tokens": 42
-    }
+async def test_empty_usage_objects_do_not_invent_zero_counters() -> None:
+    for provider, reply in [(openai(), _response), (gemini(), _interaction)]:
+        provider.wire.reply = reply(usage=SimpleNamespace())
+        [result] = await provider.generate("a fox")
+        assert result.usage == {}
+    provider = openai()
+    provider.wire.reply = _response(usage=SimpleNamespace(input_tokens=42))
+    [result] = await provider.generate("a fox")
+    assert result.usage == {"unclassified_input_tokens": 42}
 
 
 async def test_invalid_first_openai_result_does_not_hide_a_valid_later_image() -> None:
     provider = openai()
     response = _response(count=2, usage=openai_usage(100, 0, 2200))
     response.data[0].b64_json = None
-    provider._client.images.generate = AsyncMock(return_value=response)
+    provider.wire.reply = response
     with pytest.raises(ImageGenerationError) as caught:
         await provider.generate_with_options("two foxes", n=2)
     assert len(caught.value.results) == 1
@@ -297,9 +303,9 @@ async def test_gemini_explicit_storage_choice_reaches_the_request(
     store: bool | None, model: str
 ) -> None:
     provider = gemini(model=model)
-    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    provider.wire.reply = _interaction()
     await provider.generate_with_options("a fox", options=ImageOptions(store=store))
-    request = provider._client.aio.interactions.create.await_args.kwargs
+    request = provider.wire.body
     if store is None:
         assert "store" not in request
     else:
@@ -309,6 +315,5 @@ async def test_gemini_explicit_storage_choice_reaches_the_request(
 def test_gemini_portable_geometry_preflight_is_public_and_matches_execution() -> None:
     provider = gemini()
     assert provider.resolve_size("2048x2048") == ("1:1", "2K")
-    assert provider._geometry("2048x2048") == provider.resolve_size("2048x2048")
     with pytest.raises(ValueError):
         provider.resolve_size("bad-size")

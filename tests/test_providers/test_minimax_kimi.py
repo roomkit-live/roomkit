@@ -219,7 +219,7 @@ async def test_the_vendor_s_own_endpoint_is_the_default(vendor: str) -> None:
 @pytest.mark.parametrize("vendor", _BOTH)
 def test_without_the_sdk_the_error_names_the_vendor_s_extra(vendor: str) -> None:
     with (
-        patch.dict("sys.modules", {"openai": None}),
+        patch.dict("sys.modules", {f"roomkit_providers.llm.{vendor}": None}),
         pytest.raises(ImportError, match=rf"roomkit\[{vendor}\]"),
     ):
         _provider(vendor)

@@ -22,7 +22,6 @@ import httpx2
 import pytest
 
 from roomkit.voice.base import AudioChunk
-from roomkit.voice.stt.meta import MetaSTTConfig, MetaSTTProvider
 from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
@@ -106,11 +105,6 @@ _CALLS: dict[str, _Call] = {
     ),
     "voxtral-stt.transcribe": (
         lambda: VoxtralSTTProvider(VoxtralSTTConfig(api_key="k")),
-        lambda p: p.transcribe(_CLIP),
-        {},
-    ),
-    "meta-stt.transcribe": (
-        lambda: MetaSTTProvider(MetaSTTConfig(api_key="k")),
         lambda p: p.transcribe(_CLIP),
         {},
     ),
