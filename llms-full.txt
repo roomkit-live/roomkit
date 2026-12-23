@@ -4951,7 +4951,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
 | Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
 | Mock | `MockSTTProvider` | — | built-in |
-| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit[rime]` |
+| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.12.0` |
 
 Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
 `roomkit_providers.stt.voxtral`. Pass `api_key=` and other settings by name.
@@ -4959,10 +4959,13 @@ The default Mini 3.1 stream detects turns and requests the last words at
 each turn boundary. For speaker labels use `diarize=True, turn_detection=None`.
 The old imports will be removed in a future release.
 
-Rime STT accepts English or Spanish explicitly. It yields revised partials
-and one final when the audio iterator ends. Configure a pipeline VAD, or
-`batch_mode=True` with explicit `flush_stt()`; it has no native endpointing,
-language detection or diarization. Streams last at most 120 seconds.
+Import `RimeSTTConfig` and `RimeSTTProvider` from `roomkit_providers.stt.rime`.
+Pass `api_key=` and the other settings by name. English is the default.
+Choose one of 13 languages or set `language="auto"` to detect it per utterance.
+Rime yields revised partials and one final when the input ends. Configure
+a pipeline VAD or use `batch_mode=True` with explicit `flush_stt()`.
+Streams last at most 120 seconds and do not provide speaker labels.
+Catch `roomkit_providers.stt.STTError` and inspect `error_type` for the cause.
 
 Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
 `roomkit_providers.stt.sherpa_onnx`. Select a downloaded model with
