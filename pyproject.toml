@@ -162,10 +162,8 @@ azure-speech = ["websockets>=14.2"]
 # Fish Audio TTS (Drama 3, S2 family): REST, and msgpack over WebSocket for
 # streaming text input. No SDK: the provider speaks the wire protocol.
 fish-audio = ["websockets>=14.2", "msgpack>=1.0"]
-# Mistral Voxtral 3 speech: transcription (file and realtime WebSocket) and TTS.
-# No Mistral SDK: its realtime client cannot send turn detection (3.0.0), so
-# both providers speak the wire protocol.
-mistral-voice = ["websockets>=14.2"]
+# Voxtral STT runs through the native package. TTS still uses the SDK.
+mistral-voice = ["roomkit-providers>=0.12.0"]
 # Rime Coda/Mist v3 TTS, STT and Prism speech-to-speech, using the wire APIs.
 rime = ["websockets>=14.2"]
 opentelemetry = ["roomkit-providers[opentelemetry]>=0.7.0"]
@@ -227,7 +225,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.11.0",
+    "roomkit-providers>=0.12.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

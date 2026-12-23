@@ -15,6 +15,7 @@ import dataclasses
 import pytest
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig
 from roomkit_providers.stt.gradium import GradiumSTTConfig
+from roomkit_providers.stt.voxtral import VoxtralSTTConfig
 
 from roomkit.conference.livekit import LiveKitConfig
 from roomkit.providers.anam.config import AnamConfig
@@ -58,6 +59,7 @@ def test_dataclass_config_hides_its_secret(factory) -> None:
     [
         pytest.param(lambda: DeepgramSTTConfig(api_key=_CANARY), id="deepgram-stt"),
         pytest.param(lambda: GradiumSTTConfig(api_key=_CANARY), id="gradium-stt"),
+        pytest.param(lambda: VoxtralSTTConfig(api_key=_CANARY), id="voxtral-stt"),
         pytest.param(lambda: AnamConfig(api_key=_CANARY), id="anam"),
         pytest.param(
             lambda: ElevenLabsRealtimeConfig(api_key=_CANARY, agent_id="a1"),

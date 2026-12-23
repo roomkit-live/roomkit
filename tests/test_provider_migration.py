@@ -16,6 +16,32 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "VoxtralSTTConfig", "stt.voxtral", "VoxtralSTTConfig"),
+        ("roomkit.voice.stt", "VoxtralSTTProvider", "stt.voxtral", "VoxtralSTTProvider"),
+        ("roomkit.voice.stt", "VoxtralTurnDetection", "stt.voxtral", "VoxtralTurnDetection"),
+        ("roomkit.voice.stt", "VoxtralSTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.voxtral", "VoxtralSTTConfig", "stt.voxtral", "VoxtralSTTConfig"),
+        ("roomkit.voice.stt.voxtral", "VoxtralSTTProvider", "stt.voxtral", "VoxtralSTTProvider"),
+        (
+            "roomkit.voice.stt.voxtral",
+            "VoxtralTurnDetection",
+            "stt.voxtral",
+            "VoxtralTurnDetection",
+        ),
+        ("roomkit.voice.stt.voxtral", "VoxtralSTTError", "stt", "STTError"),
+        (
+            "roomkit.voice.stt.voxtral_config",
+            "VoxtralSTTConfig",
+            "stt.voxtral",
+            "VoxtralSTTConfig",
+        ),
+        (
+            "roomkit.voice.stt.voxtral_config",
+            "VoxtralTurnDetection",
+            "stt.voxtral",
+            "VoxtralTurnDetection",
+        ),
+        ("roomkit.voice.stt.voxtral_protocol", "VoxtralSTTError", "stt", "STTError"),
         ("roomkit.voice.stt", "GradiumSTTConfig", "stt.gradium", "GradiumSTTConfig"),
         ("roomkit.voice.stt", "GradiumSTTProvider", "stt.gradium", "GradiumSTTProvider"),
         ("roomkit.voice.stt", "Qwen3ASRConfig", "stt.sherpa_onnx", "SherpaOnnxSTTConfig"),
@@ -101,7 +127,7 @@ def test_migrated_export_names_the_replacement(
     message = str(caught[0].message)
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
-    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR")):
+    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "Voxtral")):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store
@@ -262,7 +288,11 @@ else:
 
 @pytest.mark.parametrize(
     ("module", "vendor", "version"),
-    [("gradium", "Gradium", "0.10.0"), ("sherpa_onnx", "SherpaOnnx", "0.11.0")],
+    [
+        ("voxtral", "Voxtral", "0.12.0"),
+        ("gradium", "Gradium", "0.10.0"),
+        ("sherpa_onnx", "SherpaOnnx", "0.11.0"),
+    ],
 )
 @pytest.mark.parametrize("missing_package", [True, False])
 def test_native_recognizer_is_required_only_on_use(

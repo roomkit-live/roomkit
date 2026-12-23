@@ -4949,9 +4949,15 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
-| Voxtral 3 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit[mistral-voice]` |
+| Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
 | Mock | `MockSTTProvider` | — | built-in |
 | Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit[rime]` |
+
+Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
+`roomkit_providers.stt.voxtral`. Pass `api_key=` and other settings by name.
+The default Mini 3.1 stream detects turns and requests the last words at
+each turn boundary. For speaker labels use `diarize=True, turn_detection=None`.
+The old imports will be removed in a future release.
 
 Rime STT accepts English or Spanish explicitly. It yields revised partials
 and one final when the audio iterator ends. Configure a pipeline VAD, or

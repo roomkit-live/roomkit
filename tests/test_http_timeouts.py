@@ -3,7 +3,7 @@
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
 first pass left out (RMK-149): Grok, Voxtral, Azure Speech, Fish Audio and
-Fluxions TTS, Voxtral STT, OpenAI and Gemini vision, the WebSocket avatar
+Fluxions TTS, OpenAI and Gemini vision, the WebSocket avatar
 (three clients), the SSE source and Gemini TTS/STT. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
 actually received, so the test fails the day one passes the float again.
@@ -37,7 +37,6 @@ from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.voice.stt.gemini import GeminiSTTConfig, GeminiSTTProvider
-from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
@@ -68,11 +67,6 @@ async def _never_emit(message: Any) -> Any:
 async def _grok_tts() -> Any:
     provider = GrokTTSProvider(GrokTTSConfig(api_key="k", **_TIMEOUTS))
     return await read_and_close(provider._get_client())
-
-
-async def _voxtral_stt() -> Any:
-    provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k", **_TIMEOUTS))
-    return await read_and_close(provider._http_client())
 
 
 async def _voxtral_tts() -> Any:
@@ -234,7 +228,6 @@ async def _gemini_image() -> Any:
 
 CASES: dict[str, tuple[Builder, float | None]] = {
     "grok-tts": (_grok_tts, TIMEOUT),
-    "voxtral-stt": (_voxtral_stt, TIMEOUT),
     "voxtral-tts": (_voxtral_tts, TIMEOUT),
     "azure-speech-tts": (_azure_speech_tts, TIMEOUT),
     "fish-audio-tts": (_fish_audio_tts, TIMEOUT),

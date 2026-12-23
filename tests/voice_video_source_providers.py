@@ -27,7 +27,6 @@ import pytest
 
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
-from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts import rime
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
@@ -99,9 +98,6 @@ VOICE_VIDEO_SOURCE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
         AzureSpeechTTSProvider(AzureSpeechTTSConfig(api_key="k", region="swedencentral"))
     ),
     "rime-tts": _rime_lists_voices,
-    "voxtral-stt": lambda: _first_use(
-        VoxtralSTTProvider(VoxtralSTTConfig(api_key="k")), "_http_client"
-    ),
     "sse-source": _sse_starts,
     "websocket-avatar": _avatar_starts,
 }

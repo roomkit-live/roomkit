@@ -8593,13 +8593,11 @@
     "__init__": ["def", "interval_ms=600", "max_segment_ms=30000"]
   },
   "roomkit.voice.stt.VoxtralSTTConfig": {
-    "__init__": ["def", "api_key", "model='voxtral-mini-transcribe-3'", "realtime_model='voxtral-mini-transcribe-realtime-3'", "language=None", "context_bias=<factory>", "streaming_delay_ms=480", "turn_detection=<factory>", "final_wait_ms=None", "diarize=False", "speaker_references=<factory>", "diarized_pause_ms=1500", "base_url='https://api.mistral.ai'", "realtime_url=None", "timeout=60.0", "connect_timeout=5.0", "handshake_timeout_s=10.0", "final_timeout_s=10.0"],
+    "__init__": ["def", "*", "api_key", "model='voxtral-mini-transcribe-3-1'", "realtime_model='voxtral-mini-transcribe-realtime-3-1'", "language=None", "languages=<factory>", "context_bias=<factory>", "streaming_delay_ms=480", "turn_detection=<factory>", "final_wait_ms=None", "diarize=False", "speaker_references=<factory>", "diarized_pause_ms=1500", "base_url='https://api.mistral.ai'", "realtime_url=None", "timeout=60.0", "connect_timeout=5.0", "handshake_timeout_s=10.0", "final_timeout_s=10.0"],
     "final_wait_s": ["property"],
     "next_turn_wait_s": ["property"],
-    "stream_url": ["property"]
-  },
-  "roomkit.voice.stt.VoxtralSTTError": {
-    "__init__": ["def", "message", "*", "code=None", "error_type=None", "retryable=False", "status_code=None"]
+    "stream_url": ["property"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.VoxtralSTTProvider": {
     "__init__": ["def", "config"],
@@ -8619,7 +8617,7 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.VoxtralTurnDetection": {
-    "__init__": ["def", "start_threshold=0.5", "eager_end_threshold=0.5", "end_threshold=0.33", "min_silence_ms=500", "end_timeout_ms=3000"],
+    "__init__": ["def", "*", "start_threshold=0.5", "eager_end_threshold=0.5", "end_threshold=0.33", "min_silence_ms=500", "end_timeout_ms=3000"],
     "aggressive": ["classmethod"]
   },
   "roomkit.voice.testing.pcm_frames": {

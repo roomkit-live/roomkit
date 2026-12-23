@@ -127,5 +127,9 @@ _deprecate_provider_exports(
         "Qwen3ASRProvider": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTProvider",
         "SherpaOnnxSTTConfig": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTConfig",
         "SherpaOnnxSTTProvider": "roomkit_providers.stt.sherpa_onnx.SherpaOnnxSTTProvider",
+        "VoxtralSTTConfig": "roomkit_providers.stt.voxtral.VoxtralSTTConfig",
+        "VoxtralSTTProvider": "roomkit_providers.stt.voxtral.VoxtralSTTProvider",
+        "VoxtralTurnDetection": "roomkit_providers.stt.voxtral.VoxtralTurnDetection",
+        "VoxtralSTTError": "roomkit_providers.stt.STTError",
     },
 )

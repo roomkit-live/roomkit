@@ -56,8 +56,6 @@ from roomkit.voice.stt import (
     GeminiTranscribeProvider,
     RimeSTTConfig,
     RimeSTTProvider,
-    VoxtralSTTConfig,
-    VoxtralSTTProvider,
 )
 from roomkit.voice.tts import (
     ElevenLabsConfig,
@@ -332,10 +330,6 @@ _OPENINGS: dict[str, Opening] = {
     ),
     "rime-stt": _opens(
         lambda: RimeSTTProvider(RimeSTTConfig(api_key="k")),
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
-    ),
-    "voxtral-stt": _opens(
-        lambda: VoxtralSTTProvider(VoxtralSTTConfig(api_key="k")),
         lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "azure-mai-stt": _opens(

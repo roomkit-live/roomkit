@@ -412,7 +412,7 @@ def get_meta_stt_config() -> type:
 
 
 def get_voxtral_stt_provider() -> type:
-    """Get VoxtralSTTProvider class for Mistral Voxtral 3 (requires websockets)."""
+    """Get VoxtralSTTProvider class for Mistral Voxtral (requires roomkit-providers)."""
     from roomkit.voice.stt.voxtral import VoxtralSTTProvider
 
     return VoxtralSTTProvider

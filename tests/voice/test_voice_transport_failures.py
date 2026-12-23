@@ -1,6 +1,6 @@
 """A voice provider's HTTP call that gets no answer raises httpx2's error.
 
-The REST TTS and STT providers catch no transport error of their client: a
+The REST TTS providers catch no transport error of their client: a
 connection refused or a read that timed out reaches the caller as the error of
 the package the client runs on, httpx2 since RMK-2376 (httpx's before). So
 does the status error of the calls that raise their response's: Grok's
@@ -21,16 +21,12 @@ from typing import Any
 import httpx2
 import pytest
 
-from roomkit.voice.base import AudioChunk
-from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit.voice.tts.rime import RimeTTSConfig, RimeTTSProvider
 from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
-
-_CLIP = AudioChunk(data=b"\x00\x00" * 160, sample_rate=16000)
 
 _FAILURES: dict[str, type[httpx2.TransportError]] = {
     "connect-error": httpx2.ConnectError,
@@ -101,11 +97,6 @@ _CALLS: dict[str, _Call] = {
     "rime.list_voices": (
         lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
         lambda p: p.list_voices(),
-        {},
-    ),
-    "voxtral-stt.transcribe": (
-        lambda: VoxtralSTTProvider(VoxtralSTTConfig(api_key="k")),
-        lambda p: p.transcribe(_CLIP),
         {},
     ),
 }

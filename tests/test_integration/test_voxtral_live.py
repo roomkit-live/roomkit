@@ -14,9 +14,9 @@ import re
 from collections.abc import AsyncIterator
 
 import pytest
+from roomkit_providers.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 
 from roomkit.voice.base import AudioChunk, TranscriptionResult
-from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts.voxtral import SAMPLE_RATE, VoxtralTTSConfig, VoxtralTTSProvider
 
 pytestmark = pytest.mark.skipif(

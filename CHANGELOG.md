@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Voxtral speech recognition moves to `roomkit_providers.stt.voxtral`
+  in `roomkit-providers>=0.12.0`. The old imports warn. Use `api_key=`
+  and named settings. Catch `roomkit_providers.stt.STTError`. The file
+  and realtime defaults pin Mini 3.1. Set both model IDs to their
+  `-3-0` versions to keep 3.0. Microphone exceptions now propagate
+  after any final words. Speech synthesis keeps its existing import.
+
 - Qwen3-ASR now runs via the native Sherpa-ONNX provider on CPU or CUDA.
   Download `qwen3-asr-0.6b-int8` with `python -m roomkit.local_models download`
   and select it with `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")`.
