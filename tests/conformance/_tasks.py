@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import TypeAdapter
 
 from roomkit import RoomKit, current_turn_host
-from roomkit.models.event import EventContent
+from roomkit.models.event import EventContent, MediaContent
 from roomkit.orchestration import StatusEntry
 from roomkit.turns._error_codec import error_record
 from tests.conformance._calls import Call, UnreadableError, read
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from tests.conformance._harness import Harness
 
 _CONTENT = TypeAdapter(EventContent)
+_IMAGES = TypeAdapter(list[MediaContent])
 
 _STATUS = {"agent_id", "action", "status", "detail", "metadata"}
 
@@ -72,6 +73,7 @@ TASK_ARGUMENTS: dict[str, set[str]] = {
         "max_result_chars",
         "require_structured_result",
         "max_result_retries",
+        "images",
         "on_complete",
     },
     "task.wait": {"task_id"},
@@ -189,6 +191,8 @@ async def _list_tasks(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -
 async def _delegate(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     names = TASK_ARGUMENTS["delegate"] - {"room_id", "agent_id", "task", "on_complete"}
     options = _named(spec, names | {"organization_id"})
+    if "images" in spec:
+        options["images"] = read(lambda: _IMAGES.validate_python(spec["images"]))
     if "on_complete" in spec:
         options["on_complete"] = completion_callback(harness, spec["on_complete"])
     task = await kit.delegate(spec["room_id"], spec["agent_id"], spec["task"], **options)

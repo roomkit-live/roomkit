@@ -1,0 +1,88 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/an-image-task-fails-when-its-child-room-binds-another-channel",
+  "title": "An inline delegation with images whose child room came to bind another channel fails its task and asks no agent, the images being the worker's alone",
+  "rules": [
+    "§23.3 step 4"
+  ],
+  "requirements": [
+    "RK-23.3-127"
+  ],
+  "notes": "Python: core/mixins/_child_execution.py _broadcast_and_collect, its \"Image delegation needs a private child room\". The hook attaches the transport as the child room is created, before the task's turn.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "vision": true,
+          "rounds": [
+            {
+              "text": "A lamp."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": []
+      }
+    ],
+    "hooks": [
+      {
+        "name": "joins",
+        "trigger": "on_room_created",
+        "execution": "async",
+        "reactions": [
+          {
+            "do": [
+              {
+                "call": "attach_channel",
+                "room_id": "$room",
+                "channel_id": "sms"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "result": {
+          "status": "failed"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "worker": []
+    }
+  }
+}

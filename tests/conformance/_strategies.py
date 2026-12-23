@@ -60,6 +60,7 @@ SUPERVISOR = {
     "delegation_message",
     "wait_for_result",
     "async_delivery",
+    "media_workers",
 }
 
 
@@ -130,6 +131,7 @@ def _supervisor(spec: Mapping[str, Any]) -> Supervisor:
         "delegation_message",
         "wait_for_result",
         "async_delivery",
+        "media_workers",
     )
     options: dict[str, Any] = {key: spec[key] for key in named if key in spec}
     if "task_timeout_ms" in spec:

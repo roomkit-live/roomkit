@@ -1,0 +1,269 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/an-inline-delegation-s-images-reach-its-worker-alone",
+  "title": "An inline delegation's images reach its worker after the description, the newest four at most, a reference resolved for the parent room and one with no bytes read as unavailable, while the child room and the status bus keep the text alone",
+  "rules": [
+    "§23.3 step 4",
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-23.3-125"
+  ],
+  "notes": "Python: tests/orchestration/test_supervisor_media.py test_private_images_resolve_in_parent_and_stay_out_of_the_task_log; core/mixins/_child_execution.py _broadcast_and_collect, channels/_author_images.py delegated_images. The five images of the third task come with their own data: the first is past the newest four.",
+  "setup": {
+    "kit": {
+      "media_resolver": {
+        "media": {
+          "app-media://photo-1": "AQIDBA=="
+        }
+      }
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "vision": true,
+          "rounds": [
+            {
+              "text": "A lamp."
+            },
+            {
+              "text": "Nothing to see."
+            },
+            {
+              "text": "Four lamps."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "app-media://photo-1",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "result": {
+          "status": "completed",
+          "result": {
+            "output": "A lamp."
+          }
+        }
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Describe it.",
+      "wait": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "app-media://photo-2",
+          "mime_type": "image/png",
+          "filename": "gone.png"
+        }
+      ],
+      "expect": {
+        "result": {
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Compare them.",
+      "wait": true,
+      "images": [
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        },
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        },
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBQ==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        },
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBg==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        },
+        {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBw==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      ],
+      "expect": {
+        "result": {
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "media_resolver": [
+      {
+        "url": "app-media://photo-1",
+        "room_id": "room-1"
+      },
+      {
+        "url": "app-media://photo-2",
+        "room_id": "room-1"
+      }
+    ],
+    "models": {
+      "worker": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Describe it."
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": {
+                "$contains": [
+                  "Describe it.",
+                  "Image unavailable",
+                  "gone.png"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Compare them."
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBQ==",
+                  "mime_type": "image/png"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBg==",
+                  "mime_type": "image/png"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBw==",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "timeline": {
+      "$r1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "Describe it."
+          }
+        },
+        {
+          "source": {
+            "channel_id": "worker"
+          },
+          "content": {
+            "type": "text",
+            "body": "A lamp."
+          }
+        }
+      ],
+      "$r2": [
+        {
+          "content": {
+            "type": "text",
+            "body": "Describe it."
+          }
+        },
+        {
+          "content": {
+            "type": "text"
+          }
+        }
+      ],
+      "$r3": [
+        {
+          "content": {
+            "type": "text",
+            "body": "Compare them."
+          }
+        },
+        {
+          "content": {
+            "type": "text"
+          }
+        }
+      ]
+    }
+  }
+}

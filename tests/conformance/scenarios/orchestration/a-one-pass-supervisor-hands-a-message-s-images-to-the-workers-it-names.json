@@ -1,0 +1,339 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "orchestration/a-one-pass-supervisor-hands-a-message-s-images-to-the-workers-it-names",
+  "title": "A Supervisor that names its media workers hands them the images of the message its team runs on in one pass, the other workers its author's words alone, then answers the original message with their results; an image without words asks the media workers only",
+  "rules": [
+    "§19.7.3"
+  ],
+  "requirements": [
+    "RK-19.7.3-004"
+  ],
+  "notes": "media_workers needs auto_delegate, a parallel team and refine_task false. Python: tests/orchestration/test_supervisor_media.py test_only_the_named_worker_sees_pixels; orchestration/strategies/supervisor/delegate.py _one_pass_delegate. Every model here sees images: the analyst reads none because the team does not name it. The child rooms keep the task's text only. orchestration/a-one-pass-supervisor-answers-alone-what-its-team-s-tasks-cannot-carry covers the default, no media worker.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "sup",
+        "type": "ai",
+        "agent": {
+          "role": "Coordinator"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "It is a red lamp."
+            },
+            {
+              "text": "A lamp again."
+            }
+          ],
+          "vision": true
+        }
+      },
+      {
+        "id": "viewer",
+        "type": "ai",
+        "agent": {
+          "role": "Viewer"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "A red lamp."
+            },
+            {
+              "text": "Still a lamp."
+            }
+          ],
+          "vision": true
+        }
+      },
+      {
+        "id": "analyst",
+        "type": "ai",
+        "agent": {
+          "role": "Analyst"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "They want a name."
+            }
+          ],
+          "vision": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "team",
+        "supervisor": {
+          "supervisor": "sup",
+          "workers": [
+            "viewer",
+            "analyst"
+          ],
+          "strategy": "parallel",
+          "auto_delegate": true,
+          "refine_task": false,
+          "media_workers": [
+            "viewer"
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "team"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "composite",
+          "parts": [
+            {
+              "type": "text",
+              "body": "What is this?"
+            },
+            {
+              "type": "media",
+              "url": "data:image/png;base64,AQIDBA==",
+              "mime_type": "image/png",
+              "filename": "lamp.png"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "media",
+          "url": "data:image/png;base64,AQIDBA==",
+          "mime_type": "image/png",
+          "filename": "lamp.png"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "viewer": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "What is this?"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "$any"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "analyst": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "What is this?",
+              "parts": null
+            }
+          ]
+        }
+      ],
+      "sup": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "What is this?"
+                },
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                },
+                {
+                  "text": {
+                    "$contains": [
+                      "[viewer]\n<worker_output>\nA red lamp.\n</worker_output>",
+                      "[analyst]\n<worker_output>\nThey want a name.\n</worker_output>"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "messages": [
+            "$any",
+            "$any",
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "image": "data:image/png;base64,AQIDBA==",
+                  "mime_type": "image/png"
+                },
+                {
+                  "text": {
+                    "$contains": "[viewer]\n<worker_output>\nStill a lamp.\n</worker_output>"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "timeline": {
+      "r1": [
+        {
+          "index": 0,
+          "content": {
+            "type": "composite"
+          }
+        },
+        {
+          "index": 1,
+          "source": {
+            "channel_id": "sup"
+          },
+          "content": {
+            "type": "text",
+            "body": "It is a red lamp."
+          },
+          "chain_depth": 1,
+          "responds_to": "r1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "type": "media"
+          }
+        },
+        {
+          "index": 3,
+          "source": {
+            "channel_id": "sup"
+          },
+          "content": {
+            "type": "text",
+            "body": "A lamp again."
+          },
+          "chain_depth": 1,
+          "responds_to": "r1#2"
+        }
+      ],
+      "$r1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "What is this?"
+          }
+        },
+        {
+          "content": {
+            "type": "text"
+          }
+        }
+      ],
+      "$r2": [
+        {
+          "content": {
+            "type": "text",
+            "body": "What is this?"
+          }
+        },
+        {
+          "content": {
+            "type": "text"
+          }
+        }
+      ],
+      "$r3": [
+        {
+          "content": {
+            "type": "text"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "viewer"
+          },
+          "content": {
+            "type": "text",
+            "body": "Still a lamp."
+          }
+        }
+      ]
+    }
+  }
+}

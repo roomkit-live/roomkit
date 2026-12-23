@@ -62,6 +62,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HTTP webhooks now require `roomkit-providers>=0.6.0` even when the application
   supplies a transport. Twilio WhatsApp uses the same package for both directions.
 
+### Added
+
+- `Supervisor(media_workers=[...])` names the workers handed a message's images
+  in a parallel one-pass team. The other workers read the words only. The
+  supervisor then answers the original message with the workers' results. An
+  image without words asks the named workers alone. By default the images of a
+  one-pass team still go to the supervisor alone.
+- `RoomKit.delegate(..., wait=True, images=[...])` hands images to the worker
+  on that turn only. References resolve through the parent room. The child room
+  and the status bus keep the text. Delegations in the background, with shared
+  channels or with a structured result refuse them.
+
 ### Deprecated
 
 - Public imports of migrated clients, their configurations and webhook readers
