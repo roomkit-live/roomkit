@@ -4333,7 +4333,7 @@
     "supports_vision": ["property"]
   },
   "roomkit.providers.llamacpp.LlamaCppConfig": {
-    "__init__": ["def", "*", "model", "context_size=8192", "gpu_layers=None", "max_tokens=1024", "enable_thinking=None", "binary=None", "variant=None", "cache_dir=None", "port=None", "startup_timeout=1800.0", "timeout=120.0", "extra_args=<factory>"]
+    "__init__": ["def", "*", "model", "context_size=8192", "gpu_layers=None", "max_tokens=4096", "enable_thinking=None", "binary=None", "variant=None", "cache_dir=None", "port=None", "startup_timeout=1800.0", "timeout=120.0", "extra_args=<factory>"]
   },
   "roomkit.providers.messenger.FacebookMessengerProvider": {
     "__init__": ["def", "config"],

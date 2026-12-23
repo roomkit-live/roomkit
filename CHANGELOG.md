@@ -82,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `LlamaCppConfig.max_tokens` defaults to 4096, up from 1024. Reasoning counts
+  against the limit, and a local model that always reasons could spend it all
+  before the answer. Pass `max_tokens=1024` to keep the previous limit.
+
 - OpenAI, Gemini, Jev and System One classifiers use the native clients in
   `roomkit-providers>=0.6.0`. The SDK keeps its model defaults. An explicit
   `client=` still uses the supplied Python SDK client and leaves it open.

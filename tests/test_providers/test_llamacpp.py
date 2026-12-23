@@ -119,6 +119,7 @@ def _ask() -> AIContext:
 class TestLlamaCppConfig:
     def test_model_is_the_only_required_field(self) -> None:
         config = LlamaCppConfig(model="org/repo-GGUF:Q4_K_M")
+        assert config.max_tokens == 4096
         assert config.context_size == 8192
         assert config.gpu_layers is None
         assert config.binary is None
