@@ -122,7 +122,7 @@ def _make_rnnoise():
         patch("ctypes.util.find_library", return_value="/fake/librnnoise.so"),
         patch("ctypes.CDLL", return_value=lib),
     ):
-        mod = load_private_copy("roomkit.voice.pipeline.denoiser.rnnoise", {})
+        mod = load_private_copy("roomkit_providers.pipeline.denoiser.rnnoise", {})
         return mod.RNNoiseDenoiserProvider(sample_rate=16000)
 
 
@@ -159,7 +159,7 @@ def _make_speex():
         patch("ctypes.util.find_library", return_value="/fake/libspeexdsp.so"),
         patch("ctypes.CDLL", return_value=lib),
     ):
-        mod = load_private_copy("roomkit.voice.pipeline.aec.speex", {})
+        mod = load_private_copy("roomkit_providers.pipeline.aec.speex", {})
         return mod.SpeexAECProvider()
 
 
@@ -188,7 +188,7 @@ def _make_webrtc():
     mod = SimpleNamespace(AudioProcessor=_FakeAudioProcessor)
     fakes = {"aec_audio_processing": mod}
     with patch.dict(sys.modules, fakes):
-        webrtc_mod = load_private_copy("roomkit.voice.pipeline.aec.webrtc", fakes)
+        webrtc_mod = load_private_copy("roomkit_providers.pipeline.aec.webrtc", fakes)
         provider = webrtc_mod.WebRTCAECProvider()
         provider.set_active(True)  # bypass is on until playback starts
         return provider
@@ -198,7 +198,7 @@ def _make_webrtc_denoiser():
     mod = SimpleNamespace(AudioProcessor=_FakeAudioProcessor)
     fakes = {"aec_audio_processing": mod}
     with patch.dict(sys.modules, fakes):
-        webrtc_mod = load_private_copy("roomkit.voice.pipeline.denoiser.webrtc", fakes)
+        webrtc_mod = load_private_copy("roomkit_providers.pipeline.denoiser.webrtc", fakes)
         return webrtc_mod.WebRTCNoiseSuppressorProvider()
 
 
@@ -238,7 +238,7 @@ def _make_sherpa_vad():
     )
     fakes = {"sherpa_onnx": mod}
     with patch.dict(sys.modules, fakes):
-        vad_mod = load_private_copy("roomkit.voice.pipeline.vad.sherpa_onnx", fakes)
+        vad_mod = load_private_copy("roomkit_providers.pipeline.vad.sherpa_onnx", fakes)
         return vad_mod.SherpaOnnxVADProvider(
             vad_mod.SherpaOnnxVADConfig(model="/fake.onnx", min_speech_duration_ms=0)
         )
@@ -267,7 +267,7 @@ def _make_sherpa_denoiser():
     )
     fakes = {"sherpa_onnx": mod}
     with patch.dict(sys.modules, fakes):
-        dn_mod = load_private_copy("roomkit.voice.pipeline.denoiser.sherpa_onnx", fakes)
+        dn_mod = load_private_copy("roomkit_providers.pipeline.denoiser.sherpa_onnx", fakes)
         return dn_mod.SherpaOnnxDenoiserProvider(
             dn_mod.SherpaOnnxDenoiserConfig(model="/fake.onnx", silence_threshold=0)
         )
@@ -304,7 +304,7 @@ def _make_sherpa_dpdfnet():
     )
     fakes = {"sherpa_onnx": mod}
     with patch.dict(sys.modules, fakes):
-        dn_mod = load_private_copy("roomkit.voice.pipeline.denoiser.sherpa_onnx", fakes)
+        dn_mod = load_private_copy("roomkit_providers.pipeline.denoiser.sherpa_onnx", fakes)
         return dn_mod.SherpaOnnxDenoiserProvider(
             dn_mod.SherpaOnnxDenoiserConfig(
                 model_type="dpdfnet", model="/fake.onnx", silence_threshold=0
@@ -335,7 +335,7 @@ def _make_aicoustics():
     )
     fakes = {"aic_sdk": mod}
     with patch.dict(sys.modules, fakes):
-        aic_mod = load_private_copy("roomkit.voice.pipeline.denoiser.aicoustics", fakes)
+        aic_mod = load_private_copy("roomkit_providers.pipeline.denoiser.aicoustics", fakes)
         return aic_mod.AICousticsDenoiserProvider()
 
 

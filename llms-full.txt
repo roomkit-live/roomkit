@@ -85,7 +85,7 @@ remain available during migration.
 ```bash
 pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install "roomkit-providers[sherpa-onnx]>=0.11.0"  # Local Sherpa-ONNX STT
-pip install "roomkit[sherpa-onnx]"  # Include the other local Sherpa-ONNX stages
+pip install "roomkit-providers[sherpa-pipeline]>=0.14.0"  # Include the other local Sherpa-ONNX stages
 pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3-ASR via Sherpa-ONNX
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
@@ -95,7 +95,7 @@ pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 
 ```bash
 pip install roomkit[elevenlabs]   # ElevenLabs TTS (cloud)
-pip install roomkit[sherpa-onnx]  # SherpaOnnx TTS (local, offline)
+pip install "roomkit-providers[sherpa-onnx]>=0.14.0"  # SherpaOnnx TTS (local, offline)
 pip install roomkit[gradium]      # Gradium TTS
 pip install roomkit[qwen-tts]     # Qwen3 TTS
 pip install roomkit[neutts]       # NeuTTS Mini 1, prepare weights separately
@@ -117,10 +117,10 @@ pip install roomkit[webtransport] # WebTransport backend
 ### Voice — Pipeline
 
 ```bash
-pip install roomkit[webrtc-aec]   # WebRTC echo cancellation
-pip install roomkit[aicoustics]   # ai|coustics denoiser
-pip install roomkit[rnnoise]      # librnnoise for RNNoise, when the system has none
-pip install roomkit[smart-turn]   # ML-based turn detection
+pip install "roomkit-providers[webrtc-aec]>=0.14.0"   # WebRTC echo cancellation
+pip install "roomkit-providers[aicoustics]>=0.14.0"   # ai|coustics denoiser
+pip install "roomkit-providers[rnnoise]>=0.14.0"      # librnnoise for RNNoise, when the system has none
+pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ```
 
 ### Realtime Voice (Speech-to-Speech)
@@ -4946,7 +4946,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
-| Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
+| Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit-providers[sherpa-onnx]` |
 | Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
 | Mock | `MockSTTProvider` | — | built-in |
 | Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.12.0` |
@@ -5068,7 +5068,7 @@ async def pin_language(event, ctx):
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
 | ElevenLabs | `ElevenLabsTTSProvider` | `ElevenLabsConfig` | `roomkit[elevenlabs]` |
-| SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit[sherpa-onnx]` |
+| SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit-providers[sherpa-onnx]` |
 | Gradium | `GradiumTTSProvider` | `GradiumTTSConfig` | `roomkit[gradium]` |
 | Qwen3 | `roomkit_providers.tts.qwen3.Qwen3TTSProvider` | `Qwen3TTSConfig` | `roomkit[qwen-tts]` |
 | NeuTTS Mini 1 | `roomkit_providers.tts.neutts.NeuTTSProvider` | `NeuTTSConfig` | `roomkit[neutts]` |
@@ -5120,7 +5120,7 @@ tts = FishAudioTTSProvider(FishAudioTTSConfig(api_key="...", voice="<voice id>",
 A voice is an index into `voices.bin` (`ff_siwis` is 30). It speaks 24 kHz.
 
 ```python
-from roomkit.voice.tts import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
+from roomkit_providers.tts.sherpa_onnx import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
 
 d = "kokoro-int8-multi-lang-v1_0"
 tts = SherpaOnnxTTSProvider(SherpaOnnxTTSConfig(
@@ -5258,7 +5258,7 @@ session = await channel.start_session(
 ```
 
 `kroko_fr` takes any French phrase of two words or more, with no training. It
-needs `roomkit[sherpa-onnx]` and `python -m roomkit.local_models download
+needs `roomkit-providers[sherpa-pipeline]` and `python -m roomkit.local_models download
 zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.
@@ -5456,6 +5456,17 @@ All stages are optional except VAD (required for speech detection). Stages in br
 
 ## Pipeline Configuration
 
+Keep `AudioPipelineConfig`, generic stages and mocks in `roomkit`. With
+`roomkit-providers>=0.14.0`, import each external stage and its configuration
+from the same package under `roomkit_providers.pipeline`. The previous
+imports warn and will be removed in a future release. Install only the
+engines you use. For TEN-VAD and DPDFNet, prepare the local files once.
+
+```bash
+python -m pip install "roomkit-providers[sherpa-pipeline]>=0.14.0"
+python -m roomkit.local_models download ten-vad dpdfnet2
+```
+
 ```python
 from roomkit import VoiceChannel
 from roomkit.voice.pipeline import AudioPipelineConfig, VADConfig
@@ -5535,9 +5546,9 @@ vad = MockVADProvider(events=[
 ])
 
 # Production: SherpaOnnx VAD (local, offline)
-from roomkit.voice.pipeline import SherpaOnnxVADConfig, SherpaOnnxVADProvider
+from roomkit_providers.pipeline.vad import SherpaOnnxVADConfig, SherpaOnnxVADProvider
 
-vad = SherpaOnnxVADProvider(SherpaOnnxVADConfig(threshold=0.5))
+vad = SherpaOnnxVADProvider(SherpaOnnxVADConfig.from_local_model("ten-vad", threshold=0.5))
 ```
 
 ### AEC (Acoustic Echo Cancellation)
@@ -5546,12 +5557,15 @@ Removes echo from the microphone signal caused by speaker output.
 
 ```python
 # Speex AEC
-from roomkit.voice.pipeline import SpeexAECProvider
+from roomkit_providers.pipeline.aec import SpeexAECProvider
 
 aec = SpeexAECProvider(sample_rate=16000, frame_size=160, filter_length=1024)
 
 # WebRTC AEC
-# pip install roomkit[webrtc-aec]
+# pip install "roomkit-providers[webrtc-aec]>=0.14.0"
+from roomkit_providers.pipeline.aec import WebRTCAECProvider
+
+aec = WebRTCAECProvider(sample_rate=16000)
 ```
 
 The pipeline feeds TTS audio as reference to the AEC via `process_outbound()`.
@@ -5584,34 +5598,50 @@ Gain state is isolated per stream, near-silence is not amplified, and a peak
 limiter prevents PCM clipping. Processed frames expose
 `metadata.gain_applied_db`. Backends declaring `NATIVE_AGC` skip this stage.
 
+WebRTC AGC2 runs in the Rust extension and accepts aligned mono or stereo
+PCM16 at 8, 16, 32, 44.1 or 48 kHz. The pipeline skips this stage when the
+backend advertises `NATIVE_AGC`. Leave `enable_agc` off when you also use a
+WebRTC echo canceller with this standalone gain stage.
+
+```python
+from roomkit.voice.pipeline import AudioPipelineConfig
+from roomkit_providers.pipeline.agc import WebRTCAGCProvider
+
+pipeline = AudioPipelineConfig(agc=WebRTCAGCProvider())
+```
+
 ### Denoiser
 
 Removes background noise from audio.
 
 ```python
 # Continuous WebRTC NS (same optional dependency as WebRTC AEC)
-from roomkit.voice.pipeline import WebRTCNoiseSuppressorProvider
+from roomkit_providers.pipeline.denoiser import WebRTCNoiseSuppressorProvider
 
 denoiser = WebRTCNoiseSuppressorProvider(sample_rate=24000)
 
-# RNNoise (local, CPU-based): the system librnnoise, else pip install roomkit[rnnoise]
-from roomkit.voice.pipeline import RNNoiseDenoiserProvider
+# RNNoise (local, CPU-based): the system librnnoise, else pip install "roomkit-providers[rnnoise]>=0.14.0"
+from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
 
 denoiser = RNNoiseDenoiserProvider()
 
-# ai|coustics Quail (cloud API)
-# pip install roomkit[aicoustics]
+# ai|coustics Quail with AIC_SDK_LICENSE in the environment
+# pip install "roomkit-providers[aicoustics]>=0.14.0"
+from roomkit_providers.pipeline.denoiser import AICousticsDenoiserProvider
+
+denoiser = AICousticsDenoiserProvider()
 
 # SherpaOnnx denoiser (local ONNX model)
-from roomkit.voice.pipeline import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
+from roomkit_providers.pipeline.denoiser import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
 
-denoiser = SherpaOnnxDenoiserProvider(SherpaOnnxDenoiserConfig())
+# python -m roomkit.local_models download gtcrn-simple
+denoiser = SherpaOnnxDenoiserProvider(SherpaOnnxDenoiserConfig.from_local_model("gtcrn-simple"))
 
 # DPDFNet through the same provider (sherpa-onnx 1.12.30+), streaming
-from roomkit.voice.pipeline import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
+from roomkit_providers.pipeline.denoiser import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
 
 denoiser = SherpaOnnxDenoiserProvider(
-    SherpaOnnxDenoiserConfig(model_type="dpdfnet", model="dpdfnet2.onnx")
+    SherpaOnnxDenoiserConfig.from_local_model("dpdfnet2")
 )
 ```
 
@@ -5688,7 +5718,11 @@ from roomkit.voice.pipeline.turn import MockTurnDetector
 turn = MockTurnDetector()
 
 # Production: Smart turn detection (ML-based)
-# pip install roomkit[smart-turn]
+# pip install "roomkit-providers[smart-turn]>=0.14.0"
+# python -m roomkit.local_models download smart-turn-v3.2-cpu
+from roomkit_providers.pipeline.turn import SmartTurnConfig, SmartTurnDetector
+
+turn = SmartTurnDetector(SmartTurnConfig.from_local_model("smart-turn-v3.2-cpu"))
 ```
 
 Turn detection accumulates transcription fragments until `is_complete=True`, then routes the combined text.
@@ -5734,14 +5768,11 @@ whose message is the download command. Other keywords override the model's
 settings:
 
 ```python
-from roomkit.voice.pipeline import (
-    AudioPipelineConfig,
-    SherpaOnnxVADConfig,
-    SherpaOnnxVADProvider,
-)
-from roomkit.voice.pipeline.turn import SmartTurnConfig, SmartTurnDetector
-from roomkit.voice.stt import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
-from roomkit.voice.tts import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
+from roomkit.voice.pipeline import AudioPipelineConfig
+from roomkit_providers.pipeline.vad import SherpaOnnxVADConfig, SherpaOnnxVADProvider
+from roomkit_providers.pipeline.turn import SmartTurnConfig, SmartTurnDetector
+from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
+from roomkit_providers.tts.sherpa_onnx import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
 
 stt = SherpaOnnxSTTProvider(SherpaOnnxSTTConfig.from_local_model("zipformer-en-2023-06-26"))
 tts = SherpaOnnxTTSProvider(
@@ -5975,7 +6006,7 @@ are fixed at setup. Temperature, client endpointing, preserved context and
 automatic reconnect are unavailable. `full_duplex` is false because Prism
 exposes turn boundaries and native tools. The microphone/speaker example
 `roomkit-examples/python/realtime/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
-`roomkit[rime,local-audio,webrtc-aec]`. The backend resamples its playback
+`roomkit[rime,local-audio] roomkit-providers[webrtc-aec]`. The backend resamples its playback
 reference from 24 to 16 kHz. Add the `console` extra and set `CONSOLE=1` to
 enable the voice dashboard; it closes with the session. Without AEC the
 example mutes capture during playback;
@@ -9526,7 +9557,7 @@ from roomkit.providers.rcs import MockRCSProvider
 
 ```python
 # Each module loads, with the vendor SDK it needs, on first use of its name.
-from roomkit.voice.stt import SherpaOnnxSTTProvider
+from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTProvider
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
 from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
@@ -9547,7 +9578,8 @@ from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.openai import OpenAIRealtimeProvider
 from roomkit.providers.xai import XAIRealtimeProvider
 from roomkit.voice.realtime import WebSocketRealtimeTransport
-from roomkit.voice import RNNoiseDenoiserProvider, SpeexAECProvider
+from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
+from roomkit_providers.pipeline.aec import SpeexAECProvider
 ```
 
 ### Voice Mocks

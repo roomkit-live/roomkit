@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
+from roomkit_providers.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
 from roomkit_providers.stt.azure_mai import AzureMAISTTConfig
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig
 from roomkit_providers.stt.gradium import GradiumSTTConfig
@@ -29,7 +30,6 @@ from roomkit.providers.anam.config import AnamConfig
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.video.vision.gemini import GeminiVisionConfig
 from roomkit.video.vision.openai import OpenAIVisionConfig
-from roomkit.voice.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
 
 _CANARY = "s3cr3t-canary-value"
 

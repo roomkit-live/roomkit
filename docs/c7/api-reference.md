@@ -463,7 +463,7 @@ from roomkit.providers.rcs import MockRCSProvider
 
 ```python
 # Each module loads, with the vendor SDK it needs, on first use of its name.
-from roomkit.voice.stt import SherpaOnnxSTTProvider
+from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTProvider
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
 from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
@@ -484,7 +484,8 @@ from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.openai import OpenAIRealtimeProvider
 from roomkit.providers.xai import XAIRealtimeProvider
 from roomkit.voice.realtime import WebSocketRealtimeTransport
-from roomkit.voice import RNNoiseDenoiserProvider, SpeexAECProvider
+from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
+from roomkit_providers.pipeline.aec import SpeexAECProvider
 ```
 
 ### Voice Mocks

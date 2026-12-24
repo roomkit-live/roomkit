@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Move vendor-specific audio stages to `roomkit-providers>=0.14.0`.
+  Import the stage and its configuration from `roomkit_providers.pipeline`
+  under `aec`, `denoiser`, `vad` or `turn`. The previous imports warn
+  before removal. The SDK retains the pipeline, generic stages and mocks.
+  Use the `sherpa-pipeline` extra for VAD and denoising.
+
 - Import speech from `roomkit_providers.tts.gemini` and managed voices
   from `roomkit_providers.tts.gemini_library` with providers 0.13.0. The
   old imports warn. Use `ProviderError` for service errors and

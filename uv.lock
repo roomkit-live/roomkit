@@ -1936,15 +1936,15 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "click", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "filelock", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "fsspec", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "hf-xet", marker = "(platform_machine == 'AMD64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'AMD64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'AMD64' and extra != 'extra-7-roomkit-qwen-tts') or (platform_machine == 'aarch64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'aarch64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'aarch64' and extra != 'extra-7-roomkit-qwen-tts') or (platform_machine == 'amd64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'amd64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'amd64' and extra != 'extra-7-roomkit-qwen-tts') or (platform_machine == 'arm64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'arm64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'arm64' and extra != 'extra-7-roomkit-qwen-tts') or (platform_machine == 'x86_64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'x86_64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'x86_64' and extra != 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "httpx", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "packaging", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "pyyaml", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "tqdm", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "typing-extensions", marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "click", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "filelock", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "fsspec", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "hf-xet", marker = "(python_full_version < '3.14' and platform_machine == 'AMD64' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and platform_machine == 'AMD64' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version < '3.14' and platform_machine == 'aarch64' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and platform_machine == 'aarch64' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version < '3.14' and platform_machine == 'amd64' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and platform_machine == 'amd64' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version < '3.14' and platform_machine == 'arm64' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and platform_machine == 'arm64' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version < '3.14' and platform_machine == 'x86_64' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'amd64' and platform_machine != 'arm64' and platform_machine != 'x86_64' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'amd64' and platform_machine != 'arm64' and platform_machine != 'x86_64' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'amd64' and platform_machine != 'arm64' and platform_machine != 'x86_64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine == 'AMD64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'AMD64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'aarch64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'aarch64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'amd64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'amd64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'arm64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'arm64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'x86_64' and extra == 'extra-7-roomkit-all') or (platform_machine == 'x86_64' and extra == 'extra-7-roomkit-neutts') or (platform_machine == 'AMD64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine == 'aarch64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine == 'amd64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine == 'arm64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine == 'x86_64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "httpx", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "packaging", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "pyyaml", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "tqdm", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "typing-extensions", marker = "(python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/3e/9b/ddf3d02a8681f1b9ce52fda03d755dad6b74c4f8172304c4c8d2975450f9/huggingface_hub-1.27.0.tar.gz", hash = "sha256:c1fed40ea82a6b41b477f5243546549b792ae0a93abcea608cff66089bf8f8df", size = 942668, upload-time = "2026-08-07T12:48:05.161Z" }
 wheels = [
@@ -2117,7 +2117,7 @@ name = "julius"
 version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "torch", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
+    { name = "torch", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1d/c6/5c2aea2b11ead1680bb5b17c996def31f8ccade471cada37cdb93855e06f/julius-0.2.8.tar.gz", hash = "sha256:d691e651200930affea4f6c849c26e95fec846087281ae3d1a7757eac90253d5", size = 48081, upload-time = "2026-06-03T16:05:34.52Z" }
 wheels = [
@@ -2758,7 +2758,7 @@ name = "mlx"
 version = "0.32.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "mlx-metal", marker = "(python_full_version < '3.14' and sys_platform == 'darwin') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform == 'darwin' and extra != 'extra-7-roomkit-all') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "mlx-metal", marker = "(python_full_version < '3.13' and sys_platform == 'darwin') or (python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and sys_platform == 'darwin' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-all' and extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/38/f7/5664e13821491559c953494e6705c818203d6880d713a0c22e12bead9564/mlx-0.32.2-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:77217798a2b036bae9f213b851d4cde4581893787c9964458b7d471f86036bd6", size = 619370, upload-time = "2026-08-25T10:31:44.235Z" },
@@ -4406,7 +4406,7 @@ name = "pyobjc-framework-cocoa"
 version = "12.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyobjc-core" },
+    { name = "pyobjc-core", marker = "sys_platform == 'darwin' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/75/76/49c6da2c6a831020b4854ba20079d5a1030474bffc776b7b73c2eeff8c15/pyobjc_framework_cocoa-12.2.2.tar.gz", hash = "sha256:c96c0ef69a71afbbb0e6a7d594b455c5fe47d62e0db376ee7a2b4b828c16ace9", size = 3132831, upload-time = "2026-08-11T19:44:02.288Z" }
 wheels = [
@@ -4424,8 +4424,8 @@ name = "pyobjc-framework-quartz"
 version = "12.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyobjc-core" },
-    { name = "pyobjc-framework-cocoa" },
+    { name = "pyobjc-core", marker = "sys_platform == 'darwin' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/35/b1/426a37c7ae37280b3ffca2571fb48f211946aee2f4ca31a603ed1943c4a7/pyobjc_framework_quartz-12.2.2.tar.gz", hash = "sha256:810f97b210cfd93704d240860286dfd6df09f9f1c52525fc5c2166723aea3f9e", size = 3218295, upload-time = "2026-08-11T19:45:15.189Z" }
 wheels = [
@@ -5003,7 +5003,7 @@ acp = [
     { name = "agent-client-protocol" },
 ]
 aicoustics = [
-    { name = "aic-sdk" },
+    { name = "roomkit-providers", extra = ["aicoustics"] },
 ]
 all = [
     { name = "agent-client-protocol" },
@@ -5020,23 +5020,18 @@ all = [
     { name = "librosa" },
     { name = "mcp" },
     { name = "numpy" },
-    { name = "onnxruntime" },
     { name = "openai" },
     { name = "opencv-python-headless" },
     { name = "phonenumbers" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" } },
     { name = "prompt-toolkit" },
-    { name = "pyrnnoise" },
     { name = "redis" },
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
-    { name = "roomkit-providers", extra = ["opentelemetry"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "sherpa-onnx" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l'" },
+    { name = "roomkit-providers", extra = ["opentelemetry", "rnnoise", "sherpa-pipeline", "smart-turn"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "sounddevice" },
     { name = "tiktoken" },
-    { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" } },
     { name = "twilio" },
     { name = "typesafe-sdk" },
     { name = "uvicorn" },
@@ -5102,10 +5097,8 @@ dev = [
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
-    { name = "roomkit-providers", extra = ["opentelemetry"] },
+    { name = "roomkit-providers", extra = ["opentelemetry", "sherpa-pipeline"] },
     { name = "ruff" },
-    { name = "sherpa-onnx" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "twilio" },
     { name = "ty" },
     { name = "typesafe-sdk" },
@@ -5237,9 +5230,7 @@ qwen-ai = [
     { name = "roomkit-providers" },
 ]
 qwen-asr = [
-    { name = "roomkit-providers" },
-    { name = "sherpa-onnx" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-providers", extra = ["sherpa-pipeline"] },
 ]
 qwen-tts = [
     { name = "roomkit-providers", extra = ["qwen-tts"], marker = "extra == 'extra-7-roomkit-qwen-tts'" },
@@ -5266,8 +5257,7 @@ rime = [
     { name = "websockets" },
 ]
 rnnoise = [
-    { name = "av" },
-    { name = "pyrnnoise" },
+    { name = "roomkit-providers", extra = ["rnnoise"] },
 ]
 rtp = [
     { name = "aiortp" },
@@ -5279,18 +5269,14 @@ screen-input = [
     { name = "pyautogui" },
 ]
 sherpa-onnx = [
-    { name = "roomkit-providers" },
-    { name = "sherpa-onnx" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-providers", extra = ["sherpa-pipeline"] },
 ]
 sip = [
     { name = "aiortp" },
     { name = "aiosipua", extra = ["rtp"] },
 ]
 smart-turn = [
-    { name = "numpy" },
-    { name = "onnxruntime" },
-    { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "roomkit-providers", extra = ["smart-turn"], marker = "extra == 'extra-7-roomkit-smart-turn' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts')" },
 ]
 sources = [
     { name = "roomkit-providers" },
@@ -5325,7 +5311,7 @@ vui = [
     { name = "roomkit-providers", extra = ["vui"] },
 ]
 webrtc-aec = [
-    { name = "aec-audio-processing" },
+    { name = "roomkit-providers", extra = ["webrtc-aec"] },
 ]
 websocket = [
     { name = "websockets" },
@@ -5350,11 +5336,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aec-audio-processing", marker = "extra == 'webrtc-aec'", specifier = ">=0.1" },
     { name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'all'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'dev'", specifier = ">=0.11.0,<0.13" },
-    { name = "aic-sdk", marker = "extra == 'aicoustics'", specifier = ">=2.1" },
     { name = "aioquic", marker = "extra == 'webtransport'", specifier = ">=1.0" },
     { name = "aiortc", marker = "extra == 'all'", specifier = ">=1.6" },
     { name = "aiortc", marker = "extra == 'fastrtc'", specifier = ">=1.6" },
@@ -5369,11 +5353,9 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'all'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'dev'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.29" },
-    { name = "av", marker = "extra == 'all'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'all'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "av", marker = "extra == 'anam'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "av", marker = "extra == 'fastrtc'", specifier = ">=12.0.0,!=19.1.0" },
-    { name = "av", marker = "extra == 'rnnoise'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'video'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.7" },
     { name = "buzzkit", marker = "extra == 'buzz'", specifier = ">=0.3.2" },
@@ -5412,10 +5394,7 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'anam'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'fastrtc'", specifier = ">=1.26,<2.5" },
     { name = "numpy", marker = "extra == 'local-audio'", specifier = ">=1.26" },
-    { name = "numpy", marker = "extra == 'smart-turn'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'video'", specifier = ">=1.26" },
-    { name = "onnxruntime", marker = "extra == 'all'", specifier = ">=1.20" },
-    { name = "onnxruntime", marker = "extra == 'smart-turn'", specifier = ">=1.20" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'dev'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3,<4" },
@@ -5437,8 +5416,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pynacl", marker = "extra == 'dev'", specifier = ">=1.5" },
     { name = "pynacl", marker = "extra == 'pynacl'", specifier = ">=1.5" },
-    { name = "pyrnnoise", marker = "extra == 'all'", specifier = ">=0.4.3" },
-    { name = "pyrnnoise", marker = "extra == 'rnnoise'", specifier = ">=0.4.3" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0" },
@@ -5460,6 +5437,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.8.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.9.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure-speech'", specifier = ">=0.13.0" },
@@ -5469,8 +5447,9 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'deepseek'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", marker = "extra == 'elevenlabs'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fish-audio'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fluxions'", specifier = ">=0.13.0" },
@@ -5491,11 +5470,10 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'polargrid'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.12.0" },
-    { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'rime'", specifier = ">=0.13.0" },
-    { name = "roomkit-providers", marker = "extra == 'sherpa-onnx'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'sources'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.6.0" },
@@ -5504,6 +5482,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'whatsapp-personal'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", extras = ["neutts"], marker = "extra == 'neutts'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", extras = ["opentelemetry"], marker = "extra == 'all'", specifier = ">=0.7.0" },
     { name = "roomkit-providers", extras = ["opentelemetry"], marker = "extra == 'dev'", specifier = ">=0.7.0" },
@@ -5511,23 +5490,22 @@ requires-dist = [
     { name = "roomkit-providers", extras = ["pocket-tts"], marker = "extra == 'pocket-tts'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", extras = ["pyroscope"], marker = "extra == 'pyroscope'", specifier = ">=0.7.0" },
     { name = "roomkit-providers", extras = ["qwen-tts"], marker = "extra == 'qwen-tts'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", extras = ["rnnoise"], marker = "extra == 'all'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["rnnoise"], marker = "extra == 'rnnoise'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'all'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'dev'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'qwen-asr'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'sherpa-onnx'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["smart-turn"], marker = "extra == 'all'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["smart-turn"], marker = "extra == 'smart-turn'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", extras = ["vui"], marker = "extra == 'vui'", specifier = ">=0.13.0" },
+    { name = "roomkit-providers", extras = ["webrtc-aec"], marker = "extra == 'webrtc-aec'", specifier = ">=0.14.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
-    { name = "sherpa-onnx", marker = "extra == 'all'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx", marker = "extra == 'dev'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx", marker = "extra == 'qwen-asr'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx", marker = "extra == 'sherpa-onnx'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' and extra == 'all'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' and extra == 'dev'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' and extra == 'qwen-asr'", specifier = "==2.0.4" },
-    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' and extra == 'sherpa-onnx'", specifier = "==2.0.4" },
     { name = "sounddevice", marker = "extra == 'all'", specifier = ">=0.4" },
     { name = "sounddevice", marker = "extra == 'local-audio'", specifier = ">=0.4" },
     { name = "soxr", marker = "extra == 'buzz'", specifier = ">=0.4" },
     { name = "tiktoken", marker = "extra == 'all'", specifier = ">=0.7" },
     { name = "tiktoken", marker = "extra == 'realtime-openai'", specifier = ">=0.7" },
-    { name = "transformers", marker = "extra == 'all'", specifier = ">=5.5" },
-    { name = "transformers", marker = "extra == 'smart-turn'", specifier = ">=5.5" },
     { name = "twilio", marker = "extra == 'all'", specifier = ">=9.0" },
     { name = "twilio", marker = "extra == 'dev'", specifier = ">=9.0" },
     { name = "twilio", marker = "extra == 'providers'", specifier = ">=9.0" },
@@ -5556,7 +5534,7 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.13.0"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -5564,14 +5542,17 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/43/db/ff43d905b57f7b498c7dcc730093866aafe434a49b0714ab9283c6c491d2/roomkit_providers-0.13.0.tar.gz", hash = "sha256:1e7e0d12f1e9422014998bb57e3935ae774e813ca1f42760853d315310c128a2", size = 4376994, upload-time = "2026-12-24T18:50:38.613Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/ec/6499b5777d126bab1b73a69aca6e694a9fff661f0e97b7a6f211f9d78f4b/roomkit_providers-0.14.0.tar.gz", hash = "sha256:e73cbb4577d32b4e49a1e9aa3ac91e708e6f83b572571a58ccf70a060e64e4af", size = 4418035, upload-time = "2026-12-24T21:06:27.754Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f6/77/d92bf53d28dead06913e2d1db6b2954c61723ca5f6f252ea8e24bb2866f3/roomkit_providers-0.13.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:9d1fc9077824d65b7ea6a2c10c976082e8be26b7981799c18100f5158597ecd6", size = 73517840, upload-time = "2026-12-24T18:50:30.26Z" },
-    { url = "https://files.pythonhosted.org/packages/92/b7/14199a58e21a0409f35be9e5546809788221e7da574891663ef2dc7616c4/roomkit_providers-0.13.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:03cbfef40f88be8f3a7b45eb2366f3c974dccbf5ca0dc72fb7c142d8f3e64a88", size = 48219657, upload-time = "2026-12-24T18:50:33.619Z" },
-    { url = "https://files.pythonhosted.org/packages/73/81/718b30ae03b49c5f266c8835f6dcc8c1bdb1e169580233df114b0e8d0a02/roomkit_providers-0.13.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:102086768e0be07b5f4576b409677db0f6795774be4fa544a5f888d1b88d3d55", size = 52017368, upload-time = "2026-12-24T18:50:36.414Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/f7/d8125ebc62a9ce51b6657239c92d3ee7adbf4cedcd6a0eb014e35f4b9c5a/roomkit_providers-0.14.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:3faa0bd5d3083b62e041d8a83abd9e51431ebc9cbf88ad99ff58aada75ccbc2b", size = 73818869, upload-time = "2026-12-24T21:06:19.705Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/24/3734febd7ee0346434569b86eeddcaa854a4ebb641476d048bc3708bc3b9/roomkit_providers-0.14.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:42729a0867818a544c43138fe279a47ad0364f5c046b9abc033d07317924ff41", size = 48540801, upload-time = "2026-12-24T21:06:22.786Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/90/5ea7cf9e60b6d73fdefdaf599682260d3d77110bd97c5d716244a0b2e56d/roomkit_providers-0.14.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:486752b8f2b281293daf40baaf5d44e56ea1e0d5ead27cfd5dd60428ca95435f", size = 52392132, upload-time = "2026-12-24T21:06:25.531Z" },
 ]
 
 [package.optional-dependencies]
+aicoustics = [
+    { name = "aic-sdk" },
+]
 neutts = [
     { name = "neutts" },
 ]
@@ -5588,8 +5569,23 @@ pyroscope = [
 qwen-tts = [
     { name = "qwen-tts" },
 ]
+rnnoise = [
+    { name = "av" },
+    { name = "pyrnnoise" },
+]
+sherpa-pipeline = [
+    { name = "sherpa-onnx" },
+    { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+]
+smart-turn = [
+    { name = "onnxruntime" },
+    { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" } },
+]
 vui = [
     { name = "vui-tts", marker = "python_full_version < '3.13' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+]
+webrtc-aec = [
+    { name = "aec-audio-processing" },
 ]
 
 [[package]]
@@ -6189,7 +6185,7 @@ version = "0.22.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub", version = "0.36.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-7-roomkit-qwen-tts'" },
-    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-neutts' or extra != 'extra-7-roomkit-qwen-tts' or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/73/6f/f80cfef4a312e1fb34baf7d85c72d4411afde10978d4657f8cdd811d3ccc/tokenizers-0.22.2.tar.gz", hash = "sha256:473b83b915e547aa366d1eee11806deaf419e17be16310ac0a14077f1e28f917", size = 372115, upload-time = "2026-01-05T10:45:15.988Z" }
 wheels = [
@@ -6400,15 +6396,15 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "pyyaml" },
-    { name = "regex" },
-    { name = "safetensors" },
-    { name = "tokenizers" },
-    { name = "tqdm" },
-    { name = "typer" },
+    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "numpy", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "packaging", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "pyyaml", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "regex", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "safetensors", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "tokenizers", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "tqdm", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "typer", marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-smart-turn') or extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a6/3f/d89353267d511e18f137dfd7769d07837350c11b88408ce1dfe2e93e56c7/transformers-5.15.0.tar.gz", hash = "sha256:bbf98f57b2ddd7c4ecbccfa2c0069017aa6fd01cc204bd50cbc0eeadcf2a13b8", size = 9377983, upload-time = "2026-08-10T10:27:23.261Z" }
 wheels = [
@@ -6484,10 +6480,10 @@ name = "typer"
 version = "0.27.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "annotated-doc" },
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "rich" },
-    { name = "shellingham" },
+    { name = "annotated-doc", marker = "python_full_version < '3.14' or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-qwen-tts' or extra == 'extra-7-roomkit-smart-turn'" },
+    { name = "colorama", marker = "(python_full_version < '3.14' and sys_platform == 'win32') or (sys_platform == 'win32' and extra == 'extra-7-roomkit-all') or (sys_platform == 'win32' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform == 'win32' and extra == 'extra-7-roomkit-smart-turn') or (sys_platform != 'win32' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'win32' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'win32' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "rich", marker = "python_full_version < '3.14' or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-qwen-tts' or extra == 'extra-7-roomkit-smart-turn'" },
+    { name = "shellingham", marker = "python_full_version < '3.14' or extra == 'extra-7-roomkit-all' or extra == 'extra-7-roomkit-qwen-tts' or extra == 'extra-7-roomkit-smart-turn'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ae/40/4a3db7990d1f62a53182aa96eaef57aeb2886a27f90a195bc66713565d31/typer-0.27.1.tar.gz", hash = "sha256:a79bef8469a79c45498e7b814ecf8d603cc7644e9acbd9e19cac0334240b18df", size = 203994, upload-time = "2026-08-03T14:41:03.438Z" }
 wheels = [
@@ -6642,23 +6638,23 @@ name = "vui-tts"
 version = "1.2.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "einops", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "httpx", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "huggingface-hub", version = "0.36.2", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-7-roomkit-qwen-tts'" },
-    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-all') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra != 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-neutts') or (extra != 'extra-7-roomkit-all' and extra != 'extra-7-roomkit-qwen-tts') or (extra != 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "julius", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "mlx", marker = "(python_full_version < '3.14' and platform_machine == 'arm64' and sys_platform == 'darwin') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine == 'arm64' and sys_platform == 'darwin' and extra != 'extra-7-roomkit-all') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
-    { name = "numpy", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "pydantic", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "safetensors", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "soundfile", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "tiktoken", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "tokenizers", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "torch", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "torchaudio", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "torchcodec", marker = "python_full_version < '3.14' or extra != 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts')" },
-    { name = "transformers", version = "4.57.3", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-7-roomkit-qwen-tts'" },
-    { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-all') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra != 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-neutts') or (extra != 'extra-7-roomkit-all' and extra != 'extra-7-roomkit-qwen-tts') or (extra != 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "einops", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "httpx", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "huggingface-hub", version = "0.36.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.13' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "huggingface-hub", version = "1.27.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-all') or (python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "julius", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "mlx", marker = "(python_full_version < '3.13' and platform_machine == 'arm64' and sys_platform == 'darwin') or (python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-all' and extra != 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (platform_machine != 'arm64' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (sys_platform != 'darwin' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "numpy", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "pydantic", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "safetensors", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "soundfile", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "tiktoken", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "tokenizers", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "torch", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "torchaudio", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "torchcodec", marker = "python_full_version < '3.13' or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-all') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-neutts') or (python_full_version == '3.13.*' and extra != 'extra-7-roomkit-qwen-tts') or (python_full_version == '3.13.*' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (python_full_version >= '3.14' and extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "transformers", version = "4.57.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.13' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.14' and extra == 'extra-7-roomkit-all') or (python_full_version < '3.14' and extra == 'extra-7-roomkit-neutts') or (python_full_version < '3.14' and extra != 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ff/23/f7c7adeda1b4abb06f7a1232afe813a1976672cb42dff29daa9433a76274/vui_tts-1.2.3.tar.gz", hash = "sha256:54b68e409be2212852aea055c3352d2a3de8c6d028703edff24ca0687810ce9c", size = 2335330, upload-time = "2026-10-10T11:01:34.419Z" }
 wheels = [

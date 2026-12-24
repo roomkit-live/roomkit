@@ -386,7 +386,6 @@ from roomkit.video.pipeline.filter import (
     MockFaceTouchFilter,
 )
 from roomkit.voice.pipeline.agc.simple import SimpleAGCProvider
-from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.reasoning import (
     AgentReasoningBackend,
@@ -455,10 +454,12 @@ if TYPE_CHECKING:
     )
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
+    from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "WebRTCNoiseSuppressorProvider": "roomkit.voice.pipeline.denoiser.webrtc",
             "GeminiClassifier": "roomkit.classifiers",
             "JevClassifier": "roomkit.classifiers",
             "LlamaCppClassifier": "roomkit.classifiers",
@@ -913,6 +914,9 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "WebRTCNoiseSuppressorProvider": (
+            "roomkit_providers.pipeline.denoiser.WebRTCNoiseSuppressorProvider"
+        ),
         "CerebrasAIProvider": "roomkit_providers.llm.cerebras.Cerebras",
         "CerebrasConfig": "roomkit_providers.llm.cerebras.CerebrasConfig",
         "GeminiClassifier": "roomkit_providers.classifiers.gemini.GeminiClassifier",

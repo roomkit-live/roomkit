@@ -15,6 +15,9 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from roomkit_providers.pipeline.denoiser.sherpa_onnx import SherpaOnnxDenoiserConfig
+from roomkit_providers.pipeline.turn.smart_turn import SmartTurnConfig
+from roomkit_providers.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig
 from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig
 from roomkit_providers.tts.sherpa_onnx import SherpaOnnxTTSConfig
 
@@ -40,9 +43,6 @@ from roomkit.local_models import (
     local_model_dir,
 )
 from roomkit.local_models.__main__ import main
-from roomkit.voice.pipeline.denoiser.sherpa_onnx import SherpaOnnxDenoiserConfig
-from roomkit.voice.pipeline.turn.smart_turn import SmartTurnConfig
-from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig
 from tests.environment_proxies import set_proxy_environment
 
 CONFIG_OF_KIND = {

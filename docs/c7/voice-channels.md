@@ -68,7 +68,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
-| Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
+| Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit-providers[sherpa-onnx]` |
 | Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
 | Mock | `MockSTTProvider` | — | built-in |
 | Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.12.0` |
@@ -190,7 +190,7 @@ async def pin_language(event, ctx):
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
 | ElevenLabs | `ElevenLabsTTSProvider` | `ElevenLabsConfig` | `roomkit[elevenlabs]` |
-| SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit[sherpa-onnx]` |
+| SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit-providers[sherpa-onnx]` |
 | Gradium | `GradiumTTSProvider` | `GradiumTTSConfig` | `roomkit[gradium]` |
 | Qwen3 | `roomkit_providers.tts.qwen3.Qwen3TTSProvider` | `Qwen3TTSConfig` | `roomkit[qwen-tts]` |
 | NeuTTS Mini 1 | `roomkit_providers.tts.neutts.NeuTTSProvider` | `NeuTTSConfig` | `roomkit[neutts]` |
@@ -242,7 +242,7 @@ tts = FishAudioTTSProvider(FishAudioTTSConfig(api_key="...", voice="<voice id>",
 A voice is an index into `voices.bin` (`ff_siwis` is 30). It speaks 24 kHz.
 
 ```python
-from roomkit.voice.tts import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
+from roomkit_providers.tts.sherpa_onnx import SherpaOnnxTTSConfig, SherpaOnnxTTSProvider
 
 d = "kokoro-int8-multi-lang-v1_0"
 tts = SherpaOnnxTTSProvider(SherpaOnnxTTSConfig(
@@ -380,7 +380,7 @@ session = await channel.start_session(
 ```
 
 `kroko_fr` takes any French phrase of two words or more, with no training. It
-needs `roomkit[sherpa-onnx]` and `python -m roomkit.local_models download
+needs `roomkit-providers[sherpa-pipeline]` and `python -m roomkit.local_models download
 zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.

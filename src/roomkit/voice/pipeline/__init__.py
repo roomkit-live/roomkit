@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
-from roomkit.voice.pipeline.aec import AECProvider, MockAECProvider, SpeexAECProvider
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit.voice.pipeline.aec import AECProvider, MockAECProvider
 from roomkit.voice.pipeline.agc import AGCConfig, AGCProvider, MockAGCProvider, SimpleAGCProvider
 from roomkit.voice.pipeline.backchannel import (
     ENGLISH_BACKCHANNELS,
@@ -23,15 +24,9 @@ from roomkit.voice.pipeline.config import (
 )
 from roomkit.voice.pipeline.debug_taps import PipelineDebugTaps
 from roomkit.voice.pipeline.denoiser import (
-    AICousticsDenoiserConfig,
-    AICousticsDenoiserProvider,
     DenoiserProvider,
     MockDenoiserProvider,
     PlaybackDenoiserProvider,
-    RNNoiseDenoiserProvider,
-    SherpaOnnxDenoiserConfig,
-    SherpaOnnxDenoiserProvider,
-    WebRTCNoiseSuppressorProvider,
 )
 from roomkit.voice.pipeline.diarization import (
     DiarizationProvider,
@@ -75,8 +70,6 @@ from roomkit.voice.pipeline.vad import (
     DenoisedVADProvider,
     EnergyVADProvider,
     MockVADProvider,
-    SherpaOnnxVADConfig,
-    SherpaOnnxVADProvider,
     VADConfig,
     VADEvent,
     VADEventType,
@@ -84,11 +77,35 @@ from roomkit.voice.pipeline.vad import (
 )
 
 if TYPE_CHECKING:
+    from roomkit.voice.pipeline.aec.speex import SpeexAECProvider
+    from roomkit.voice.pipeline.denoiser.aicoustics import (
+        AICousticsDenoiserConfig,
+        AICousticsDenoiserProvider,
+    )
+    from roomkit.voice.pipeline.denoiser.rnnoise import RNNoiseDenoiserProvider
+    from roomkit.voice.pipeline.denoiser.sherpa_onnx import (
+        SherpaOnnxDenoiserConfig,
+        SherpaOnnxDenoiserProvider,
+    )
+    from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
     from roomkit.voice.pipeline.mixer.numpy import NumpyMixerProvider
+    from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig, SherpaOnnxVADProvider
 else:
     # NumpyMixerProvider loads on first use: numpy is optional.
     __getattr__ = lazy_exports(
-        __name__, {"NumpyMixerProvider": "roomkit.voice.pipeline.mixer.numpy"}
+        __name__,
+        {
+            "AICousticsDenoiserConfig": "roomkit.voice.pipeline.denoiser.aicoustics",
+            "AICousticsDenoiserProvider": "roomkit.voice.pipeline.denoiser.aicoustics",
+            "RNNoiseDenoiserProvider": "roomkit.voice.pipeline.denoiser.rnnoise",
+            "SherpaOnnxDenoiserConfig": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
+            "SherpaOnnxDenoiserProvider": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
+            "SherpaOnnxVADConfig": "roomkit.voice.pipeline.vad.sherpa_onnx",
+            "SherpaOnnxVADProvider": "roomkit.voice.pipeline.vad.sherpa_onnx",
+            "SpeexAECProvider": "roomkit.voice.pipeline.aec.speex",
+            "WebRTCNoiseSuppressorProvider": "roomkit.voice.pipeline.denoiser.webrtc",
+            "NumpyMixerProvider": "roomkit.voice.pipeline.mixer.numpy",
+        },
     )
 
 __all__ = [
@@ -164,3 +181,24 @@ __all__ = [
     "MockTurnDetector",
     "MockVADProvider",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "AICousticsDenoiserConfig": "roomkit_providers.pipeline.denoiser.AICousticsDenoiserConfig",
+        "AICousticsDenoiserProvider": (
+            "roomkit_providers.pipeline.denoiser.AICousticsDenoiserProvider"
+        ),
+        "RNNoiseDenoiserProvider": "roomkit_providers.pipeline.denoiser.RNNoiseDenoiserProvider",
+        "SherpaOnnxDenoiserConfig": "roomkit_providers.pipeline.denoiser.SherpaOnnxDenoiserConfig",
+        "SherpaOnnxDenoiserProvider": (
+            "roomkit_providers.pipeline.denoiser.SherpaOnnxDenoiserProvider"
+        ),
+        "SherpaOnnxVADConfig": "roomkit_providers.pipeline.vad.SherpaOnnxVADConfig",
+        "SherpaOnnxVADProvider": "roomkit_providers.pipeline.vad.SherpaOnnxVADProvider",
+        "SpeexAECProvider": "roomkit_providers.pipeline.aec.SpeexAECProvider",
+        "WebRTCNoiseSuppressorProvider": (
+            "roomkit_providers.pipeline.denoiser.WebRTCNoiseSuppressorProvider"
+        ),
+    },
+)

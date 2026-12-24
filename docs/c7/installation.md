@@ -29,7 +29,7 @@ remain available during migration.
 ```bash
 pip install "roomkit-providers>=0.9.0"     # Deepgram STT (cloud)
 pip install "roomkit-providers[sherpa-onnx]>=0.11.0"  # Local Sherpa-ONNX STT
-pip install "roomkit[sherpa-onnx]"  # Include the other local Sherpa-ONNX stages
+pip install "roomkit-providers[sherpa-pipeline]>=0.14.0"  # Include the other local Sherpa-ONNX stages
 pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3-ASR via Sherpa-ONNX
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
@@ -39,7 +39,7 @@ pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
 
 ```bash
 pip install roomkit[elevenlabs]   # ElevenLabs TTS (cloud)
-pip install roomkit[sherpa-onnx]  # SherpaOnnx TTS (local, offline)
+pip install "roomkit-providers[sherpa-onnx]>=0.14.0"  # SherpaOnnx TTS (local, offline)
 pip install roomkit[gradium]      # Gradium TTS
 pip install roomkit[qwen-tts]     # Qwen3 TTS
 pip install roomkit[neutts]       # NeuTTS Mini 1, prepare weights separately
@@ -61,10 +61,10 @@ pip install roomkit[webtransport] # WebTransport backend
 ### Voice — Pipeline
 
 ```bash
-pip install roomkit[webrtc-aec]   # WebRTC echo cancellation
-pip install roomkit[aicoustics]   # ai|coustics denoiser
-pip install roomkit[rnnoise]      # librnnoise for RNNoise, when the system has none
-pip install roomkit[smart-turn]   # ML-based turn detection
+pip install "roomkit-providers[webrtc-aec]>=0.14.0"   # WebRTC echo cancellation
+pip install "roomkit-providers[aicoustics]>=0.14.0"   # ai|coustics denoiser
+pip install "roomkit-providers[rnnoise]>=0.14.0"      # librnnoise for RNNoise, when the system has none
+pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ```
 
 ### Realtime Voice (Speech-to-Speech)

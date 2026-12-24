@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.base import (
     AudioReceivedCallback,
@@ -108,13 +109,7 @@ from roomkit.voice.pipeline import (
     RecordingResult,
     RecordingTrigger,
     ResamplerProvider,
-    RNNoiseDenoiserProvider,
-    SherpaOnnxDenoiserConfig,
-    SherpaOnnxDenoiserProvider,
-    SherpaOnnxVADConfig,
-    SherpaOnnxVADProvider,
     SimpleAGCProvider,
-    SpeexAECProvider,
     TurnContext,
     TurnDecision,
     TurnDetector,
@@ -124,7 +119,6 @@ from roomkit.voice.pipeline import (
     VADEventType,
     VADProvider,
     WavFileRecorder,
-    WebRTCNoiseSuppressorProvider,
 )
 from roomkit.voice.speech_gate import SpeechGate
 from roomkit.voice.stt.base import STTProvider
@@ -164,11 +158,26 @@ from roomkit.voice.wake import (
 
 if TYPE_CHECKING:
     from roomkit.voice.auth import AuthCallback, auth_context
+    from roomkit.voice.pipeline.aec.speex import SpeexAECProvider
+    from roomkit.voice.pipeline.denoiser.rnnoise import RNNoiseDenoiserProvider
+    from roomkit.voice.pipeline.denoiser.sherpa_onnx import (
+        SherpaOnnxDenoiserConfig,
+        SherpaOnnxDenoiserProvider,
+    )
+    from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
     from roomkit.voice.pipeline.mixer.numpy import NumpyMixerProvider
+    from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig, SherpaOnnxVADProvider
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "RNNoiseDenoiserProvider": "roomkit.voice.pipeline.denoiser.rnnoise",
+            "SherpaOnnxDenoiserConfig": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
+            "SherpaOnnxDenoiserProvider": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
+            "SherpaOnnxVADConfig": "roomkit.voice.pipeline.vad.sherpa_onnx",
+            "SherpaOnnxVADProvider": "roomkit.voice.pipeline.vad.sherpa_onnx",
+            "SpeexAECProvider": "roomkit.voice.pipeline.aec.speex",
+            "WebRTCNoiseSuppressorProvider": "roomkit.voice.pipeline.denoiser.webrtc",
             "AuthCallback": "roomkit.voice.auth",
             "NumpyMixerProvider": "roomkit.voice.pipeline.mixer.numpy",
             "auth_context": "roomkit.voice.auth",
@@ -828,3 +837,21 @@ def get_webtransport_backend() -> type:
     from roomkit.voice.backends.webtransport import WebTransportBackend
 
     return WebTransportBackend
+
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "RNNoiseDenoiserProvider": "roomkit_providers.pipeline.denoiser.RNNoiseDenoiserProvider",
+        "SherpaOnnxDenoiserConfig": "roomkit_providers.pipeline.denoiser.SherpaOnnxDenoiserConfig",
+        "SherpaOnnxDenoiserProvider": (
+            "roomkit_providers.pipeline.denoiser.SherpaOnnxDenoiserProvider"
+        ),
+        "SherpaOnnxVADConfig": "roomkit_providers.pipeline.vad.SherpaOnnxVADConfig",
+        "SherpaOnnxVADProvider": "roomkit_providers.pipeline.vad.SherpaOnnxVADProvider",
+        "SpeexAECProvider": "roomkit_providers.pipeline.aec.SpeexAECProvider",
+        "WebRTCNoiseSuppressorProvider": (
+            "roomkit_providers.pipeline.denoiser.WebRTCNoiseSuppressorProvider"
+        ),
+    },
+)

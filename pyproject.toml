@@ -66,16 +66,8 @@ polargrid = ["roomkit-providers>=0.6.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["roomkit-providers>=0.6.0", "typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["roomkit-providers>=0.9.0"]
-# `sherpa-onnx-core` holds the native libraries (onnxruntime included) that
-# `sherpa-onnx` requires since 1.12.26. Every sherpa-onnx wheel declares it
-# except `linux_armv7l`, which bundles them; uv locks one wheel's metadata for
-# all platforms, reads that one, and the lock would install no core anywhere.
-# The STT provider and the other local stages share the 2.0.4 C ABI.
-sherpa-onnx = [
-    "roomkit-providers>=0.13.0",
-    "sherpa-onnx==2.0.4",
-    "sherpa-onnx-core==2.0.4; platform_machine != 'armv7l'",
-]
+# Recognition, synthesis and pipeline stages use the same 2.0.4 C ABI.
+sherpa-onnx = ["roomkit-providers[sherpa-pipeline]>=0.14.0"]
 elevenlabs = ["roomkit-providers>=0.13.0"]
 qwen-tts = ["roomkit-providers[qwen-tts]>=0.13.0"]
 # Kept for existing install commands. Qwen3-ASR is an offline Sherpa model.
@@ -105,15 +97,9 @@ fastrtc = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
-aicoustics = ["aic-sdk>=2.1"]
-# The librnnoise RNNoiseDenoiserProvider loads, for machines without the system
-# package. Only the native library inside the wheel is loaded; pyrnnoise's own
-# dependencies (audiolab, matplotlib) are installed but never imported. Each
-# release ships a macOS wheel for the newest macOS only (0.4.4+: macOS 26); the
-# floor stays at 0.4.3 so pip still finds a wheel for macOS 15.
-# pyrnnoise installs PyAV, whose 19.1.0 is excluded as in "video".
-rnnoise = ["pyrnnoise>=0.4.3", "av!=19.1.0"]
-webrtc-aec = ["aec-audio-processing>=0.1"]
+aicoustics = ["roomkit-providers[aicoustics]>=0.14.0"]
+rnnoise = ["roomkit-providers[rnnoise]>=0.14.0"]
+webrtc-aec = ["roomkit-providers[webrtc-aec]>=0.14.0"]
 local-audio = ["sounddevice>=0.4", "numpy>=1.26"]
 local-video = ["opencv-python-headless>=4.8"]
 screen-capture = ["mss>=9.0"]
@@ -155,7 +141,7 @@ mistral-voice = ["roomkit-providers>=0.13.0"]
 rime = ["roomkit-providers>=0.13.0", "websockets>=14.2"]
 opentelemetry = ["roomkit-providers[opentelemetry]>=0.7.0"]
 pyroscope = ["roomkit-providers[pyroscope]>=0.7.0"]
-smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]
+smart-turn = ["roomkit-providers[smart-turn]>=0.14.0"]
 telegram = ["roomkit-providers>=0.6.0"]
 teams = ["roomkit-providers>=0.6.0"]
 discord = ["roomkit-providers>=0.6.0"]
@@ -189,7 +175,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.13.0",
+    "roomkit-providers>=0.14.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -213,7 +199,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.13.0",
+    "roomkit-providers>=0.14.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

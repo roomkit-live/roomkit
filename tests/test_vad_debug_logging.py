@@ -1,15 +1,13 @@
-"""Tests for VAD debug logging in SherpaOnnxVADProvider and EnergyVADProvider."""
+"""Tests for VAD debug logging in EnergyVADProvider."""
 
 from __future__ import annotations
 
 import logging
 import struct
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.pipeline.vad.energy import EnergyVADProvider
-from tests.private_module import load_private_copy
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -36,162 +34,6 @@ def _speech(
     sample_rate: int = 16000,
 ) -> AudioFrame:
     return _make_frame(amplitude=amplitude, n_samples=n_samples, sample_rate=sample_rate)
-
-
-def _mock_sherpa_module() -> MagicMock:
-    return MagicMock()
-
-
-def _make_sherpa_provider(
-    sherpa_mock: MagicMock,
-    detector_mock: MagicMock,
-    **config_kwargs: Any,
-) -> Any:
-    """Create a SherpaOnnxVADProvider with mocked sherpa_onnx."""
-    sherpa_mock.VoiceActivityDetector.return_value = detector_mock
-    fakes = {"sherpa_onnx": sherpa_mock}
-    with patch.dict("sys.modules", fakes):
-        vad_mod = load_private_copy("roomkit.voice.pipeline.vad.sherpa_onnx", fakes)
-
-        cfg = vad_mod.SherpaOnnxVADConfig(**config_kwargs)
-        provider = vad_mod.SherpaOnnxVADProvider(cfg)
-        provider._sherpa = sherpa_mock
-        return provider
-
-
-# ---------------------------------------------------------------------------
-# SherpaOnnxVADProvider debug logging
-# ---------------------------------------------------------------------------
-
-
-class TestSherpaOnnxDebugLogging:
-    def test_logs_summary_after_50_frames(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.is_speech_detected.return_value = False
-        detector.empty.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(50):
-                vad.process(_silence(), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 1
-        assert "state=idle" in vad_messages[0]
-        assert "is_speech=0/50" in vad_messages[0]
-
-    def test_no_log_before_50_frames(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.is_speech_detected.return_value = False
-        detector.empty.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(49):
-                vad.process(_silence(), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 0
-
-    def test_speech_count_tracked(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.empty.return_value = True
-
-        # 30 speech frames then 20 silence frames = 50 total
-        speech_flags = [True] * 30 + [False] * 20
-        detector.is_speech_detected.side_effect = speech_flags
-
-        vad = _make_sherpa_provider(sherpa, detector, silence_threshold_ms=10000, speech_pad_ms=0)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for i in range(50):
-                frame = _speech() if i < 30 else _silence()
-                vad.process(frame, "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 1
-        assert "is_speech=30/50" in vad_messages[0]
-
-    def test_rms_values_in_summary(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.is_speech_detected.return_value = False
-        detector.empty.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(50):
-                vad.process(_speech(amplitude=500), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 1
-        assert "rms_avg=500" in vad_messages[0]
-        assert "rms_max=500" in vad_messages[0]
-
-    def test_reset_clears_debug_counters(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.is_speech_detected.return_value = False
-        detector.empty.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector)
-
-        # Feed 30 frames then reset
-        for _ in range(30):
-            vad.process(_silence(), "s1")
-        vad.reset("s1")
-
-        # Now feed 50 more — should log exactly once (not carry over from before)
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(50):
-                vad.process(_silence(), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 1
-        assert "is_speech=0/50" in vad_messages[0]
-
-    def test_speaking_state_shown(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.empty.return_value = True
-        # All speech so we stay in speaking state
-        detector.is_speech_detected.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector, silence_threshold_ms=10000, speech_pad_ms=0)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(50):
-                vad.process(_speech(), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 1
-        assert "state=speaking" in vad_messages[0]
-
-    def test_multiple_summaries(self, caplog: Any) -> None:
-        sherpa = _mock_sherpa_module()
-        detector = MagicMock()
-        detector.is_speech_detected.return_value = False
-        detector.empty.return_value = True
-
-        vad = _make_sherpa_provider(sherpa, detector)
-
-        with caplog.at_level(logging.DEBUG, logger="roomkit.voice.pipeline.vad.sherpa_onnx"):
-            for _ in range(120):
-                vad.process(_silence(), "s1")
-
-        vad_messages = [r.message for r in caplog.records if "VAD: state=" in r.message]
-        assert len(vad_messages) == 2
-
-
-# ---------------------------------------------------------------------------
-# EnergyVADProvider debug logging
-# ---------------------------------------------------------------------------
 
 
 class TestEnergyDebugLogging:
