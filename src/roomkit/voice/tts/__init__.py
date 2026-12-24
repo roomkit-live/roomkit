@@ -176,6 +176,11 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "GrokTTSConfig": "roomkit_providers.tts.grok.GrokTTSConfig",
+        "GrokTTSProvider": "roomkit_providers.tts.grok.GrokTTSProvider",
+        "RimeTTSError": "roomkit.providers.ai.ProviderError",
+        "RimeTTSConfig": "roomkit_providers.tts.rime.RimeTTSConfig",
+        "RimeTTSProvider": "roomkit_providers.tts.rime.RimeTTSProvider",
         "VoxtralTTSError": "roomkit.providers.ai.ProviderError",
         "VoxtralTTSConfig": "roomkit_providers.tts.voxtral.VoxtralTTSConfig",
         "VoxtralTTSProvider": "roomkit_providers.tts.voxtral.VoxtralTTSProvider",

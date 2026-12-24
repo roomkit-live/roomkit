@@ -54,10 +54,6 @@ from roomkit.voice.tts import (
     ElevenLabsTTSProvider,
     FishAudioTTSConfig,
     FishAudioTTSProvider,
-    GrokTTSConfig,
-    GrokTTSProvider,
-    RimeTTSConfig,
-    RimeTTSProvider,
 )
 from tests.environment_proxies import set_proxy_environment
 from tests.voice_video_source_providers import refusing_url
@@ -307,14 +303,6 @@ _OPENINGS: dict[str, Opening] = {
     "fish-audio-tts-stream": _opens(
         lambda: FishAudioTTSProvider(FishAudioTTSConfig(api_key="k")),
         lambda provider: _drained(provider.synthesize_stream_input(_texts())),
-    ),
-    "grok-tts-stream": _opens(
-        lambda: GrokTTSProvider(GrokTTSConfig(api_key="k")),
-        lambda provider: _drained(provider.synthesize_stream_input(_texts())),
-    ),
-    "rime-tts": _opens(
-        lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
-        lambda provider: provider.synthesize("Hello."),
     ),
     "websocket-avatar": _avatar_feeds,
     "anam-realtime": _anam_realtime_connects,

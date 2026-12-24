@@ -8799,10 +8799,10 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.GrokTTSConfig": {
-    "__init__": ["def", "api_key", "voice_id='eve'", "language='en'", "codec='pcm'", "sample_rate=24000", "bit_rate=128000", "base_url='https://api.x.ai/v1'", "ws_url='wss://api.x.ai/v1/tts'", "timeout=60.0", "connect_timeout=5.0"]
+    "__init__": ["def", "*", "api_key", "voice_id='eve'", "language='en'", "codec='pcm'", "sample_rate=24000", "bit_rate=128000", "base_url='https://api.x.ai/v1'", "ws_url='wss://api.x.ai/v1/tts'", "timeout=60", "connect_timeout=5"]
   },
   "roomkit.voice.tts.GrokTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],
@@ -8943,13 +8943,10 @@
     "__init__": ["def", "ref_audio", "ref_text"]
   },
   "roomkit.voice.tts.RimeTTSConfig": {
-    "__init__": ["def", "api_key", "model='coda'", "voice_id='astra'", "language='en'", "sample_rate=16000", "time_scale_factor=1.0", "timeout_s=60.0", "connect_timeout_s=10.0", "websocket_url=None"]
-  },
-  "roomkit.voice.tts.RimeTTSError": {
-    "__init__": ["def", "message", "*", "kind='protocol'", "request_id=None"]
+    "__init__": ["def", "*", "api_key", "model='coda'", "voice_id='astra'", "language='en'", "sample_rate=16000", "time_scale_factor=1", "timeout_s=60.0", "connect_timeout_s=10.0", "websocket_url=None"]
   },
   "roomkit.voice.tts.RimeTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],

@@ -18,6 +18,7 @@ from roomkit_providers.stt.deepgram import DeepgramSTTConfig
 from roomkit_providers.stt.gradium import GradiumSTTConfig
 from roomkit_providers.stt.rime import RimeSTTConfig
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig
+from roomkit_providers.tts.grok import GrokTTSConfig
 
 from roomkit.conference.livekit import LiveKitConfig
 from roomkit.providers.anam.config import AnamConfig
@@ -29,7 +30,6 @@ from roomkit.voice.tts.elevenlabs import ElevenLabsConfig
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig
 from roomkit.voice.tts.gemini import GeminiTTSConfig
 from roomkit.voice.tts.gradium import GradiumTTSConfig
-from roomkit.voice.tts.grok import GrokTTSConfig
 
 _CANARY = "s3cr3t-canary-value"
 

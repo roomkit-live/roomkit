@@ -6,25 +6,18 @@ in roomkit-providers.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx2
 import pytest
 
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
-from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
-from roomkit.voice.tts.rime import RimeTTSConfig, RimeTTSProvider
 
 _FAILURES: dict[str, type[httpx2.TransportError]] = {
     "connect-error": httpx2.ConnectError,
     "read-timeout": httpx2.ReadTimeout,
 }
-
-
-async def _drain(chunks: AsyncIterator[Any]) -> None:
-    async for _ in chunks:
-        pass
 
 
 # Each call: the provider, the call, and the requests answered before the
@@ -41,29 +34,7 @@ _CALLS: dict[str, _Call] = {
         lambda p: p.list_voices(),
         {},
     ),
-    "grok.synthesize": (
-        lambda: GrokTTSProvider(GrokTTSConfig(api_key="k")),
-        lambda p: p.synthesize("Hi."),
-        {},
-    ),
-    "grok.synthesize_stream": (
-        lambda: GrokTTSProvider(GrokTTSConfig(api_key="k")),
-        lambda p: _drain(p.synthesize_stream("Hi.")),
-        {},
-    ),
-    "rime.list_voices": (
-        lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
-        lambda p: p.list_voices(),
-        {},
-    ),
 }
-
-# The calls that raise their response's status error.
-_RAISE_THE_STATUS = [
-    "grok.synthesize",
-    "grok.synthesize_stream",
-    "rime.list_voices",
-]
 
 
 def _client_answering(
@@ -114,17 +85,3 @@ async def test_a_call_without_an_answer_raises_httpx2s_error(
         await _run(case)
 
     assert paths
-
-
-@pytest.mark.parametrize("case", _RAISE_THE_STATUS)
-async def test_a_refused_call_raises_httpx2s_status_error(
-    case: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _client_answering(
-        monkeypatch, _CALLS[case][2], lambda request: httpx2.Response(500, json={"error": "no"})
-    )
-
-    with pytest.raises(httpx2.HTTPStatusError) as raised:
-        await _run(case)
-
-    assert raised.value.response.status_code == 500

@@ -7,10 +7,10 @@ import os
 
 import pytest
 from roomkit_providers.stt.rime import RimeSTTConfig, RimeSTTProvider
+from roomkit_providers.tts.rime import RimeTTSConfig, RimeTTSProvider
 
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime import RimeRealtimeConfig, RimeRealtimeProvider
-from roomkit.voice.tts import RimeTTSConfig, RimeTTSProvider
 
 pytestmark = pytest.mark.skipif(not os.environ.get("RIME_API_KEY"), reason="RIME_API_KEY not set")
 

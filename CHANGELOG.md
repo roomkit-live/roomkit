@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- Azure Speech, Fluxions and Voxtral synthesis now require
+- Azure Speech, Fluxions, Grok, Rime and Voxtral synthesis now require
   `roomkit-providers>=0.13.0`. Pass `api_key=` by name. Catch
   `roomkit.providers.ai.ProviderError` for service errors. The old
-  `VoxtralTTSError` and `AzureSpeechTTSError` names warn on import.
+  `RimeTTSError`, `VoxtralTTSError` and `AzureSpeechTTSError` names warn on import.
 
 - The `neutts` extra now installs NeuTTS Mini 1. Cache Mini weights first.
   Remove Nano/Air settings and replace `NeuTTSVoiceConfig` and its getter

@@ -37,6 +37,7 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
+from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
 
 from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
 from roomkit.models.delivery import InboundMessage, InboundResult
@@ -79,7 +80,6 @@ from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
-from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL, llama_config
 from tests.conftest import make_event
 from tests.environment_proxies import (

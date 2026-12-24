@@ -2,7 +2,7 @@
 
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
-first pass left out (RMK-149): Grok and Fish Audio TTS, OpenAI and Gemini vision,
+first pass left out (RMK-149): Fish Audio TTS, OpenAI and Gemini vision,
 the WebSocket avatar
 (three clients), the SSE source and Gemini TTS. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
@@ -33,7 +33,6 @@ from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
-from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.http_timeout_fakes import RecordingAsyncClient, read_and_close
 
 # Distinctive on purpose: equal values would let a swapped connect/read pass.
@@ -53,11 +52,6 @@ async def _never_emit(message: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Builders: one per client construction site outside ``providers/``
 # ---------------------------------------------------------------------------
-
-
-async def _grok_tts() -> Any:
-    provider = GrokTTSProvider(GrokTTSConfig(api_key="k", **_TIMEOUTS))
-    return await read_and_close(provider._get_client())
 
 
 async def _fish_audio_tts() -> Any:
@@ -197,7 +191,6 @@ async def _gemini_image() -> Any:
 
 
 CASES: dict[str, tuple[Builder, float | None]] = {
-    "grok-tts": (_grok_tts, TIMEOUT),
     "fish-audio-tts": (_fish_audio_tts, TIMEOUT),
     "openai-vision": (_openai_vision, TIMEOUT),
     "websocket-avatar-start": (_avatar_start, TIMEOUT),
@@ -239,7 +232,6 @@ async def test_client_timeout_splits_connect_from_read(case: str) -> None:
 # The configs outside providers/; tests/test_providers/test_http_timeouts.py
 # holds those of providers/ but Gemini's.
 CONFIGS: list[tuple[type[Any], dict[str, Any]]] = [
-    (GrokTTSConfig, {"api_key": "k"}),
     (OpenAIVisionConfig, {}),
     (GeminiTTSConfig, {"api_key": "k"}),
     (GeminiVisionConfig, {"api_key": "k"}),

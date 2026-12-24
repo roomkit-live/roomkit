@@ -106,6 +106,8 @@ from roomkit_providers.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 from roomkit_providers.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit_providers.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
+from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
+from roomkit_providers.tts.rime import RimeTTSConfig, RimeTTSProvider
 from roomkit_providers.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 
 
@@ -120,6 +122,8 @@ async def build_and_close_all():
     speech = AzureSpeechTTSConfig(api_key=secrets.token_hex(16), region="westus")
     providers.append(AzureSpeechTTSProvider(speech))
     providers.append(FluxionsTTSProvider(FluxionsTTSConfig(api_key=secrets.token_hex(16))))
+    providers.append(GrokTTSProvider(GrokTTSConfig(api_key=secrets.token_hex(16))))
+    providers.append(RimeTTSProvider(RimeTTSConfig(api_key=secrets.token_hex(16))))
     providers.append(VoxtralTTSProvider(VoxtralTTSConfig(api_key=secrets.token_hex(16))))
     providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(GeminiSTTProvider(GeminiSTTConfig(api_key=secrets.token_hex(16))))

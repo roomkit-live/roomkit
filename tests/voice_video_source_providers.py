@@ -2,14 +2,6 @@
 client RoomKit builds on httpx2, each built as an integrator builds it and its
 client opened, for the tests that walk all of them (RMK-2376).
 
-The TTS and STT providers build their client on first use, which
-``_get_client()`` (``_http_client()`` for STT) stands in for. The others build
-one for a call: Rime's ``list_voices()``, the SSE source's ``start()`` for each
-connection, the avatar's ``start()`` beside the one it keeps. Those calls go to
-a loopback port nothing listens on, so no request leaves the machine: Rime's
-listing and the source's start fail on the refused connection, the avatar's
-start logs it and starts all the same, then stops.
-
 Each entry builds the object and opens its client; ``close()`` closes it.
 """
 
@@ -27,10 +19,7 @@ import pytest
 
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
-from roomkit.voice.tts import rime
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
-from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
-from roomkit.voice.tts.rime import RimeTTSConfig, RimeTTSProvider
 
 
 @contextmanager
@@ -53,15 +42,6 @@ def refusing_url() -> Iterator[str]:
 
 async def _first_use(provider: Any, opens: str = "_get_client") -> Any:
     getattr(provider, opens)()
-    return provider
-
-
-async def _rime_lists_voices() -> Any:
-    provider = RimeTTSProvider(RimeTTSConfig(api_key="k"))
-    with refusing_url() as url, pytest.MonkeyPatch.context() as patch:
-        patch.setattr(rime, "_VOICES_URL", f"{url}/voices")
-        with pytest.raises(httpx2.ConnectError):
-            await provider.list_voices()
     return provider
 
 
@@ -88,8 +68,6 @@ async def _avatar_starts() -> Any:
 
 VOICE_VIDEO_SOURCE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
     "fish-audio-tts": lambda: _first_use(FishAudioTTSProvider(FishAudioTTSConfig(api_key="k"))),
-    "grok-tts": lambda: _first_use(GrokTTSProvider(GrokTTSConfig(api_key="k"))),
-    "rime-tts": _rime_lists_voices,
     "sse-source": _sse_starts,
     "websocket-avatar": _avatar_starts,
 }
