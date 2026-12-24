@@ -97,6 +97,7 @@ from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
 from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
+from roomkit_providers.stt.azure_mai import AzureMAISTTConfig, AzureMAISTTProvider
 from roomkit_providers.stt.rime import RimeSTTConfig, RimeSTTProvider
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
@@ -112,6 +113,10 @@ async def build_and_close_all():
     # Native STT providers own their transports.
     providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(GradiumSTTProvider(GradiumSTTConfig(api_key=secrets.token_hex(16))))
+    azure = AzureMAISTTConfig(
+        endpoint="https://resource.services.ai.azure.com", api_key=secrets.token_hex(16)
+    )
+    providers.append(AzureMAISTTProvider(azure))
     providers.append(RimeSTTProvider(RimeSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(VoxtralSTTProvider(VoxtralSTTConfig(api_key=secrets.token_hex(16))))
     providers.append(MetaSttProvider(MetaSttConfig(api_key=secrets.token_hex(16))))
@@ -135,7 +140,7 @@ def test_httpx2_and_native_clients_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "24"
+    assert proc.stdout.strip() == "25"
 
 
 def test_sdk_contracts_do_not_load_vendor_configs() -> None:

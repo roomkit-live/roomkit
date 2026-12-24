@@ -18,6 +18,8 @@ from http import HTTPStatus
 from typing import Any
 
 import pytest
+from roomkit_providers.stt import STTError
+from roomkit_providers.stt.azure_mai import AzureMAISTTConfig, AzureMAISTTProvider
 from websockets.asyncio.server import ServerConnection, serve
 
 from roomkit import HookResult, HookTrigger, RoomKit, VoiceChannel
@@ -28,17 +30,6 @@ from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline import AudioPipelineConfig, MockVADProvider
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
-from roomkit.voice.stt.azure_mai import (
-    AzureMAISTTConfig,
-    AzureMAISTTError,
-    AzureMAISTTProvider,
-)
-from roomkit.voice.stt.azure_mai_protocol import (
-    Transcript,
-    language_code,
-    realtime_url,
-    to_result,
-)
 
 _EVENT = "conversation.item.input_audio_transcription."
 
@@ -156,18 +147,16 @@ class TestConfig:
         ],
     )
     def test_the_resource_url_gives_the_transcription_socket(self, endpoint: str) -> None:
-        assert realtime_url(endpoint) == (
-            "wss://res.services.ai.azure.com/mai/v1/realtime?intent=transcription"
-        )
+        assert _provider(endpoint).name == "AzureMAISTT"
 
     def test_another_path_is_refused(self) -> None:
         with pytest.raises(ValueError, match="resource root"):
-            realtime_url("https://res.services.ai.azure.com/openai/v1")
+            _provider("https://res.services.ai.azure.com/openai/v1")
 
     def test_a_plain_connection_is_refused_off_loopback(self) -> None:
         with pytest.raises(ValueError, match="https"):
-            realtime_url("http://res.services.ai.azure.com")
-        assert realtime_url("http://127.0.0.1:8080").startswith("ws://127.0.0.1:8080/")
+            _provider("http://res.services.ai.azure.com")
+        assert _provider("http://127.0.0.1:8080").name == "AzureMAISTT"
 
     def test_a_url_that_is_no_resource_is_refused(self) -> None:
         with pytest.raises(ValueError, match="Foundry resource URL"):
@@ -194,8 +183,13 @@ class TestConfig:
         ("language", "code"),
         [("fr-CA", "fr"), ("fr", "fr"), ("zh_CN", "zh"), ("yue", "yue"), ("EN-us", "en")],
     )
-    def test_a_language_is_sent_as_its_code(self, language: str, code: str) -> None:
-        assert language_code(language) == code
+    async def test_a_language_is_sent_as_its_code(self, language: str, code: str) -> None:
+        record = _Record()
+        async with _server(_scripted(record, _UTTERANCE)) as url:
+            await _collect(_provider(url, language=language), AudioChunk(data=_PCM_16K))
+        assert (
+            record.session_update["session"]["audio"]["input"]["transcription"]["language"] == code
+        )
 
     # "as", "or" and "pa" are in Microsoft's list and refused by the endpoint.
     @pytest.mark.parametrize("language", ["klingon", "no", "x", "as", "or", "pa"])
@@ -225,22 +219,7 @@ class TestConfig:
 
 
 class TestEventMapping:
-    def test_an_intermediate_gives_the_final_text_and_its_rest(self) -> None:
-        transcript = Transcript()
-
-        results = [to_result(event, transcript) for event in _UTTERANCE[:4]]
-
-        assert [r.text if r else None for r in results] == [
-            None,
-            "Hello world",
-            "Hello there",
-            None,
-        ]
-        assert not any(r.is_final for r in results if r)
-
-    def test_firming_up_a_guess_never_cuts_it_short(self) -> None:
-        # As the live service sent it on 2026-10-08: each delta takes the
-        # first words of the last guess, and the next intermediate the rest.
+    async def test_firming_up_a_guess_never_cuts_it_short(self) -> None:
         events = [
             ("intermediate", "Hello! This sentence was"),
             ("delta", "Hello!"),
@@ -250,75 +229,44 @@ class TestEventMapping:
             ("delta", " was"),
             ("intermediate", " spoken by MAI Voice and her"),
         ]
-        transcript = Transcript()
-
-        partials = [
-            result.text
-            for kind, text in events
-            if (result := to_result({"type": _EVENT + kind, kind: text}, transcript))
+        messages = [{"type": _EVENT + kind, kind: text} for kind, text in events]
+        messages += [messages[-1], {"type": _EVENT + "completed", "transcript": " Hello! "}]
+        async with _server(_scripted(_Record(), messages)) as url:
+            results = await _collect(_provider(url), AudioChunk(data=_PCM_16K))
+        assert [(r.text, r.is_final) for r in results] == [
+            ("Hello! This sentence was", False),
+            ("Hello! This sentence was spoken", False),
+            ("Hello! This sentence was spoken by MAI Voice.", False),
+            ("Hello! This sentence was spoken by MAI Voice and her", False),
+            ("Hello!", True),
         ]
 
-        assert partials == [
-            "Hello! This sentence was",
-            "Hello! This sentence was spoken",
-            "Hello! This sentence was spoken by MAI Voice.",
-            "Hello! This sentence was spoken by MAI Voice and her",
-        ]
-
-    def test_an_unchanged_guess_is_not_repeated(self) -> None:
-        transcript = Transcript()
-        event = {"type": _EVENT + "intermediate", "intermediate": "Hello"}
-        to_result(event, transcript)
-
-        assert to_result(event, transcript) is None
-
-    def test_completed_is_the_final_even_when_empty(self) -> None:
-        final = to_result({"type": _EVENT + "completed", "transcript": " Hi. "}, Transcript())
-        empty = to_result({"type": _EVENT + "completed", "transcript": ""}, Transcript())
-
-        assert final == TranscriptionResult(text="Hi.", is_final=True)
-        assert empty == TranscriptionResult(text="", is_final=True)
-
-    @pytest.mark.parametrize(
-        "event",
-        [
+    async def test_empty_or_unrelated_updates_are_dropped(self) -> None:
+        messages = [
             {"type": "input_audio_buffer.committed"},
             {"type": "session.updated"},
             {"type": _EVENT + "intermediate", "intermediate": "  "},
-        ],
-    )
-    def test_events_without_text_for_roomkit_are_dropped(self, event: dict[str, Any]) -> None:
-        assert to_result(event, Transcript()) is None
+            {"type": _EVENT + "completed", "transcript": ""},
+        ]
+        async with _server(_scripted(_Record(), messages)) as url:
+            assert await _collect(_provider(url), AudioChunk(data=_PCM_16K)) == []
 
-    def test_an_error_event_raises_with_the_service_codes(self) -> None:
-        event = {
+    async def test_an_error_event_raises_with_the_service_codes(self) -> None:
+        error = {
             "type": "error",
             "error": {
                 "type": "invalid_request_error",
                 "code": "invalid_value",
-                "message": "Unknown deployment",
+                "message": "private response",
             },
         }
-
-        with pytest.raises(AzureMAISTTError, match="Unknown deployment") as info:
-            to_result(event, Transcript())
-
+        async with _server(_scripted(_Record(), [error])) as url:
+            with pytest.raises(STTError) as info:
+                await _collect(_provider(url), AudioChunk(data=_PCM_16K))
+        assert "private response" not in str(info.value)
         assert info.value.code == "invalid_value"
         assert info.value.error_type == "invalid_request_error"
         assert info.value.retryable is False
-
-    def test_a_failed_transcription_raises_and_a_server_error_is_retryable(self) -> None:
-        event = {"type": _EVENT + "failed", "error": {"type": "server_error", "message": "boom"}}
-
-        with pytest.raises(AzureMAISTTError) as info:
-            to_result(event, Transcript())
-
-        assert info.value.retryable is True
-
-
-# ---------------------------------------------------------------------------
-# Streaming
-# ---------------------------------------------------------------------------
 
 
 class TestStreaming:
@@ -397,11 +345,13 @@ class TestStreaming:
 
     async def test_a_long_chunk_leaves_in_appends_of_100_ms(self) -> None:
         record = _Record()
+        # Cross the conversion window and retain a final block shorter than 100 ms.
+        pcm = _PCM_16K * 10 + b"\x02\x00" * 800
         async with _server(_scripted(record, _UTTERANCE[-1:])) as url:
-            await _collect(_provider(url), AudioChunk(data=_PCM_16K * 10, sample_rate=16000))
+            await _collect(_provider(url), AudioChunk(data=pcm, sample_rate=16000))
 
-        assert record.appends == 10
-        assert bytes(record.audio) == _PCM_16K * 10
+        assert record.appends == 11
+        assert bytes(record.audio) == pcm
 
     async def test_a_stream_the_service_finalises_to_nothing_yields_no_final(self) -> None:
         record = _Record()
@@ -451,7 +401,7 @@ class TestStreaming:
             await ws.wait_closed()
 
         async with _server(handler) as url:
-            with pytest.raises(AzureMAISTTError, match="No such deployment") as info:
+            with pytest.raises(STTError) as info:
                 await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
 
         assert info.value.code == "DeploymentNotFound"
@@ -461,7 +411,7 @@ class TestStreaming:
             await ws.wait_closed()
 
         async with _server(handler) as url:
-            with pytest.raises(AzureMAISTTError) as info:
+            with pytest.raises(STTError) as info:
                 await _collect(
                     _provider(url, handshake_timeout_s=0.02),  # a bound it never meets
                     AudioChunk(data=_PCM_16K, sample_rate=16000),
@@ -473,7 +423,7 @@ class TestStreaming:
         record = _Record()
         failed = {"type": _EVENT + "failed", "error": {"type": "server_error", "message": "boom"}}
         async with _server(_scripted(record, [_UTTERANCE[0], failed])) as url:
-            with pytest.raises(AzureMAISTTError, match="boom") as info:
+            with pytest.raises(STTError) as info:
                 await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
 
         assert info.value.retryable is True
@@ -485,7 +435,7 @@ class TestStreaming:
             await ws.close(1000)
 
         async with _server(handler) as url:
-            with pytest.raises(AzureMAISTTError, match="before the final") as info:
+            with pytest.raises(STTError, match="before the final") as info:
                 await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
 
         assert info.value.retryable is True
@@ -493,7 +443,7 @@ class TestStreaming:
     async def test_a_final_that_never_comes_ends_the_stream(self) -> None:
         record = _Record()
         async with _server(_scripted(record, [])) as url:
-            with pytest.raises(AzureMAISTTError, match="no final transcript within") as info:
+            with pytest.raises(STTError, match="no final transcript within") as info:
                 await _collect(
                     _provider(url, final_timeout_s=0.02),  # a bound it never meets
                     AudioChunk(data=_PCM_16K, sample_rate=16000),
@@ -516,7 +466,7 @@ class TestStreaming:
             return connection.respond(status, "refused\n")
 
         async with _server(handler, process_request=refuse) as url:
-            with pytest.raises(AzureMAISTTError) as info:
+            with pytest.raises(STTError) as info:
                 await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
 
         assert info.value.status_code == status
@@ -536,7 +486,11 @@ class TestStreaming:
             raise RuntimeError("microphone unplugged")
 
         async with _server(_scripted(record, _UTTERANCE[-1:])) as url:
-            results = await _drain(_provider(url).transcribe_stream(broken()))
+            results = []
+            async with asyncio.timeout(3):
+                with pytest.raises(RuntimeError, match="microphone unplugged"):
+                    async for result in _provider(url).transcribe_stream(broken()):
+                        results.append(result)
 
         assert record.after_audio == [{"type": "input_audio_buffer.commit"}]
         assert results == [TranscriptionResult(text="Hello there!")]

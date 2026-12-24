@@ -16,6 +16,18 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.stt", "AzureMAISTTConfig", "stt.azure_mai", "AzureMAISTTConfig"),
+        ("roomkit.voice.stt", "AzureMAISTTProvider", "stt.azure_mai", "AzureMAISTTProvider"),
+        ("roomkit.voice.stt", "AzureMAISTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.azure_mai", "AzureMAISTTConfig", "stt.azure_mai", "AzureMAISTTConfig"),
+        (
+            "roomkit.voice.stt.azure_mai",
+            "AzureMAISTTProvider",
+            "stt.azure_mai",
+            "AzureMAISTTProvider",
+        ),
+        ("roomkit.voice.stt.azure_mai", "AzureMAISTTError", "stt", "STTError"),
+        ("roomkit.voice.stt.azure_mai_protocol", "AzureMAISTTError", "stt", "STTError"),
         ("roomkit.voice.stt", "RimeSTTConfig", "stt.rime", "RimeSTTConfig"),
         ("roomkit.voice.stt", "RimeSTTProvider", "stt.rime", "RimeSTTProvider"),
         ("roomkit.voice.stt", "RimeSTTError", "stt", "STTError"),
@@ -133,7 +145,9 @@ def test_migrated_export_names_the_replacement(
     message = str(caught[0].message)
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
-    if old.startswith(("MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")):
+    if old.startswith(
+        ("AzureMAISTT", "MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")
+    ):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
         from roomkit_providers import store
@@ -295,6 +309,7 @@ else:
 @pytest.mark.parametrize(
     ("module", "vendor", "version"),
     [
+        ("azure_mai", "AzureMAI", "0.12.0"),
         ("rime", "Rime", "0.12.0"),
         ("voxtral", "Voxtral", "0.12.0"),
         ("gradium", "Gradium", "0.10.0"),
@@ -316,7 +331,7 @@ missing, vendor, version = sys.argv[1:]
 sys.modules[missing] = None
 from roomkit.voice import stt, tts
 from roomkit.voice.stt import MockSTTProvider
-getattr(tts, f"{vendor}TTSConfig")
+getattr(tts, "AzureSpeechTTSConfig" if vendor == "AzureMAI" else f"{vendor}TTSConfig")
 try:
     getattr(stt, f"{vendor}STTProvider")
 except ImportError as exc:

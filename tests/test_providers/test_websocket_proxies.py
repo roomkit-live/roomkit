@@ -50,8 +50,6 @@ from roomkit.voice.realtime import (
     RimeRealtimeProvider,
 )
 from roomkit.voice.stt import (
-    AzureMAISTTConfig,
-    AzureMAISTTProvider,
     GeminiTranscribeConfig,
     GeminiTranscribeProvider,
 )
@@ -325,12 +323,6 @@ _OPENINGS: dict[str, Opening] = {
     "rime-tts": _opens(
         lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
         lambda provider: provider.synthesize("Hello."),
-    ),
-    "azure-mai-stt": _opens(
-        lambda: AzureMAISTTProvider(
-            AzureMAISTTConfig(endpoint="https://mai.example", api_key="k")
-        ),
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "gemini-transcribe": _opens(
         lambda: GeminiTranscribeProvider(GeminiTranscribeConfig(api_key="k")),

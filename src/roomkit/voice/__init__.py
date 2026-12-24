@@ -426,7 +426,7 @@ def get_voxtral_stt_config() -> type:
 
 
 def get_azure_mai_stt_provider() -> type:
-    """Get AzureMAISTTProvider class for MAI-Transcribe (requires websockets)."""
+    """Get AzureMAISTTProvider class for MAI-Transcribe (requires roomkit-providers)."""
     from roomkit.voice.stt.azure_mai import AzureMAISTTProvider
 
     return AzureMAISTTProvider

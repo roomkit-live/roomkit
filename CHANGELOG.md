@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Azure MAI transcription moves to `roomkit_providers.stt.azure_mai` in
+  `roomkit-providers>=0.12.0`. The old imports warn. Use named settings
+  and catch `roomkit_providers.stt.STTError` for service failures. Check
+  `code`, `error_type`, `status_code` and `retryable` instead of matching
+  remote messages. If a microphone fails mid-turn, the stream delivers
+  any final words before propagating the original input error.
 - Rime speech recognition moves to `roomkit_providers.stt.rime` in
   `roomkit-providers>=0.12.0`. The previous imports warn. Pass `api_key=`
   and other settings by name. Catch `roomkit_providers.stt.STTError` and
