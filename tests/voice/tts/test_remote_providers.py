@@ -8,6 +8,7 @@ from roomkit_providers.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeech
 from roomkit_providers.tts.elevenlabs import ElevenLabsConfig, ElevenLabsTTSProvider
 from roomkit_providers.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit_providers.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
+from roomkit_providers.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 from roomkit_providers.tts.gradium import GradiumTTSConfig, GradiumTTSProvider
 from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit_providers.tts.rime import RimeTTSConfig, RimeTTSProvider
@@ -24,6 +25,7 @@ from roomkit.voice.backends.mock import MockVoiceBackend
         ("fluxions", FluxionsTTSConfig, FluxionsTTSProvider, {}),
         ("elevenlabs", ElevenLabsConfig, ElevenLabsTTSProvider, {}),
         ("fish_audio", FishAudioTTSConfig, FishAudioTTSProvider, {}),
+        ("gemini", GeminiTTSConfig, GeminiTTSProvider, {}),
         ("gradium", GradiumTTSConfig, GradiumTTSProvider, {}),
         ("grok", GrokTTSConfig, GrokTTSProvider, {}),
         ("rime", RimeTTSConfig, RimeTTSProvider, {}),

@@ -176,6 +176,13 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "GeminiVoiceLibraryConfig": (
+            "roomkit_providers.tts.gemini_library.GeminiVoiceLibraryConfig"
+        ),
+        "GeminiVoiceLibrary": "roomkit_providers.tts.gemini_library.GeminiVoiceLibrary",
+        "CONSENT_STATEMENTS": "roomkit_providers.tts.gemini_library.CONSENT_STATEMENTS",
+        "GeminiTTSConfig": "roomkit_providers.tts.gemini.GeminiTTSConfig",
+        "GeminiTTSProvider": "roomkit_providers.tts.gemini.GeminiTTSProvider",
         "FishAudioTTSError": "roomkit.providers.ai.ProviderError",
         "FishAudioTTSConfig": "roomkit_providers.tts.fish_audio.FishAudioTTSConfig",
         "FishAudioTTSProvider": "roomkit_providers.tts.fish_audio.FishAudioTTSProvider",

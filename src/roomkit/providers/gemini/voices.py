@@ -1,60 +1,6 @@
-"""Curated catalog of Google Gemini prebuilt voices.
-
-Hand-maintained, offline list returned by both
-``GeminiLiveProvider.available_voices`` and
-``GeminiTTSProvider.available_voices`` — one table, because Live native-audio
-output and the standalone TTS models draw from the same 30 prebuilt voices.
-Sourced from the Gemini API speech-generation docs; refresh against the docs
-when it changes. Gender is not documented there, so only the single-word
-characterization is captured.
-
-The live catalog is far larger — 2,089 voices on 2026-09-27, 68 of them
-``fr-CA`` — and :func:`voice_info_from_catalog` maps its entries;
-``GeminiTTSProvider.list_voices`` reads it.
-"""
-
-from __future__ import annotations
-
-from typing import Any
+"""Offline presets for the Python Gemini Live client."""
 
 from roomkit.voice.realtime.provider import VoiceInfo
-
-_CATALOG_ATTRIBUTES = ("persona", "context", "region_code", "model", "key")
-"""Catalog fields kept under ``VoiceInfo.attributes``, under Google's names."""
-
-
-def voice_info_from_catalog(voice: Any) -> VoiceInfo:
-    """A ``GET /v1beta/voices`` entry as a :class:`VoiceInfo`.
-
-    The fields every catalog shares become fields; what only Google reports
-    stays under ``attributes``, including ``type`` (``prebuilt``, ``prompted``,
-    ``replicated``) and, for a custom voice, when it expires.
-    """
-    attributes = {
-        name: str(value)
-        for name in _CATALOG_ATTRIBUTES
-        if (value := getattr(voice, name, None)) not in (None, "")
-    }
-    voice_type = getattr(voice, "type", None)
-    if voice_type is not None:
-        attributes["type"] = str(getattr(voice_type, "value", voice_type))
-    pitch = getattr(voice, "pitch", None)
-    if pitch is not None:
-        attributes["pitch"] = str(getattr(pitch, "value", pitch))
-    expires = getattr(voice, "expire_time", None)
-    if expires is not None:
-        attributes["expire_time"] = expires.isoformat()
-    return VoiceInfo(
-        # An unstored custom voice has no id, only its key, which the TTS takes.
-        id=getattr(voice, "id", None) or voice.key,
-        name=getattr(voice, "display_name", None) or None,
-        language=getattr(voice, "language_code", None) or None,
-        gender=getattr(voice, "gender", None) or None,
-        accent=getattr(voice, "accent", None) or None,
-        description=getattr(voice, "description", None) or None,
-        attributes=attributes,
-    )
-
 
 VOICES: list[VoiceInfo] = [
     VoiceInfo(id="Zephyr", name="Zephyr", description="Bright"),

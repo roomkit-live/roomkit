@@ -4,34 +4,30 @@ The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
 first pass left out (RMK-149): OpenAI and Gemini vision,
 the WebSocket avatar
-(three clients), the SSE source and Gemini TTS. Each case builds the
+(three clients), and the SSE source. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
 actually received, so the test fails the day one passes the float again.
 
-Gemini synthesis still uses google-genai. Check its httpx2 transport
-because the SDK flattens per-request timeouts. The native recognition
-clients are exercised on loopback in the Gemini transcription tests.
+The native speech transports are covered by loopback tests in roomkit-providers.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
-import httpx
 import httpx2
 import pytest
+from roomkit_providers.tts.gemini import GeminiTTSConfig
 
 from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
-from roomkit.providers.gemini.sdk import _restore_client_timeout, close_genai_client
 from roomkit.providers.gemini.vertex import GeminiVertexConfig
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 from tests.http_timeout_fakes import RecordingAsyncClient
 
 # Distinctive on purpose: equal values would let a swapped connect/read pass.
@@ -144,30 +140,6 @@ async def _sse() -> Any:
     return RecordingAsyncClient.calls[-1]["timeout"]
 
 
-async def _gemini_httpx_timeout(
-    provider: GeminiTTSProvider,
-    client: Any,
-) -> Any:
-    """The timeout on the httpx2 client *provider* handed the SDK as *client*."""
-    http = provider._http
-    try:
-        # The httpx2 client RoomKit hands the SDK (``HttpOptions.httpx_async_client``);
-        # every request the SDK sends without its own timeout inherits it.
-        return client._api_client._async_httpx_client.timeout
-    finally:
-        # The SDK never closes a client it was given; the provider must.
-        await provider.close()
-        assert http.is_closed
-        assert provider._http is None
-        assert provider._client is None
-
-
-async def _gemini_tts() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._get_client())
-
-
 async def _gemini_vision() -> Any:
     return await _media_timeout(
         GeminiVisionProvider,
@@ -190,7 +162,6 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "websocket-avatar-sync": (_avatar_sync, TIMEOUT),
     "websocket-avatar-stop": (_avatar_stop, TIMEOUT),
     "sse": (_sse, None),
-    "gemini-tts": (_gemini_tts, TIMEOUT),
     "gemini-vision": (_gemini_vision, TIMEOUT),
     "gemini-image": (_gemini_image, TIMEOUT),
 }
@@ -247,125 +218,3 @@ def test_connect_timeout_defaults_to_five_seconds(
 def test_constructor_keywords_default_to_five_seconds() -> None:
     assert WebSocketAvatarProvider(_AVATAR_URL)._connect_timeout == 5.0
     assert SSESource(_SSE_URL, channel_id="sse")._connect_timeout == 5.0
-
-
-# ---------------------------------------------------------------------------
-# Gemini, driven through the real SDK down to the httpx2 transport
-# ---------------------------------------------------------------------------
-
-
-class _RecordingTransport:
-    """An ``httpx2.AsyncClient`` whose transport records what each request
-    carried, for the client RoomKit builds inside ``build_genai_client``."""
-
-    seen: list[dict[str, Any]] = []
-
-    @classmethod
-    def client_class(cls) -> type[httpx2.AsyncClient]:
-        def handler(request: httpx2.Request) -> httpx2.Response:
-            cls.seen.append(dict(request.extensions["timeout"]))
-            return httpx2.Response(200, json={}, headers={"content-type": "application/json"})
-
-        class Client(httpx2.AsyncClient):
-            def __init__(self, **kwargs: Any) -> None:
-                super().__init__(transport=httpx2.MockTransport(handler), **kwargs)
-
-        return Client
-
-
-class TestGeminiThroughTheSDK:
-    """Check the remaining Google SDK synthesis path at the transport."""
-
-    async def test_interactions_request_carries_the_split(self) -> None:
-        pytest.importorskip("google.genai")
-        _RecordingTransport.seen.clear()
-        provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
-        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
-            # An empty interaction has no audio; the request went out regardless.
-            with pytest.raises(RuntimeError):
-                await provider.synthesize("hello")
-            await provider.close()
-
-        assert _RecordingTransport.seen == [
-            {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
-        ]
-
-
-@pytest.mark.parametrize("backend", ["httpx2", "httpx", None], ids=["httpx2", "httpx", "unset"])
-async def test_the_sdk_s_sync_client_takes_the_split_on_its_own_package(
-    backend: str | None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """google-genai builds its sync client itself, from the ``client_args``
-    RoomKit hands it, on the package ``GOOGLE_GENAI_HTTP_CLIENT`` names, or
-    on the injected async client's (httpx2) when it names none. httpx cannot
-    read httpx2's ``Timeout``: under ``httpx`` the client built, and failed
-    every request."""
-    pytest.importorskip("google.genai")
-    if backend is None:
-        monkeypatch.delenv("GOOGLE_GENAI_HTTP_CLIENT", raising=False)
-    else:
-        monkeypatch.setenv("GOOGLE_GENAI_HTTP_CLIENT", backend)
-    package = httpx if backend == "httpx" else httpx2
-
-    provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
-    try:
-        sync = provider._get_client()._api_client._httpx_client
-        assert isinstance(sync, package.Client)
-        assert sync.timeout == package.Timeout(TIMEOUT, connect=CONNECT)
-    finally:
-        await provider.close()
-
-
-class TestRestoreClientTimeout:
-    """The request hook, on the three shapes a request reaches it in."""
-
-    @staticmethod
-    def _request(timeout: dict[str, float | None]) -> httpx2.Request:
-        return httpx2.Request("GET", "https://example.test", extensions={"timeout": timeout})
-
-    @staticmethod
-    def _hook() -> Any:
-        return _restore_client_timeout(httpx2.Timeout(TIMEOUT, connect=CONNECT))
-
-    async def test_a_request_naming_no_budget_gets_the_clients(self) -> None:
-        request = self._request({"connect": None, "read": None, "write": None, "pool": None})
-
-        await self._hook()(request)
-
-        assert request.extensions["timeout"] == {
-            "connect": CONNECT,
-            "read": TIMEOUT,
-            "write": TIMEOUT,
-            "pool": TIMEOUT,
-        }
-
-    async def test_a_flat_budget_keeps_its_read_and_takes_the_clients_connect(self) -> None:
-        request = self._request({"connect": 600.0, "read": 600.0, "write": 600.0, "pool": 600.0})
-
-        await self._hook()(request)
-
-        assert request.extensions["timeout"] == {
-            "connect": CONNECT,
-            "read": 600.0,
-            "write": 600.0,
-            "pool": 600.0,
-        }
-
-    async def test_a_connect_under_the_ceiling_is_left_alone(self) -> None:
-        own = {"connect": 1.0, "read": 30.0, "write": 30.0, "pool": 30.0}
-        request = self._request(dict(own))
-
-        await self._hook()(request)
-
-        assert request.extensions["timeout"] == own
-
-
-async def test_close_genai_client_closes_its_http_client_even_when_the_sdk_close_fails() -> None:
-    client = MagicMock()
-    client.aio.aclose = AsyncMock(side_effect=RuntimeError("transport already gone"))
-    http = httpx2.AsyncClient()
-
-    await close_genai_client(client, http)
-
-    client.aio.aclose.assert_awaited_once()
-    assert http.is_closed

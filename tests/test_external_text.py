@@ -121,7 +121,6 @@ from roomkit.video.vision.base import VisionResult
 from roomkit.video.vision.screen_input import _locate_prompt
 from roomkit.voice.realtime.injection import say_line_instruction
 from roomkit.voice.realtime.reasoning import TranscriptLine, render_transcript_request
-from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 from tests.conftest import make_event
 from tests.mcp_skill_fakes import FakeSkillServer, ServedSkill
 
@@ -319,12 +318,6 @@ FENCED: dict[str, tuple[str, Callable[[str], str]]] = {
     "mcp server instructions": (
         "server_instructions",
         lambda text: str(server_instructions_block({"srv": text})),
-    ),
-    "gemini tts transcript": (
-        "transcript",
-        lambda text: GeminiTTSProvider(
-            GeminiTTSConfig(api_key="k", model="gemini-2.5-flash-preview-tts")
-        )._build_prompt(text),
     ),
 }
 

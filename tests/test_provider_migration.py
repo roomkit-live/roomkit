@@ -126,6 +126,36 @@ import pytest
             "tts.fish_audio",
             "FishAudioTTSProvider",
         ),
+        ("roomkit.voice.tts", "GeminiTTSConfig", "tts.gemini", "GeminiTTSConfig"),
+        ("roomkit.voice.tts", "GeminiTTSProvider", "tts.gemini", "GeminiTTSProvider"),
+        ("roomkit.voice.tts.gemini", "GeminiTTSConfig", "tts.gemini", "GeminiTTSConfig"),
+        ("roomkit.voice.tts.gemini", "GeminiTTSProvider", "tts.gemini", "GeminiTTSProvider"),
+        (
+            "roomkit.voice.tts",
+            "GeminiVoiceLibraryConfig",
+            "tts.gemini_library",
+            "GeminiVoiceLibraryConfig",
+        ),
+        ("roomkit.voice.tts", "GeminiVoiceLibrary", "tts.gemini_library", "GeminiVoiceLibrary"),
+        ("roomkit.voice.tts", "CONSENT_STATEMENTS", "tts.gemini_library", "CONSENT_STATEMENTS"),
+        (
+            "roomkit.voice.tts.gemini_library",
+            "GeminiVoiceLibraryConfig",
+            "tts.gemini_library",
+            "GeminiVoiceLibraryConfig",
+        ),
+        (
+            "roomkit.voice.tts.gemini_library",
+            "GeminiVoiceLibrary",
+            "tts.gemini_library",
+            "GeminiVoiceLibrary",
+        ),
+        (
+            "roomkit.voice.tts.gemini_library",
+            "CONSENT_STATEMENTS",
+            "tts.gemini_library",
+            "CONSENT_STATEMENTS",
+        ),
         ("roomkit.voice.tts", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
         ("roomkit.voice.tts", "PhononTTSProvider", "tts.phonon", "PhononTTSProvider"),
         ("roomkit.voice.tts.phonon", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
@@ -299,6 +329,8 @@ def test_migrated_export_names_the_replacement(
     assert Path(caught[0].filename) == Path(__file__)
     if old == "VUI_TAGS":
         assert isinstance(exported, tuple)
+    elif old == "CONSENT_STATEMENTS":
+        assert set(exported) >= {"en-US", "fr-CA", "fr-FR"}
     else:
         assert callable(exported)
     message = str(caught[0].message)

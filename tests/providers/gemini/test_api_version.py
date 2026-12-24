@@ -10,35 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx2
 import pytest
 
 genai_live = pytest.importorskip("google.genai.live")
 
 from roomkit.providers.gemini import GeminiLiveProvider  # noqa: E402
 from roomkit.voice.base import VoiceSession  # noqa: E402
-from roomkit.voice.tts import GeminiVoiceLibrary, GeminiVoiceLibraryConfig  # noqa: E402
-
-
-async def test_a_voice_library_call_goes_to_v1beta(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[httpx2.Request] = []
-
-    def not_found(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(404, json={"error": {"code": 404, "message": "not found"}})
-
-    # A class, not a function: the SDK reads httpx2.AsyncClient with isinstance.
-    class ThroughFake(httpx2.AsyncClient):
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(transport=httpx2.MockTransport(not_found), **kwargs)
-
-    monkeypatch.setattr(httpx2, "AsyncClient", ThroughFake)
-    library = GeminiVoiceLibrary(GeminiVoiceLibraryConfig(api_key="k"))
-    try:
-        assert await library.get_voice("custom-1") is None
-    finally:
-        await library.close()
-    assert [request.url.path for request in seen] == ["/v1beta/voices/custom-1"]
 
 
 async def test_a_live_session_opens_on_v1beta(monkeypatch: pytest.MonkeyPatch) -> None:

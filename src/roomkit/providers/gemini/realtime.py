@@ -30,12 +30,14 @@ from roomkit.providers.gemini.realtime_state import (  # noqa: F401 - tests read
 )
 from roomkit.providers.gemini.realtime_tools import GeminiLiveToolsMixin
 from roomkit.providers.gemini.realtime_transcription import GeminiLiveTranscriptionMixin
-from roomkit.providers.gemini.sdk import DEVELOPER_API_VERSION
 from roomkit.providers.gemini.voices import VOICES as _VOICES
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
 
 logger = logging.getLogger("roomkit.providers.gemini.realtime")
+
+# Gemini Live requires the beta endpoint.
+DEVELOPER_API_VERSION = "v1beta"
 
 
 class GeminiLiveProvider(

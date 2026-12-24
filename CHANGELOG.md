@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Import speech from `roomkit_providers.tts.gemini` and managed voices
+  from `roomkit_providers.tts.gemini_library` with providers 0.13.0. The
+  old imports warn. Use `ProviderError` for service errors and
+  `VoiceConsentError` for a rejected recording. Only Gemini Live still
+  requires the Google SDK.
+
 - Import Fish Audio from `roomkit_providers.tts.fish_audio` with providers
   0.13.0 or later. Use named arguments and catch `ProviderError` with
   `status_code` and `retryable`. The previous imports warn.

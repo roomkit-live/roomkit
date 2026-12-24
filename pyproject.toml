@@ -60,12 +60,7 @@ cerebras = ["roomkit-providers>=0.6.0"]
 # read like the family's umbrella install rather than the chat provider.
 qwen-ai = ["roomkit-providers>=0.6.0"]
 ollama = ["roomkit-providers>=0.6.0"]
-# No `httpx` extra: RoomKit hands the SDK its own httpx2 client
-# (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
-# its default since 3.0. 3.2 is the first with the Decisions API. Every
-# Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
-# Live API, voices and decisions answer 404.
-gemini = ["roomkit-providers>=0.12.0", "google-genai>=3.2,<4"]
+gemini = ["roomkit-providers>=0.13.0"]
 mistral = ["roomkit-providers>=0.6.0"]
 polargrid = ["roomkit-providers>=0.6.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
@@ -138,7 +133,7 @@ pynacl = ["pynacl>=1.5"]
 # The same pin as `openai` above, so the two resolve together. The realtime
 # providers speak the wire over websockets and import nothing from the SDK.
 realtime-openai = ["openai>=3,<4", "websockets>=14.2", "tiktoken>=0.7"]
-# As `gemini` above.
+# Only the realtime session still uses the Google SDK.
 realtime-gemini = ["google-genai>=3.2,<4"]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.

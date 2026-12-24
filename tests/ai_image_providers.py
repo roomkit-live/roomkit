@@ -2,10 +2,7 @@
 built as an integrator builds it and its client opened, for the tests that
 walk all of them (RMK-2376).
 
-The Gemini classes share the client :func:`build_genai_client` makes: the
-chat, image and Vertex providers and the classifier make it when they are
-built, the voice, vision and voice-library ones on their first call, which
-``_get_client()`` stands in for. llama.cpp opens its client to poll
+llama.cpp opens its client to poll
 ``llama-server``'s health: started on ``false``, a server that exits at once,
 it polls until that exit, and the start fails naming it.
 
@@ -32,12 +29,6 @@ from roomkit.providers.gemini import (
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from roomkit.video.vision import GeminiVisionConfig, GeminiVisionProvider
-from roomkit.voice.tts import (
-    GeminiTTSConfig,
-    GeminiTTSProvider,
-    GeminiVoiceLibrary,
-    GeminiVoiceLibraryConfig,
-)
 
 # A model llama-server would fetch from Hugging Face: no file to find first.
 LLAMA_MODEL = "org/model-GGUF:Q8_0"
@@ -76,10 +67,6 @@ HTTPX2_AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
         GeminiVertexProvider(GeminiVertexConfig(project="p", location="us-central1"))
     ),
     "gemini-classifier": lambda: _built(GeminiClassifier("k")),
-    "gemini-tts": lambda: _first_call(GeminiTTSProvider(GeminiTTSConfig(api_key="k"))),
-    "gemini-voice-library": lambda: _first_call(
-        GeminiVoiceLibrary(GeminiVoiceLibraryConfig(api_key="k"))
-    ),
     "gemini-vision": lambda: _first_call(GeminiVisionProvider(GeminiVisionConfig(api_key="k"))),
 }
 

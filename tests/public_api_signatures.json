@@ -8730,10 +8730,10 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.GeminiTTSConfig": {
-    "__init__": ["def", "api_key", "model='gemini-3.8-flash-tts'", "voice='Kore'", "language=None", "style_prompt=None", "timeout=120.0", "connect_timeout=5.0"]
+    "__init__": ["def", "*", "api_key", "model='gemini-3.8-flash-tts'", "voice='Kore'", "language=None", "style_prompt=None", "base_url='https://generativelanguage.googleapis.com/v1beta'", "timeout=120", "connect_timeout=5"]
   },
   "roomkit.voice.tts.GeminiTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],
@@ -8765,7 +8765,7 @@
     "supports_replication": ["property"]
   },
   "roomkit.voice.tts.GeminiVoiceLibraryConfig": {
-    "__init__": ["def", "api_key", "timeout=120.0", "connect_timeout=5.0"]
+    "__init__": ["def", "*", "api_key", "base_url='https://generativelanguage.googleapis.com/v1beta'", "timeout=120", "connect_timeout=5"]
   },
   "roomkit.voice.tts.GradiumDialogueEvent": {
     "__init__": ["def", "speaker", "start_s", "stop_s", "audio=None", "text=None"]

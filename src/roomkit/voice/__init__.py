@@ -685,7 +685,7 @@ def get_grok_tts_config() -> type:
 
 
 def get_gemini_tts_provider() -> type:
-    """Get GeminiTTSProvider class (requires google-genai)."""
+    """Get GeminiTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.gemini import GeminiTTSProvider
 
     return GeminiTTSProvider
@@ -699,7 +699,7 @@ def get_gemini_tts_config() -> type:
 
 
 def get_gemini_voice_library() -> type:
-    """Get GeminiVoiceLibrary class (requires google-genai)."""
+    """Get GeminiVoiceLibrary class (requires roomkit-providers)."""
     from roomkit.voice.tts.gemini_library import GeminiVoiceLibrary
 
     return GeminiVoiceLibrary

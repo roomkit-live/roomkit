@@ -119,7 +119,7 @@ _IMAGE = json.dumps(
     {"created": 0, "data": [{"b64_json": base64.b64encode(_PNG).decode()}]}
 ).encode()
 
-_MODELS = json.dumps({"models": [{"name": "models/gemini-x", "displayName": "X"}]}).encode()
+_GEMINI_VOICES = json.dumps({"voices": [{"id": "demo"}]}).encode()
 
 _EVENT = b'data: {"sender_id": "u1", "text": "hi"}\n\n'
 
@@ -201,17 +201,15 @@ async def _openrouter_draws(vendor: str) -> None:
     assert image.decoded() == _PNG
 
 
-async def _gemini_lists_models(vendor: str) -> None:
-    from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
+async def _gemini_lists_voices(vendor: str) -> None:
+    from roomkit_providers.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("GOOGLE_GEMINI_BASE_URL", f"{vendor}/")
-        provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k"))
-        try:
-            page = await provider._get_client().aio.models.list()
-            assert [model.name async for model in page] == ["models/gemini-x"]
-        finally:
-            await provider.close()
+    provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", base_url=f"{vendor}/v1beta"))
+    try:
+        voices = await provider.list_voices()
+        assert [voice.id for voice in voices] == ["demo"]
+    finally:
+        await provider.close()
 
 
 async def _sse_receives(vendor: str) -> None:
@@ -249,7 +247,7 @@ _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
     "telnyx-rcs": (_telnyx_rcs_sends, "POST /v2/messages", _COMPLETION),
     "twilio-sms": (_twilio_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
     "openrouter-image": (_openrouter_draws, "POST /images", _IMAGE),
-    "gemini": (_gemini_lists_models, "GET /v1beta/models", _MODELS),
+    "gemini": (_gemini_lists_voices, "GET /v1beta/voices?page_size=1000", _GEMINI_VOICES),
     "sse": (_sse_receives, "GET /events", _EVENT),
     "grok-tts": (_grok_synthesizes, "POST /tts", _PCM),
 }
@@ -423,8 +421,6 @@ _SAME_BUILD = {
     "gemini-image",
     "gemini-vertex",
     "gemini-classifier",
-    "gemini-tts",
-    "gemini-voice-library",
     "gemini-vision",
 }
 
