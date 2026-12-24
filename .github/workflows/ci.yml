@@ -223,7 +223,7 @@ jobs:
           PYTHONPATH: src
         run: >-
           uv run --isolated --frozen --no-default-groups
-          --with roomkit-providers==0.11.0 --with pytest --with pytest-asyncio
+          --with roomkit-providers==0.13.0 --with pytest --with pytest-asyncio
           python -m pytest -q tests/test_providers/test_chat_compat.py
 
       - name: Test managed llama.cpp, Mistral and Ollama with native clients
@@ -243,7 +243,7 @@ jobs:
         env:
           PYTHONPATH: src
         run: >-
-          uv run --frozen --extra dev --with roomkit-providers==0.11.0
+          uv run --frozen --extra dev --with roomkit-providers==0.13.0
           python -m pytest -q
           tests/test_providers/test_{elasticemail,sendgrid,email_compat}.py
           tests/test_providers/test_{sms_compat,sms_utils,twilio,twilio_whatsapp}.py
