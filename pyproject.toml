@@ -77,7 +77,7 @@ deepgram = ["roomkit-providers>=0.9.0"]
 # all platforms, reads that one, and the lock would install no core anywhere.
 # The STT provider and the other local stages share the 2.0.4 C ABI.
 sherpa-onnx = [
-    "roomkit-providers>=0.11.0",
+    "roomkit-providers>=0.13.0",
     "sherpa-onnx==2.0.4",
     "sherpa-onnx-core==2.0.4; platform_machine != 'armv7l'",
 ]
@@ -90,9 +90,7 @@ qwen-asr = ["roomkit[sherpa-onnx]", "roomkit-providers>=0.12.0"]
 neutts = ["roomkit-providers[neutts]>=0.13.0"]
 vui = ["roomkit-providers[vui]>=0.13.0"]
 fluxions = ["roomkit-providers>=0.13.0"]
-# Pulls the CUDA build of torch on Linux; for CPU only, install from
-# https://download.pytorch.org/whl/cpu (see the Pocket TTS guide).
-pocket-tts = ["pocket-tts>=3.2"]
+pocket-tts = ["roomkit-providers[pocket-tts]>=0.13.0"]
 # Gradium Phonon runs inside the provider wheel. Cache the weights separately.
 phonon = ["roomkit-providers>=0.12.0"]
 # WebRTC realtime transport. Vendored gradio-free under roomkit.webrtc
@@ -402,7 +400,6 @@ allowed-unresolved-imports = [
     "musetalk.**",
     "onnxruntime.**",
     "perth.**",
-    "pocket_tts.**",
     "pyautogui.**",
     "pyroscope.**",
     "redis.**",

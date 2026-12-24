@@ -8892,7 +8892,8 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.PocketTTSConfig": {
-    "__init__": ["def", "language='english'", "voices=<factory>", "device='cpu'", "quantize=False", "temperature=None"]
+    "__init__": ["def", "*", "directory", "voice"],
+    "from_directory": ["classmethod", "directory", "voice"]
   },
   "roomkit.voice.tts.PocketTTSProvider": {
     "__init__": ["def", "config=None"],
@@ -8967,12 +8968,12 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.SherpaOnnxTTSConfig": {
-    "__init__": ["def", "model=''", "tokens=''", "data_dir=''", "lexicon=''", "speaker_id=0", "speed=1.0", "sample_rate=22050", "num_threads=2", "provider='cpu'", "model_type='vits'", "voices=''", "lang=''", "voice_names=()"],
+    "__init__": ["def", "*", "model=''", "tokens=''", "data_dir=''", "lexicon=''", "speaker_id=0", "speed=1.0", "sample_rate=22050", "num_threads=2", "provider='cpu'", "model_type='vits'", "voices=''", "lang=''", "voice_names=()"],
     "from_local_model": ["classmethod", "name", "*", "voice=None", "models_dir=None", "**overrides"],
     "speaker_id_for": ["def", "voice"]
   },
   "roomkit.voice.tts.SherpaOnnxTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],

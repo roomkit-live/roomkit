@@ -176,6 +176,10 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "SherpaOnnxTTSConfig": "roomkit_providers.tts.sherpa_onnx.SherpaOnnxTTSConfig",
+        "SherpaOnnxTTSProvider": "roomkit_providers.tts.sherpa_onnx.SherpaOnnxTTSProvider",
+        "PocketTTSConfig": "roomkit_providers.tts.pocket.PocketTTSConfig",
+        "PocketTTSProvider": "roomkit_providers.tts.pocket.PocketTTSProvider",
         "GrokTTSConfig": "roomkit_providers.tts.grok.GrokTTSConfig",
         "GrokTTSProvider": "roomkit_providers.tts.grok.GrokTTSProvider",
         "RimeTTSError": "roomkit.providers.ai.ProviderError",

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from roomkit_providers.stt.sherpa_onnx import SherpaOnnxSTTConfig
+from roomkit_providers.tts.sherpa_onnx import SherpaOnnxTTSConfig
 
 from roomkit.local_models import (
     KOKORO_V1_VOICES,
@@ -42,7 +43,6 @@ from roomkit.local_models.__main__ import main
 from roomkit.voice.pipeline.denoiser.sherpa_onnx import SherpaOnnxDenoiserConfig
 from roomkit.voice.pipeline.turn.smart_turn import SmartTurnConfig
 from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig
-from roomkit.voice.tts.sherpa_onnx import SherpaOnnxTTSConfig
 from tests.environment_proxies import set_proxy_environment
 
 CONFIG_OF_KIND = {
@@ -127,8 +127,8 @@ class TestKnownModels:
     def test_every_value_is_a_field_of_its_config(self, model: LocalModel) -> None:
         config = CONFIG_OF_KIND[model.kind]
         fields = (
-            set(SherpaOnnxSTTConfig.model_fields)
-            if config is SherpaOnnxSTTConfig
+            set(config.model_fields)
+            if config is SherpaOnnxSTTConfig or config is SherpaOnnxTTSConfig
             else {f.name for f in dataclasses.fields(config)}
         )
         keys = set(model.paths) | set(model.settings)

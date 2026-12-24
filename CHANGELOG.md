@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Pocket and Sherpa speech synthesis now use the installed Sherpa 2.0.4
+  runtime via Rust. Import from `roomkit_providers.tts.pocket` or
+  `roomkit_providers.tts.sherpa_onnx` with providers 0.13.0 or later.
+  Pass `directory=` and `voice=` to Pocket. Choose the language and
+  quantization at export time. PyTorch, CUDA and arbitrary reference
+  files are no longer options for Pocket. Previous import paths warn.
+
 - Azure Speech, Fluxions, Grok, Rime and Voxtral synthesis now require
   `roomkit-providers>=0.13.0`. Pass `api_key=` by name. Catch
   `roomkit.providers.ai.ProviderError` for service errors. The old
