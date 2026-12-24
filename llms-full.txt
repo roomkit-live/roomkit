@@ -4951,6 +4951,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit[sherpa-onnx]` |
 | Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
 | Mock | `MockSTTProvider` | — | built-in |
+| Azure MAI | `AzureMAISTTProvider` | `AzureMAISTTConfig` | `roomkit-providers>=0.12.0` |
 | Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.12.0` |
 
 Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
@@ -4958,6 +4959,13 @@ Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
 The default Mini 3.1 stream detects turns and requests the last words at
 each turn boundary. For speaker labels use `diarize=True, turn_detection=None`.
 The old imports will be removed in a future release.
+
+Import `AzureMAISTTConfig` and `AzureMAISTTProvider` from
+`roomkit_providers.stt.azure_mai`. Pass `endpoint=` and `api_key=` by name.
+Use a pipeline VAD to commit one utterance at a time. Omit `language` for
+automatic detection. A stream can yield a final transcript before raising
+the original microphone error. Catch `roomkit_providers.stt.STTError` for
+service failures.
 
 Import `RimeSTTConfig` and `RimeSTTProvider` from `roomkit_providers.stt.rime`.
 Pass `api_key=` and the other settings by name. English is the default.
