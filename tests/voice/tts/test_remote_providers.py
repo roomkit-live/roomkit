@@ -1,0 +1,36 @@
+"""Check that the SDK voice channel accepts each remote native synthesizer."""
+
+import secrets
+from typing import Any
+
+import pytest
+from roomkit_providers.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
+from roomkit_providers.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
+from roomkit_providers.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
+
+from roomkit import VoiceChannel, voice
+from roomkit.voice.backends.mock import MockVoiceBackend
+
+
+@pytest.mark.parametrize(
+    ("vendor", "config", "provider", "options"),
+    [
+        ("azure_speech", AzureSpeechTTSConfig, AzureSpeechTTSProvider, {"region": "westus"}),
+        ("fluxions", FluxionsTTSConfig, FluxionsTTSProvider, {}),
+        ("voxtral", VoxtralTTSConfig, VoxtralTTSProvider, {}),
+    ],
+)
+async def test_remote_synthesizer(
+    vendor: str, config: Any, provider: Any, options: dict[str, str]
+) -> None:
+    assert getattr(voice, f"get_{vendor}_tts_config")() is config
+    assert getattr(voice, f"get_{vendor}_tts_provider")() is provider
+    settings = config(api_key=secrets.token_hex(), **options)
+    client = provider(settings)
+    try:
+        assert client.default_voice == settings.voice
+        assert isinstance(client, voice.TTSProvider)
+        channel = VoiceChannel("voice", backend=MockVoiceBackend(), tts=client)
+        assert channel.channel_id == "voice"
+    finally:
+        await client.close()

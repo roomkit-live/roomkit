@@ -15,9 +15,11 @@ from collections.abc import AsyncIterator
 
 import pytest
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
+from roomkit_providers.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 
 from roomkit.voice.base import AudioChunk, TranscriptionResult
-from roomkit.voice.tts.voxtral import SAMPLE_RATE, VoxtralTTSConfig, VoxtralTTSProvider
+
+SAMPLE_RATE = 24000
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("ROOMKIT_RUN_VOXTRAL_LIVE") != "1" or not os.environ.get("MISTRAL_API_KEY"),

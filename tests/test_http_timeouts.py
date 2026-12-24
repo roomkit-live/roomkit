@@ -2,8 +2,8 @@
 
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
-first pass left out (RMK-149): Grok, Voxtral, Azure Speech, Fish Audio and
-Fluxions TTS, OpenAI and Gemini vision, the WebSocket avatar
+first pass left out (RMK-149): Grok and Fish Audio TTS, OpenAI and Gemini vision,
+the WebSocket avatar
 (three clients), the SSE source and Gemini TTS. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
 actually received, so the test fails the day one passes the float again.
@@ -31,12 +31,9 @@ from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
-from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
-from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 from tests.http_timeout_fakes import RecordingAsyncClient, read_and_close
 
 # Distinctive on purpose: equal values would let a swapped connect/read pass.
@@ -63,23 +60,8 @@ async def _grok_tts() -> Any:
     return await read_and_close(provider._get_client())
 
 
-async def _voxtral_tts() -> Any:
-    provider = VoxtralTTSProvider(VoxtralTTSConfig(api_key="k", **_TIMEOUTS))
-    return await read_and_close(provider._get_client())
-
-
-async def _azure_speech_tts() -> Any:
-    config = AzureSpeechTTSConfig(api_key="k", region="swedencentral", **_TIMEOUTS)
-    return await read_and_close(AzureSpeechTTSProvider(config)._get_client())
-
-
 async def _fish_audio_tts() -> Any:
     provider = FishAudioTTSProvider(FishAudioTTSConfig(api_key="k", **_TIMEOUTS))
-    return await read_and_close(provider._get_client())
-
-
-async def _fluxions_tts() -> Any:
-    provider = FluxionsTTSProvider(FluxionsTTSConfig(api_key="k", **_TIMEOUTS))
     return await read_and_close(provider._get_client())
 
 
@@ -216,10 +198,7 @@ async def _gemini_image() -> Any:
 
 CASES: dict[str, tuple[Builder, float | None]] = {
     "grok-tts": (_grok_tts, TIMEOUT),
-    "voxtral-tts": (_voxtral_tts, TIMEOUT),
-    "azure-speech-tts": (_azure_speech_tts, TIMEOUT),
     "fish-audio-tts": (_fish_audio_tts, TIMEOUT),
-    "fluxions-tts": (_fluxions_tts, TIMEOUT),
     "openai-vision": (_openai_vision, TIMEOUT),
     "websocket-avatar-start": (_avatar_start, TIMEOUT),
     "websocket-avatar-sync": (_avatar_sync, TIMEOUT),

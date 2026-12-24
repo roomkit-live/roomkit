@@ -1,16 +1,7 @@
-"""A voice provider's HTTP call that gets no answer raises httpx2's error.
+"""Check transport failures for providers still using Python HTTP clients.
 
-The REST TTS providers catch no transport error of their client: a
-connection refused or a read that timed out reaches the caller as the error of
-the package the client runs on, httpx2 since RMK-2376 (httpx's before). So
-does the status error of the calls that raise their response's: Grok's
-renders, Rime's and Fluxions' voice lists (Fluxions' render is pinned in
-``test_fluxions_tts.py``). Fish Audio, Voxtral and Azure Speech turn a status
-into their own error class, pinned in their own files.
-
-Each provider runs here as an integrator runs it: only the client class is
-swapped, for one whose transport fails. A provider left on httpx would bypass
-the swap and fail some other way.
+The native speech providers exercise HTTP errors and timeouts on loopback
+in roomkit-providers.
 """
 
 from __future__ import annotations
@@ -21,12 +12,9 @@ from typing import Any
 import httpx2
 import pytest
 
-from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
-from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit.voice.tts.rime import RimeTTSConfig, RimeTTSProvider
-from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 
 _FAILURES: dict[str, type[httpx2.TransportError]] = {
     "connect-error": httpx2.ConnectError,
@@ -38,10 +26,6 @@ async def _drain(chunks: AsyncIterator[Any]) -> None:
     async for _ in chunks:
         pass
 
-
-# Fluxions renders with a voice id it lists first: the list is answered, so
-# the failure is the render's.
-_FLUXIONS_VOICES = {"/vui/voices": {"voices": []}, "/vui/v1/voices/mine": {"voices": []}}
 
 # Each call: the provider, the call, and the requests answered before the
 # failing one (path -> JSON body).
@@ -57,26 +41,6 @@ _CALLS: dict[str, _Call] = {
         lambda p: p.list_voices(),
         {},
     ),
-    "voxtral-tts.synthesize": (
-        lambda: VoxtralTTSProvider(VoxtralTTSConfig(api_key="k")),
-        lambda p: p.synthesize("Hi."),
-        {},
-    ),
-    "voxtral-tts.list_voices": (
-        lambda: VoxtralTTSProvider(VoxtralTTSConfig(api_key="k")),
-        lambda p: p.list_voices(),
-        {},
-    ),
-    "fluxions.list_voices": (
-        lambda: FluxionsTTSProvider(FluxionsTTSConfig(api_key="k")),
-        lambda p: p.list_voices(),
-        {},
-    ),
-    "fluxions.synthesize": (
-        lambda: FluxionsTTSProvider(FluxionsTTSConfig(api_key="k")),
-        lambda p: p.synthesize("Hi.", voice="u-42"),
-        _FLUXIONS_VOICES,
-    ),
     "grok.synthesize": (
         lambda: GrokTTSProvider(GrokTTSConfig(api_key="k")),
         lambda p: p.synthesize("Hi."),
@@ -85,13 +49,6 @@ _CALLS: dict[str, _Call] = {
     "grok.synthesize_stream": (
         lambda: GrokTTSProvider(GrokTTSConfig(api_key="k")),
         lambda p: _drain(p.synthesize_stream("Hi.")),
-        {},
-    ),
-    "azure-speech.synthesize": (
-        lambda: AzureSpeechTTSProvider(
-            AzureSpeechTTSConfig(api_key="k", region="swedencentral", voice="en-US-AvaNeural")
-        ),
-        lambda p: p.synthesize("Hi."),
         {},
     ),
     "rime.list_voices": (
@@ -103,7 +60,6 @@ _CALLS: dict[str, _Call] = {
 
 # The calls that raise their response's status error.
 _RAISE_THE_STATUS = [
-    "fluxions.list_voices",
     "grok.synthesize",
     "grok.synthesize_stream",
     "rime.list_voices",

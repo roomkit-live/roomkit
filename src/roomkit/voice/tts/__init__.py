@@ -176,6 +176,14 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "VoxtralTTSError": "roomkit.providers.ai.ProviderError",
+        "VoxtralTTSConfig": "roomkit_providers.tts.voxtral.VoxtralTTSConfig",
+        "VoxtralTTSProvider": "roomkit_providers.tts.voxtral.VoxtralTTSProvider",
+        "FluxionsTTSConfig": "roomkit_providers.tts.fluxions.FluxionsTTSConfig",
+        "FluxionsTTSProvider": "roomkit_providers.tts.fluxions.FluxionsTTSProvider",
+        "AzureSpeechTTSError": "roomkit.providers.ai.ProviderError",
+        "AzureSpeechTTSConfig": "roomkit_providers.tts.azure_speech.AzureSpeechTTSConfig",
+        "AzureSpeechTTSProvider": "roomkit_providers.tts.azure_speech.AzureSpeechTTSProvider",
         "NeuTTSConfig": "roomkit_providers.tts.neutts.NeuTTSConfig",
         "NeuTTSProvider": "roomkit_providers.tts.neutts.NeuTTSProvider",
         "VUI_TAGS": "roomkit_providers.tts.vui.VUI_TAGS",

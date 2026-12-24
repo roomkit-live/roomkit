@@ -89,9 +89,7 @@ qwen-tts = ["roomkit-providers[qwen-tts]>=0.13.0"]
 qwen-asr = ["roomkit[sherpa-onnx]", "roomkit-providers>=0.12.0"]
 neutts = ["roomkit-providers[neutts]>=0.13.0"]
 vui = ["roomkit-providers[vui]>=0.13.0"]
-# Empty: the provider runs on httpx2, a base dependency. Kept so an install
-# line naming it still resolves.
-fluxions = []
+fluxions = ["roomkit-providers>=0.13.0"]
 # Pulls the CUDA build of torch on Linux; for CPU only, install from
 # https://download.pytorch.org/whl/cpu (see the Pocket TTS guide).
 pocket-tts = ["pocket-tts>=3.2"]
@@ -156,12 +154,12 @@ sse = []
 gradium = ["roomkit-providers>=0.10.0", "gradium>=0.5.7", "websockets>=14.2"]
 meta-stt = ["roomkit-providers>=0.8.0"]
 # Native MAI-Transcribe and the SDK's Azure Speech synthesis client.
-azure-speech = ["roomkit-providers>=0.12.0"]
+azure-speech = ["roomkit-providers>=0.13.0"]
 # Fish Audio TTS (Drama 3, S2 family): REST, and msgpack over WebSocket for
 # streaming text input. No SDK: the provider speaks the wire protocol.
 fish-audio = ["websockets>=14.2", "msgpack>=1.0"]
 # Voxtral STT runs through the native package. TTS still uses the SDK.
-mistral-voice = ["roomkit-providers>=0.12.0"]
+mistral-voice = ["roomkit-providers>=0.13.0"]
 # Rime STT runs through the native package. TTS and Prism use the SDK.
 rime = ["roomkit-providers>=0.12.0", "websockets>=14.2"]
 opentelemetry = ["roomkit-providers[opentelemetry]>=0.7.0"]
@@ -350,6 +348,7 @@ markers = [
 filterwarnings = [
     "error",
     # Compatibility tests intentionally import deprecated provider names.
+    "ignore:roomkit[.]voice[.]tts[.].*TTSError is deprecated and will be removed in a future release[.] Use 'from roomkit[.]providers[.]ai import ProviderError':FutureWarning",
     "ignore:roomkit[.].* is deprecated and will be removed in a future release[.] Use 'from roomkit_providers[.]:FutureWarning",
     "ignore:connect_voice\\(\\) is deprecated:DeprecationWarning",
     "ignore:disconnect_voice\\(\\) is deprecated:DeprecationWarning",

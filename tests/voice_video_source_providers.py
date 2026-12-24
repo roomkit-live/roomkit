@@ -28,12 +28,9 @@ import pytest
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.voice.tts import rime
-from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
-from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit.voice.tts.rime import RimeTTSConfig, RimeTTSProvider
-from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 
 
 @contextmanager
@@ -91,12 +88,7 @@ async def _avatar_starts() -> Any:
 
 VOICE_VIDEO_SOURCE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
     "fish-audio-tts": lambda: _first_use(FishAudioTTSProvider(FishAudioTTSConfig(api_key="k"))),
-    "voxtral-tts": lambda: _first_use(VoxtralTTSProvider(VoxtralTTSConfig(api_key="k"))),
-    "fluxions-tts": lambda: _first_use(FluxionsTTSProvider(FluxionsTTSConfig(api_key="k"))),
     "grok-tts": lambda: _first_use(GrokTTSProvider(GrokTTSConfig(api_key="k"))),
-    "azure-speech-tts": lambda: _first_use(
-        AzureSpeechTTSProvider(AzureSpeechTTSConfig(api_key="k", region="swedencentral"))
-    ),
     "rime-tts": _rime_lists_voices,
     "sse-source": _sse_starts,
     "websocket-avatar": _avatar_starts,

@@ -8634,13 +8634,10 @@
     "__call__": ["def", "path", "audio"]
   },
   "roomkit.voice.tts.AzureSpeechTTSConfig": {
-    "__init__": ["def", "api_key", "region=None", "endpoint=None", "voice='en-US-Harper:MAI-Voice-2.1-Flash'", "language=None", "style=None", "rate=None", "sample_rate=24000", "timeout=30.0", "connect_timeout=5.0"]
-  },
-  "roomkit.voice.tts.AzureSpeechTTSError": {
-    "__init__": ["def", "message", "*", "status_code"]
+    "__init__": ["def", "*", "api_key", "region=None", "endpoint=None", "voice='en-US-Harper:MAI-Voice-2.1-Flash'", "language=None", "style=None", "rate=None", "sample_rate=24000", "timeout=30.0", "connect_timeout=5.0"]
   },
   "roomkit.voice.tts.AzureSpeechTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],
@@ -8712,10 +8709,10 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.FluxionsTTSConfig": {
-    "__init__": ["def", "api_key", "voice='maeve'", "temperature=None", "max_secs=None", "verify_chunks=False", "base_url='https://api.fluxions.ai'", "timeout=60.0", "connect_timeout=5.0"]
+    "__init__": ["def", "*", "api_key", "voice='maeve'", "temperature=None", "max_secs=None", "verify_chunks=False", "base_url='https://api.fluxions.ai'", "timeout=60.0", "connect_timeout=5.0"]
   },
   "roomkit.voice.tts.FluxionsTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],
@@ -9026,13 +9023,10 @@
     "NATIVE": ["member", "'native'"]
   },
   "roomkit.voice.tts.VoxtralTTSConfig": {
-    "__init__": ["def", "api_key", "model='voxtral-mini-tts-3'", "voice='voice_478'", "expressiveness=None", "base_url='https://api.mistral.ai'", "timeout=60.0", "connect_timeout=5.0"]
-  },
-  "roomkit.voice.tts.VoxtralTTSError": {
-    "__init__": ["def", "message", "*", "code=None", "error_type=None", "retryable=False", "status_code=None"]
+    "__init__": ["def", "*", "api_key", "model='voxtral-mini-tts-3'", "voice='voice_478'", "expressiveness=None", "base_url='https://api.mistral.ai'", "timeout=60.0", "connect_timeout=5.0"]
   },
   "roomkit.voice.tts.VoxtralTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],

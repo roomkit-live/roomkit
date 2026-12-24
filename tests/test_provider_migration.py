@@ -34,6 +34,38 @@ import pytest
         ("roomkit.voice.tts", "NeuTTSProvider", "tts.neutts", "NeuTTSProvider"),
         ("roomkit.voice.tts.neutts", "NeuTTSConfig", "tts.neutts", "NeuTTSConfig"),
         ("roomkit.voice.tts.neutts", "NeuTTSProvider", "tts.neutts", "NeuTTSProvider"),
+        ("roomkit.voice.tts", "AzureSpeechTTSConfig", "tts.azure_speech", "AzureSpeechTTSConfig"),
+        (
+            "roomkit.voice.tts",
+            "AzureSpeechTTSProvider",
+            "tts.azure_speech",
+            "AzureSpeechTTSProvider",
+        ),
+        (
+            "roomkit.voice.tts.azure_speech",
+            "AzureSpeechTTSConfig",
+            "tts.azure_speech",
+            "AzureSpeechTTSConfig",
+        ),
+        (
+            "roomkit.voice.tts.azure_speech",
+            "AzureSpeechTTSProvider",
+            "tts.azure_speech",
+            "AzureSpeechTTSProvider",
+        ),
+        ("roomkit.voice.tts", "FluxionsTTSConfig", "tts.fluxions", "FluxionsTTSConfig"),
+        ("roomkit.voice.tts", "FluxionsTTSProvider", "tts.fluxions", "FluxionsTTSProvider"),
+        ("roomkit.voice.tts.fluxions", "FluxionsTTSConfig", "tts.fluxions", "FluxionsTTSConfig"),
+        (
+            "roomkit.voice.tts.fluxions",
+            "FluxionsTTSProvider",
+            "tts.fluxions",
+            "FluxionsTTSProvider",
+        ),
+        ("roomkit.voice.tts", "VoxtralTTSConfig", "tts.voxtral", "VoxtralTTSConfig"),
+        ("roomkit.voice.tts", "VoxtralTTSProvider", "tts.voxtral", "VoxtralTTSProvider"),
+        ("roomkit.voice.tts.voxtral", "VoxtralTTSConfig", "tts.voxtral", "VoxtralTTSConfig"),
+        ("roomkit.voice.tts.voxtral", "VoxtralTTSProvider", "tts.voxtral", "VoxtralTTSProvider"),
         ("roomkit.voice.tts", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
         ("roomkit.voice.tts", "PhononTTSProvider", "tts.phonon", "PhononTTSProvider"),
         ("roomkit.voice.tts.phonon", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
@@ -398,7 +430,9 @@ missing, vendor, version = sys.argv[1:]
 sys.modules[missing] = None
 from roomkit.voice import stt, tts
 from roomkit.voice.stt import MockSTTProvider
-getattr(tts, "AzureSpeechTTSConfig" if vendor == "AzureMAI" else f"{vendor}TTSConfig")
+assert tts.MockTTSProvider
+if missing != "roomkit_providers":
+    getattr(tts, "AzureSpeechTTSConfig" if vendor == "AzureMAI" else f"{vendor}TTSConfig")
 try:
     getattr(stt, f"{vendor}STTProvider")
 except ImportError as exc:
@@ -412,3 +446,14 @@ else:
         ],
         check=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("vendor", "name"), [("azure_speech", "AzureSpeechTTSError"), ("voxtral", "VoxtralTTSError")]
+)
+def test_speech_failure_aliases(vendor: str, name: str) -> None:
+    from roomkit.providers.ai import ProviderError
+
+    for path in ("roomkit.voice.tts", f"roomkit.voice.tts.{vendor}"):
+        with pytest.warns(FutureWarning, match="from roomkit.providers.ai import ProviderError"):
+            assert getattr(importlib.import_module(path), name) is ProviderError
