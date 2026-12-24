@@ -44,7 +44,7 @@ pip install roomkit[gradium]      # Gradium TTS
 pip install roomkit[qwen-tts]     # Qwen3 TTS
 pip install roomkit[neutts]       # NeuTTS
 pip install roomkit[fish-audio]   # Fish Audio TTS (Drama 3, S2)
-pip install roomkit[phonon]       # Phonon TTS (Gradium, local CPU)
+pip install "roomkit-providers>=0.12.0"  # Local Phonon TTS. Cache weights before warmup.
 pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 ```
 

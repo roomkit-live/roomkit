@@ -16,6 +16,10 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.tts", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
+        ("roomkit.voice.tts", "PhononTTSProvider", "tts.phonon", "PhononTTSProvider"),
+        ("roomkit.voice.tts.phonon", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
+        ("roomkit.voice.tts.phonon", "PhononTTSProvider", "tts.phonon", "PhononTTSProvider"),
         ("roomkit.voice.stt", "GeminiSTTConfig", "stt.gemini", "GeminiSTTConfig"),
         ("roomkit.voice.stt", "GeminiSTTProvider", "stt.gemini", "GeminiSTTProvider"),
         ("roomkit.voice.stt", "GeminiTranscribeConfig", "stt.gemini", "GeminiTranscribeConfig"),
@@ -187,7 +191,7 @@ def test_migrated_export_names_the_replacement(
     message = str(caught[0].message)
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
-    if old.startswith(
+    if module.startswith("tts.") or old.startswith(
         ("AzureMAISTT", "MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")
     ):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)

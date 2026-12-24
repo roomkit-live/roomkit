@@ -100,7 +100,7 @@ pip install roomkit[gradium]      # Gradium TTS
 pip install roomkit[qwen-tts]     # Qwen3 TTS
 pip install roomkit[neutts]       # NeuTTS
 pip install roomkit[fish-audio]   # Fish Audio TTS (Drama 3, S2)
-pip install roomkit[phonon]       # Phonon TTS (Gradium, local CPU)
+pip install "roomkit-providers>=0.12.0"  # Local Phonon TTS. Cache weights before warmup.
 pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 ```
 
@@ -5077,7 +5077,7 @@ async def pin_language(event, ctx):
 | Grok TTS | `GrokTTSProvider` | `GrokTTSConfig` | xAI |
 | Gemini TTS | `GeminiTTSProvider` | `GeminiTTSConfig` | `roomkit[gemini]` |
 | Fish Audio (Drama 3, S2) | `FishAudioTTSProvider` | `FishAudioTTSConfig` | `roomkit[fish-audio]` |
-| Phonon (Gradium, local CPU) | `PhononTTSProvider` | `PhononTTSConfig` | `roomkit[phonon]` |
+| Phonon (Gradium, local CPU) | `PhononTTSProvider` | `PhononTTSConfig` | `roomkit_providers.tts.phonon` |
 | Voxtral 3 (Mistral) | `VoxtralTTSProvider` | `VoxtralTTSConfig` | `roomkit[mistral-voice]` |
 | Mock | `MockTTSProvider` | — | built-in |
 | Rime Coda / Mist v3 | `RimeTTSProvider` | `RimeTTSConfig` | `roomkit[rime]` |

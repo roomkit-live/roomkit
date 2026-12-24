@@ -8874,7 +8874,7 @@
     "__init__": ["def", "ref_audio", "ref_text"]
   },
   "roomkit.voice.tts.PhononTTSConfig": {
-    "__init__": ["def", "model=None", "language='en'", "voice=None", "voices=<factory>", "quant='q8'", "temperature=None", "duration_delta=None"]
+    "__init__": ["def", "*", "model=None", "language='en'", "voice=None", "voices=<factory>", "catalog=None", "quant='q8'", "temperature=None", "duration_delta=None"]
   },
   "roomkit.voice.tts.PhononTTSProvider": {
     "__init__": ["def", "config=None"],

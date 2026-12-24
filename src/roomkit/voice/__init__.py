@@ -664,7 +664,7 @@ def get_voxtral_tts_config() -> type:
 
 
 def get_phonon_tts_provider() -> type:
-    """Get PhononTTSProvider class (requires ptts)."""
+    """Get PhononTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.phonon import PhononTTSProvider
 
     return PhononTTSProvider

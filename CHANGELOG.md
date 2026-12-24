@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Phonon moves to `roomkit_providers.tts.phonon`. Install
+  `roomkit-providers>=0.12.0` or the `phonon` extra. Old imports warn.
+  Pass settings by keyword. Cache the model and any catalog voices before
+  calling `warmup()`. The native client uses local files and no Python `ptts`.
+  See the [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#phonon-speech-synthesis).
 - Gemini recording and Live transcription move to `roomkit_providers.stt.gemini`
   in `roomkit-providers>=0.12.0`. Old provider and transcript imports issue
   a warning. Pass settings by keyword and catch `roomkit_providers.stt.STTError`

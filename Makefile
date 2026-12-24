@@ -61,7 +61,7 @@ test-changed:
 # --extra dev (made on first use), so every name the dev environment resolves
 # is pinned, and so is one only an extra of `all` resolves, roomkit.webrtc's;
 # extras outside both (webtransport, the local model runtimes neutts, qwen-*,
-# pocket-tts, phonon, vui...) are not.
+# pocket-tts, vui...) are not.
 # The dev environment's guard leaves out what its missing extras resolve.
 API_SNAPSHOT_ENV ?= .venv-api-snapshot
 api-snapshot:
