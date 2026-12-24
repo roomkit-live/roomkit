@@ -79,7 +79,6 @@ from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
-from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL, llama_config
 from tests.conftest import make_event
 from tests.environment_proxies import (
@@ -366,7 +365,6 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "system-one-classifier": lambda: _built(SystemOneClassifier("https://s1.example", model="m")),
     "ollama": lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
     "gemini-live": lambda: _built(GeminiLiveProvider(api_key="k")),
-    "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
     "elevenlabs-realtime": _elevenlabs_lists_voices,
     "elevenlabs-realtime-connect": _elevenlabs_connects,
 }

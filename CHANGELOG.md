@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Use `roomkit_providers.tts.elevenlabs` and `roomkit_providers.tts.gradium`
+  with providers 0.13.0 or later. The old imports warn. Use named
+  configuration arguments and handle service failures with `ProviderError`.
+  The native providers support ElevenLabs continuity and Gradium dialogues.
+
 - Pocket and Sherpa speech synthesis now use the installed Sherpa 2.0.4
   runtime via Rust. Import from `roomkit_providers.tts.pocket` or
   `roomkit_providers.tts.sherpa_onnx` with providers 0.13.0 or later.

@@ -176,6 +176,11 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "GradiumTTSConfig": "roomkit_providers.tts.gradium.GradiumTTSConfig",
+        "GradiumTTSProvider": "roomkit_providers.tts.gradium.GradiumTTSProvider",
+        "GradiumDialogueEvent": "roomkit_providers.tts.gradium.GradiumDialogueEvent",
+        "ElevenLabsConfig": "roomkit_providers.tts.elevenlabs.ElevenLabsConfig",
+        "ElevenLabsTTSProvider": "roomkit_providers.tts.elevenlabs.ElevenLabsTTSProvider",
         "SherpaOnnxTTSConfig": "roomkit_providers.tts.sherpa_onnx.SherpaOnnxTTSConfig",
         "SherpaOnnxTTSProvider": "roomkit_providers.tts.sherpa_onnx.SherpaOnnxTTSProvider",
         "PocketTTSConfig": "roomkit_providers.tts.pocket.PocketTTSConfig",

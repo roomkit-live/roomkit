@@ -50,8 +50,6 @@ from roomkit.voice.realtime import (
     RimeRealtimeProvider,
 )
 from roomkit.voice.tts import (
-    ElevenLabsConfig,
-    ElevenLabsTTSProvider,
     FishAudioTTSConfig,
     FishAudioTTSProvider,
 )
@@ -295,10 +293,6 @@ _OPENINGS: dict[str, Opening] = {
     "elevenlabs-realtime": _opens(
         lambda: ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a")),
         lambda provider: provider.connect(_session(), output_sample_rate=16000),
-    ),
-    "elevenlabs-tts-stream": _opens(
-        lambda: ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k", stream_input=True)),
-        lambda provider: _drained(provider.synthesize_stream_input(_texts())),
     ),
     "fish-audio-tts-stream": _opens(
         lambda: FishAudioTTSProvider(FishAudioTTSConfig(api_key="k")),

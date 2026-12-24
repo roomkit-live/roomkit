@@ -356,7 +356,7 @@ def get_deepgram_config() -> type:
 
 
 def get_elevenlabs_provider() -> type:
-    """Get ElevenLabsTTSProvider class (requires httpx, websockets)."""
+    """Get ElevenLabsTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.elevenlabs import ElevenLabsTTSProvider
 
     return ElevenLabsTTSProvider
@@ -440,7 +440,7 @@ def get_azure_mai_stt_config() -> type:
 
 
 def get_gradium_tts_provider() -> type:
-    """Get GradiumTTSProvider class (requires gradium)."""
+    """Get GradiumTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.gradium import GradiumTTSProvider
 
     return GradiumTTSProvider
@@ -503,7 +503,7 @@ def get_sherpa_onnx_stt_config() -> type:
 
 
 def get_sherpa_onnx_tts_provider() -> type:
-    """Get SherpaOnnxTTSProvider class (requires sherpa-onnx)."""
+    """Get SherpaOnnxTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.sherpa_onnx import SherpaOnnxTTSProvider
 
     return SherpaOnnxTTSProvider
@@ -629,7 +629,7 @@ def get_fish_audio_tts_config() -> type:
 
 
 def get_pocket_tts_provider() -> type:
-    """Get PocketTTSProvider class (requires pocket-tts)."""
+    """Get PocketTTSProvider class (requires roomkit-providers)."""
     from roomkit.voice.tts.pocket import PocketTTSProvider
 
     return PocketTTSProvider

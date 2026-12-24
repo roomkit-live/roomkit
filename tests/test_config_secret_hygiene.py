@@ -18,6 +18,8 @@ from roomkit_providers.stt.deepgram import DeepgramSTTConfig
 from roomkit_providers.stt.gradium import GradiumSTTConfig
 from roomkit_providers.stt.rime import RimeSTTConfig
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig
+from roomkit_providers.tts.elevenlabs import ElevenLabsConfig
+from roomkit_providers.tts.gradium import GradiumTTSConfig
 from roomkit_providers.tts.grok import GrokTTSConfig
 
 from roomkit.conference.livekit import LiveKitConfig
@@ -26,10 +28,8 @@ from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.video.vision.gemini import GeminiVisionConfig
 from roomkit.video.vision.openai import OpenAIVisionConfig
 from roomkit.voice.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
-from roomkit.voice.tts.elevenlabs import ElevenLabsConfig
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig
 from roomkit.voice.tts.gemini import GeminiTTSConfig
-from roomkit.voice.tts.gradium import GradiumTTSConfig
 
 _CANARY = "s3cr3t-canary-value"
 
@@ -37,10 +37,7 @@ _CANARY = "s3cr3t-canary-value"
 @pytest.mark.parametrize(
     "factory",
     [
-        pytest.param(lambda: ElevenLabsConfig(api_key=_CANARY), id="elevenlabs-tts"),
-        pytest.param(lambda: GrokTTSConfig(api_key=_CANARY), id="grok-tts"),
         pytest.param(lambda: GeminiTTSConfig(api_key=_CANARY), id="gemini-tts"),
-        pytest.param(lambda: GradiumTTSConfig(api_key=_CANARY), id="gradium-tts"),
         pytest.param(lambda: FishAudioTTSConfig(api_key=_CANARY), id="fish-audio-tts"),
         pytest.param(lambda: OpenAIVisionConfig(api_key=_CANARY), id="openai-vision"),
         pytest.param(lambda: GeminiVisionConfig(api_key=_CANARY), id="gemini-vision"),
@@ -59,6 +56,9 @@ def test_dataclass_config_hides_its_secret(factory) -> None:
 @pytest.mark.parametrize(
     "factory",
     [
+        pytest.param(lambda: ElevenLabsConfig(api_key=_CANARY), id="elevenlabs-tts"),
+        pytest.param(lambda: GradiumTTSConfig(api_key=_CANARY), id="gradium-tts"),
+        pytest.param(lambda: GrokTTSConfig(api_key=_CANARY), id="grok-tts"),
         pytest.param(lambda: DeepgramSTTConfig(api_key=_CANARY), id="deepgram-stt"),
         pytest.param(lambda: GradiumSTTConfig(api_key=_CANARY), id="gradium-stt"),
         pytest.param(
@@ -86,6 +86,6 @@ def test_pydantic_config_hides_its_secret(factory) -> None:
 
 def test_the_secret_is_still_usable_on_dataclasses() -> None:
     """repr=False hides the field from display; it does not remove it."""
-    config = GradiumTTSConfig(api_key=_CANARY)
+    config = LiveKitConfig(url="wss://example.invalid", api_key=_CANARY, api_secret=_CANARY)
     assert config.api_key == _CANARY
     assert any(f.name == "api_key" for f in dataclasses.fields(config))
