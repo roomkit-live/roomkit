@@ -438,6 +438,8 @@ include = [
 [tool.uv]
 # Qwen3-TTS pins an older transformers than smart-turn and all allow.
 conflicts = [
+    # NeuTTS Mini needs huggingface-hub >=1. Qwen3-TTS requires <1 through transformers.
+    [{ extra = "neutts" }, { extra = "qwen-tts" }],
     [{ extra = "smart-turn" }, { extra = "qwen-tts" }],
     [{ extra = "all" }, { extra = "qwen-tts" }],
 ]
