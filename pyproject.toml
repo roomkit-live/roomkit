@@ -38,7 +38,7 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 # Retained for existing install commands. httpx2 is a core dependency.
 httpx = []
 # Chat, image generation and remote vision use native providers.
-# The OpenAI classifier and Gemini synthesis still require vendor SDKs.
+# Gemini realtime still uses the vendor SDK through its own extra.
 anthropic = ["roomkit-providers>=0.6.0"]
 openai = ["roomkit-providers>=0.6.0", "openai>=3,<4"]
 azure = ["roomkit-providers>=0.6.0"]

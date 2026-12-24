@@ -136,7 +136,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: roomkit-live/roomkit-examples
-          ref: cf1e8b6718a2696737a996c37e5800100dbc02ab
+          ref: 2b63d33613edc2fad6666dd3fb31cfb1d80560fe
           path: .ci-examples
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
