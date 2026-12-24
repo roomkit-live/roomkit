@@ -1,0 +1,60 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/a-duplex-input-rejects-revisions-without-losing-its-place",
+  "title": "A refused update preserves the last commitment and a final seals its segment",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-088",
+    "RK-12.4.1-089"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.committed_deltas",
+      "hypotheses": [
+        {
+          "text": "Café  au",
+          "stable_prefix": "Café  "
+        },
+        {
+          "text": "Café  au",
+          "is_final": true
+        },
+        {
+          "text": "Café  au",
+          "stable_prefix": "Café"
+        },
+        {
+          "text": "Café  au",
+          "stable_prefix": "Café  du"
+        },
+        {
+          "text": "Café  ☕",
+          "is_final": true
+        },
+        {
+          "text": "Café  ☕!",
+          "is_final": true
+        }
+      ],
+      "expect": {
+        "result": {
+          "deltas": [
+            "Café  ",
+            null,
+            null,
+            null,
+            "☕",
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

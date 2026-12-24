@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.voice.stt.base import DiarizationSession, STTMode, STTProvider
+from roomkit.voice.stt.cursor import TranscriptCursor
 
 if TYPE_CHECKING:
     from roomkit.voice.stt.azure_mai import AzureMAISTTConfig, AzureMAISTTProvider
@@ -103,6 +104,7 @@ __all__ = [
     "RimeSTTProvider",
     "STTMode",
     "STTProvider",
+    "TranscriptCursor",
     "SherpaOnnxSTTConfig",
     "SherpaOnnxSTTProvider",
     "StreamingSTTAdapter",

@@ -1,0 +1,118 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/duplex-revisions-do-not-stop-playback",
+  "title": "A revised guess and an acknowledgement leave playback running",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-090"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.duplex_turn",
+      "updates": [
+        {
+          "decision": "yield",
+          "candidate": "two",
+          "is_final": false
+        },
+        {
+          "decision": "keep",
+          "candidate": "yes",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "two",
+          "is_final": false
+        },
+        {
+          "decision": "wait",
+          "candidate": "",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "two",
+          "is_final": false
+        },
+        {
+          "decision": "keep",
+          "candidate": "yes",
+          "is_final": true
+        },
+        {
+          "decision": "stop",
+          "candidate": "",
+          "is_final": true
+        }
+      ],
+      "expect": {
+        "result": {
+          "cuts": [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        }
+      }
+    },
+    {
+      "call": "stt.duplex_turn",
+      "updates": [
+        {
+          "decision": "yield",
+          "candidate": "",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "new",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "really",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "really",
+          "is_final": false
+        },
+        {
+          "decision": "yield",
+          "candidate": "really",
+          "is_final": true
+        }
+      ],
+      "expect": {
+        "result": {
+          "cuts": [
+            false,
+            false,
+            false,
+            false,
+            true,
+            false
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

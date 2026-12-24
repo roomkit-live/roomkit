@@ -816,6 +816,9 @@ CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS | FOCUS_ARGUMENTS
 CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
 CALLS |= DELIVERY_ARGUMENTS | TOOL_CONTEXT_ARGUMENTS
 CALLS |= WEBSOCKET_ARGUMENTS
+CALLS["stt.duplex_turn"] = {"updates"}
+CALLS["stt.played_prefix"] = {"text", "marks", "played_ms"}
+CALLS["stt.committed_deltas"] = {"hypotheses"}
 CALLS["stt.transcribe_stream"] = {"reply", "language"}
 STEPS = {
     "await": {"await", "expect"},

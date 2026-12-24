@@ -36,6 +36,7 @@ from roomkit.voice.capture import (
     LocalMicSource,
     MockCaptureSource,
 )
+from roomkit.voice.duplex import DuplexPlayback, DuplexTurn
 from roomkit.voice.ending import SessionEnding, SessionEndReason
 from roomkit.voice.events import (
     BackchannelEvent,
@@ -128,6 +129,7 @@ from roomkit.voice.pipeline import (
 )
 from roomkit.voice.speech_gate import SpeechGate
 from roomkit.voice.stt.base import STTProvider
+from roomkit.voice.stt.cursor import TranscriptCursor
 from roomkit.voice.stt.language import STTLanguageLock
 from roomkit.voice.testing import ScenarioVoiceBackend, VoiceTrace
 from roomkit.voice.tts.base import TTSProvider
@@ -208,6 +210,9 @@ __all__ = [
     "SessionEnding",
     "SpeakerSegment",
     "TranscriptionResult",
+    "DuplexPlayback",
+    "DuplexTurn",
+    "TranscriptCursor",
     "VoiceBackend",
     "PlaybackErrors",
     "VoiceCapability",

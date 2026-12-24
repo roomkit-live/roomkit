@@ -1,0 +1,53 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/a-duplex-input-keeps-segments-apart",
+  "title": "Independent speakers and consecutive segments retain their exact text",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-088"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.committed_deltas",
+      "hypotheses": [
+        {
+          "stream": "a/1",
+          "text": "Go",
+          "stable_prefix": "Go"
+        },
+        {
+          "stream": "b/1",
+          "text": "Go",
+          "is_final": true
+        },
+        {
+          "stream": "a/1",
+          "text": "Go",
+          "is_final": true
+        },
+        {
+          "stream": "a/2",
+          "text": "Go",
+          "is_final": true
+        }
+      ],
+      "expect": {
+        "result": {
+          "deltas": [
+            "Go",
+            "Go",
+            "",
+            "Go"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

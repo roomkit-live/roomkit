@@ -6971,6 +6971,15 @@
     "name": ["property"],
     "restore": ["async def", "fade_ms"]
   },
+  "roomkit.voice.DuplexPlayback": {
+    "__init__": ["def", "text"],
+    "heard": ["def", "played_ms"],
+    "mark": ["def", "prefix", "end_ms"]
+  },
+  "roomkit.voice.DuplexTurn": {
+    "__init__": ["def"],
+    "observe": ["def", "decision", "candidate", "is_final"]
+  },
   "roomkit.voice.EnergyVADProvider": {
     "__init__": ["def", "*", "energy_threshold=300.0", "silence_threshold_ms=500", "min_speech_duration_ms=200", "speech_pad_ms=300", "max_speech_duration_ms=60000"],
     "close": ["def"],
@@ -7348,6 +7357,10 @@
     "feed": ["def", "chunk"],
     "flush": ["def"],
     "reset": ["def"]
+  },
+  "roomkit.voice.TranscriptCursor": {
+    "__init__": ["def"],
+    "advance": ["def", "text", "*", "stable_prefix=None", "is_final=False"]
   },
   "roomkit.voice.TranscriptionEvent": {
     "__init__": ["def", "session", "text", "language=None", "timestamp=<factory>", "speaker=None", "speaker_epoch=None", "sender_name=None", "participant_id=None"]
