@@ -153,9 +153,7 @@ gradium = ["roomkit-providers>=0.13.0"]
 meta-stt = ["roomkit-providers>=0.8.0"]
 # Native MAI-Transcribe and the SDK's Azure Speech synthesis client.
 azure-speech = ["roomkit-providers>=0.13.0"]
-# Fish Audio TTS (Drama 3, S2 family): REST, and msgpack over WebSocket for
-# streaming text input. No SDK: the provider speaks the wire protocol.
-fish-audio = ["websockets>=14.2", "msgpack>=1.0"]
+fish-audio = ["roomkit-providers>=0.13.0"]
 # Voxtral STT runs through the native package. TTS still uses the SDK.
 mistral-voice = ["roomkit-providers>=0.13.0"]
 # Rime STT runs through the native package. TTS and Prism use the SDK.

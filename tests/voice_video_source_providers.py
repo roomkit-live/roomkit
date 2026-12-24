@@ -1,4 +1,4 @@
-"""The voice providers, the SSE source and the WebSocket avatar whose HTTP
+"""The SSE source and the WebSocket avatar whose HTTP
 client RoomKit builds on httpx2, each built as an integrator builds it and its
 client opened, for the tests that walk all of them (RMK-2376).
 
@@ -19,7 +19,6 @@ import pytest
 
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
-from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 
 
 @contextmanager
@@ -38,11 +37,6 @@ def refusing_url() -> Iterator[str]:
             yield url
             return
     yield url
-
-
-async def _first_use(provider: Any, opens: str = "_get_client") -> Any:
-    getattr(provider, opens)()
-    return provider
 
 
 async def _never_emitted(message: Any) -> Any:
@@ -67,7 +61,6 @@ async def _avatar_starts() -> Any:
 
 
 VOICE_VIDEO_SOURCE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
-    "fish-audio-tts": lambda: _first_use(FishAudioTTSProvider(FishAudioTTSConfig(api_key="k"))),
     "sse-source": _sse_starts,
     "websocket-avatar": _avatar_starts,
 }

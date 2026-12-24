@@ -244,11 +244,9 @@ def test_a_member_change_breaks_a_caller(
 def test_a_lazy_name_whose_optional_dependency_fails_to_import_counts_as_optional(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fish Audio's module raises a plain ImportError of its own when msgpack
-    is missing; the name resolves as one whose dependency is absent."""
-    monkeypatch.setitem(sys.modules, "msgpack", None)
-    for module in ("roomkit.voice.tts.fish_audio", "roomkit.voice.tts._fish_audio_ws"):
-        monkeypatch.delitem(sys.modules, module, raising=False)
+    """A missing native module leaves the lazy export optional."""
+    monkeypatch.setitem(sys.modules, "roomkit_providers.tts.fish_audio", None)
+    monkeypatch.delitem(sys.modules, "roomkit.voice.tts.fish_audio", raising=False)
 
     assert _resolves(voice_tts, "FishAudioTTSProvider")
 
@@ -293,9 +291,8 @@ def test_a_snapshot_rewrite_keeps_a_missing_extra_and_drops_a_gone_roomkit_modul
 def test_the_snapshot_reads_a_dependency_s_own_import_error_as_a_missing_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "msgpack", None)
-    for module in ("roomkit.voice.tts.fish_audio", "roomkit.voice.tts._fish_audio_ws"):
-        monkeypatch.delitem(sys.modules, module, raising=False)
+    monkeypatch.setitem(sys.modules, "roomkit_providers.tts.fish_audio", None)
+    monkeypatch.delitem(sys.modules, "roomkit.voice.tts.fish_audio", raising=False)
 
     assert api_signatures._resolve(voice_tts, "FishAudioTTSProvider") is api_signatures._OPTIONAL
 

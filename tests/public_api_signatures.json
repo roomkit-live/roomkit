@@ -8682,13 +8682,10 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.FishAudioTTSConfig": {
-    "__init__": ["def", "api_key", "model='drama-3'", "voice=None", "expressive=False", "sample_rate=24000", "latency='balanced'", "speed=None", "base_url='https://api.fish.audio'", "ws_url='wss://api.fish.audio/v1/tts/live'", "timeout=60.0", "connect_timeout=5.0"]
-  },
-  "roomkit.voice.tts.FishAudioTTSError": {
-    "__init__": ["def", "message", "*", "status_code"]
+    "__init__": ["def", "*", "api_key", "model='drama-3'", "voice=None", "expressive=False", "sample_rate=24000", "latency='balanced'", "speed=None", "base_url='https://api.fish.audio'", "ws_url='wss://api.fish.audio/v1/tts/live'", "timeout=60", "connect_timeout=5"]
   },
   "roomkit.voice.tts.FishAudioTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],

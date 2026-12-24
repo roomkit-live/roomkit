@@ -176,6 +176,9 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "FishAudioTTSError": "roomkit.providers.ai.ProviderError",
+        "FishAudioTTSConfig": "roomkit_providers.tts.fish_audio.FishAudioTTSConfig",
+        "FishAudioTTSProvider": "roomkit_providers.tts.fish_audio.FishAudioTTSProvider",
         "GradiumTTSConfig": "roomkit_providers.tts.gradium.GradiumTTSConfig",
         "GradiumTTSProvider": "roomkit_providers.tts.gradium.GradiumTTSProvider",
         "GradiumDialogueEvent": "roomkit_providers.tts.gradium.GradiumDialogueEvent",

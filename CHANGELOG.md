@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Import Fish Audio from `roomkit_providers.tts.fish_audio` with providers
+  0.13.0 or later. Use named arguments and catch `ProviderError` with
+  `status_code` and `retryable`. The previous imports warn.
+
 - Use `roomkit_providers.tts.elevenlabs` and `roomkit_providers.tts.gradium`
   with providers 0.13.0 or later. The old imports warn. Use named
   configuration arguments and handle service failures with `ProviderError`.

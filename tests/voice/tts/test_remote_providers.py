@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from roomkit_providers.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit_providers.tts.elevenlabs import ElevenLabsConfig, ElevenLabsTTSProvider
+from roomkit_providers.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit_providers.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit_providers.tts.gradium import GradiumTTSConfig, GradiumTTSProvider
 from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
@@ -22,6 +23,7 @@ from roomkit.voice.backends.mock import MockVoiceBackend
         ("azure_speech", AzureSpeechTTSConfig, AzureSpeechTTSProvider, {"region": "westus"}),
         ("fluxions", FluxionsTTSConfig, FluxionsTTSProvider, {}),
         ("elevenlabs", ElevenLabsConfig, ElevenLabsTTSProvider, {}),
+        ("fish_audio", FishAudioTTSConfig, FishAudioTTSProvider, {}),
         ("gradium", GradiumTTSConfig, GradiumTTSProvider, {}),
         ("grok", GrokTTSConfig, GrokTTSProvider, {}),
         ("rime", RimeTTSConfig, RimeTTSProvider, {}),

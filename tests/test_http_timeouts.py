@@ -2,7 +2,7 @@
 
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
-first pass left out (RMK-149): Fish Audio TTS, OpenAI and Gemini vision,
+first pass left out (RMK-149): OpenAI and Gemini vision,
 the WebSocket avatar
 (three clients), the SSE source and Gemini TTS. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
@@ -31,9 +31,8 @@ from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
-from tests.http_timeout_fakes import RecordingAsyncClient, read_and_close
+from tests.http_timeout_fakes import RecordingAsyncClient
 
 # Distinctive on purpose: equal values would let a swapped connect/read pass.
 TIMEOUT = 42.0
@@ -52,11 +51,6 @@ async def _never_emit(message: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Builders: one per client construction site outside ``providers/``
 # ---------------------------------------------------------------------------
-
-
-async def _fish_audio_tts() -> Any:
-    provider = FishAudioTTSProvider(FishAudioTTSConfig(api_key="k", **_TIMEOUTS))
-    return await read_and_close(provider._get_client())
 
 
 async def _media_timeout(provider_type: Any, config: Any, path: str) -> Any:
@@ -191,7 +185,6 @@ async def _gemini_image() -> Any:
 
 
 CASES: dict[str, tuple[Builder, float | None]] = {
-    "fish-audio-tts": (_fish_audio_tts, TIMEOUT),
     "openai-vision": (_openai_vision, TIMEOUT),
     "websocket-avatar-start": (_avatar_start, TIMEOUT),
     "websocket-avatar-sync": (_avatar_sync, TIMEOUT),

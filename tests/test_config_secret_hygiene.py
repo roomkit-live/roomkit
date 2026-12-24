@@ -19,6 +19,7 @@ from roomkit_providers.stt.gradium import GradiumSTTConfig
 from roomkit_providers.stt.rime import RimeSTTConfig
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig
 from roomkit_providers.tts.elevenlabs import ElevenLabsConfig
+from roomkit_providers.tts.fish_audio import FishAudioTTSConfig
 from roomkit_providers.tts.gradium import GradiumTTSConfig
 from roomkit_providers.tts.grok import GrokTTSConfig
 
@@ -28,7 +29,6 @@ from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.video.vision.gemini import GeminiVisionConfig
 from roomkit.video.vision.openai import OpenAIVisionConfig
 from roomkit.voice.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
-from roomkit.voice.tts.fish_audio import FishAudioTTSConfig
 from roomkit.voice.tts.gemini import GeminiTTSConfig
 
 _CANARY = "s3cr3t-canary-value"
@@ -38,7 +38,6 @@ _CANARY = "s3cr3t-canary-value"
     "factory",
     [
         pytest.param(lambda: GeminiTTSConfig(api_key=_CANARY), id="gemini-tts"),
-        pytest.param(lambda: FishAudioTTSConfig(api_key=_CANARY), id="fish-audio-tts"),
         pytest.param(lambda: OpenAIVisionConfig(api_key=_CANARY), id="openai-vision"),
         pytest.param(lambda: GeminiVisionConfig(api_key=_CANARY), id="gemini-vision"),
         pytest.param(lambda: AICousticsDenoiserConfig(license_key=_CANARY), id="aicoustics"),
@@ -56,6 +55,7 @@ def test_dataclass_config_hides_its_secret(factory) -> None:
 @pytest.mark.parametrize(
     "factory",
     [
+        pytest.param(lambda: FishAudioTTSConfig(api_key=_CANARY), id="fish-audio-tts"),
         pytest.param(lambda: ElevenLabsConfig(api_key=_CANARY), id="elevenlabs-tts"),
         pytest.param(lambda: GradiumTTSConfig(api_key=_CANARY), id="gradium-tts"),
         pytest.param(lambda: GrokTTSConfig(api_key=_CANARY), id="grok-tts"),

@@ -19,7 +19,7 @@ import contextlib
 import logging
 import sys
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -48,10 +48,6 @@ from roomkit.voice.realtime import (
     QwenLiveProvider,
     RimeRealtimeConfig,
     RimeRealtimeProvider,
-)
-from roomkit.voice.tts import (
-    FishAudioTTSConfig,
-    FishAudioTTSProvider,
 )
 from tests.environment_proxies import set_proxy_environment
 from tests.voice_video_source_providers import refusing_url
@@ -166,15 +162,6 @@ def _session() -> VoiceSession:
 
 async def _never_emitted(message: InboundMessage) -> InboundResult:
     raise AssertionError("the WebSocket is refused before any message")
-
-
-async def _texts() -> AsyncIterator[str]:
-    yield "Hello."
-
-
-async def _drained(stream: AsyncIterator[Any]) -> None:
-    async for _ in stream:
-        pass
 
 
 # An opening builds its object, calls ``arm`` (which sets the proxy
@@ -293,10 +280,6 @@ _OPENINGS: dict[str, Opening] = {
     "elevenlabs-realtime": _opens(
         lambda: ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a")),
         lambda provider: provider.connect(_session(), output_sample_rate=16000),
-    ),
-    "fish-audio-tts-stream": _opens(
-        lambda: FishAudioTTSProvider(FishAudioTTSConfig(api_key="k")),
-        lambda provider: _drained(provider.synthesize_stream_input(_texts())),
     ),
     "websocket-avatar": _avatar_feeds,
     "anam-realtime": _anam_realtime_connects,

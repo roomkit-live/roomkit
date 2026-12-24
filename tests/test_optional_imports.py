@@ -105,6 +105,7 @@ from roomkit_providers.stt.rime import RimeSTTConfig, RimeSTTProvider
 from roomkit_providers.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit_providers.stt.meta import MetaSttConfig, MetaSttProvider
 from roomkit_providers.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
+from roomkit_providers.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit_providers.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit_providers.tts.rime import RimeTTSConfig, RimeTTSProvider
@@ -121,6 +122,7 @@ async def build_and_close_all():
     # Native speech providers own their transports.
     speech = AzureSpeechTTSConfig(api_key=secrets.token_hex(16), region="westus")
     providers.append(AzureSpeechTTSProvider(speech))
+    providers.append(FishAudioTTSProvider(FishAudioTTSConfig(api_key=secrets.token_hex(16))))
     providers.append(FluxionsTTSProvider(FluxionsTTSConfig(api_key=secrets.token_hex(16))))
     providers.append(GrokTTSProvider(GrokTTSConfig(api_key=secrets.token_hex(16))))
     providers.append(RimeTTSProvider(RimeTTSConfig(api_key=secrets.token_hex(16))))
