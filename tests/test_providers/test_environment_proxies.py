@@ -427,8 +427,6 @@ _SAME_BUILD = {
     "gemini-classifier",
     "gemini-tts",
     "gemini-voice-library",
-    "gemini-stt",
-    "gemini-transcribe",
     "gemini-vision",
 }
 

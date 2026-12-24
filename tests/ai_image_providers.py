@@ -32,12 +32,6 @@ from roomkit.providers.gemini import (
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from roomkit.video.vision import GeminiVisionConfig, GeminiVisionProvider
-from roomkit.voice.stt import (
-    GeminiSTTConfig,
-    GeminiSTTProvider,
-    GeminiTranscribeConfig,
-    GeminiTranscribeProvider,
-)
 from roomkit.voice.tts import (
     GeminiTTSConfig,
     GeminiTTSProvider,
@@ -85,10 +79,6 @@ HTTPX2_AI_IMAGE_PROVIDERS: dict[str, Callable[[], Awaitable[Any]]] = {
     "gemini-tts": lambda: _first_call(GeminiTTSProvider(GeminiTTSConfig(api_key="k"))),
     "gemini-voice-library": lambda: _first_call(
         GeminiVoiceLibrary(GeminiVoiceLibraryConfig(api_key="k"))
-    ),
-    "gemini-stt": lambda: _first_call(GeminiSTTProvider(GeminiSTTConfig(api_key="k"))),
-    "gemini-transcribe": lambda: _first_call(
-        GeminiTranscribeProvider(GeminiTranscribeConfig(api_key="k"))
     ),
     "gemini-vision": lambda: _first_call(GeminiVisionProvider(GeminiVisionConfig(api_key="k"))),
 }

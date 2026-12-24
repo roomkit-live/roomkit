@@ -8408,7 +8408,8 @@
     "transcribe": ["async def", "audio", "*", "language=None"]
   },
   "roomkit.voice.stt.GeminiSTTConfig": {
-    "__init__": ["def", "api_key", "model='gemini-3.8-flash'", "language=None", "diarize=True", "prompt=None", "timeout=600.0", "max_inline_bytes=15728640", "connect_timeout=5.0", "mode='verbatim'", "custom_vocabulary=<factory>", "word_timestamps=True", "speaker_segments=False"]
+    "__init__": ["def", "*", "api_key", "model='gemini-3.8-flash'", "language=None", "diarize=True", "prompt=None", "timeout=600.0", "max_inline_bytes=15728640", "connect_timeout=5.0", "mode='verbatim'", "custom_vocabulary=<factory>", "word_timestamps=True", "speaker_segments=False", "base_url='https://generativelanguage.googleapis.com/v1beta'"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.GeminiSTTProvider": {
     "__init__": ["def", "config"],
@@ -8429,7 +8430,8 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.stt.GeminiTranscribeConfig": {
-    "__init__": ["def", "api_key", "model='gemini-3.5-transcribe-live'", "language_codes=<factory>", "custom_vocabulary=<factory>", "mode='VERBATIM'", "timeout=60.0", "connect_timeout=5.0"]
+    "__init__": ["def", "*", "api_key", "model='gemini-3.5-transcribe-live'", "language_codes=<factory>", "custom_vocabulary=<factory>", "mode='VERBATIM'", "timeout=60.0", "connect_timeout=5.0", "base_url='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'"],
+    "supported_languages": ["classmethod"]
   },
   "roomkit.voice.stt.GeminiTranscribeProvider": {
     "__init__": ["def", "config"],

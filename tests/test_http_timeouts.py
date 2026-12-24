@@ -4,23 +4,18 @@ The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
 first pass left out (RMK-149): Grok, Voxtral, Azure Speech, Fish Audio and
 Fluxions TTS, OpenAI and Gemini vision, the WebSocket avatar
-(three clients), the SSE source and Gemini TTS/STT. Each case builds the
+(three clients), the SSE source and Gemini TTS. Each case builds the
 object with distinctive values and reads back the ``timeout`` its client
 actually received, so the test fails the day one passes the float again.
 
-Gemini is read through the real SDK: google-genai flattens a per-request
-``Timeout`` to its largest value, so the split only survives on the
-httpx2 client RoomKit hands the SDK, and that client is what the SDK's
-requests are driven through here. The three Gemini providers of
-``roomkit.providers.gemini`` (chat, image, Vertex) sit here with it rather
-than in the providers' file, since they share that client (RMK-150).
+Gemini synthesis still uses google-genai. Check its httpx2 transport
+because the SDK flattens per-request timeouts. The native recognition
+clients are exercised on loopback in the Gemini transcription tests.
 """
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -36,7 +31,6 @@ from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
-from roomkit.voice.stt.gemini import GeminiSTTConfig, GeminiSTTProvider
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
 from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
@@ -181,7 +175,7 @@ async def _sse() -> Any:
 
 
 async def _gemini_httpx_timeout(
-    provider: GeminiTTSProvider | GeminiSTTProvider,
+    provider: GeminiTTSProvider,
     client: Any,
 ) -> Any:
     """The timeout on the httpx2 client *provider* handed the SDK as *client*."""
@@ -201,12 +195,6 @@ async def _gemini_httpx_timeout(
 async def _gemini_tts() -> Any:
     pytest.importorskip("google.genai")
     provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
-    return await _gemini_httpx_timeout(provider, provider._get_client())
-
-
-async def _gemini_stt() -> Any:
-    pytest.importorskip("google.genai")
-    provider = GeminiSTTProvider(GeminiSTTConfig(api_key="k", **_TIMEOUTS))
     return await _gemini_httpx_timeout(provider, provider._get_client())
 
 
@@ -238,7 +226,6 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "websocket-avatar-stop": (_avatar_stop, TIMEOUT),
     "sse": (_sse, None),
     "gemini-tts": (_gemini_tts, TIMEOUT),
-    "gemini-stt": (_gemini_stt, TIMEOUT),
     "gemini-vision": (_gemini_vision, TIMEOUT),
     "gemini-image": (_gemini_image, TIMEOUT),
 }
@@ -276,7 +263,6 @@ CONFIGS: list[tuple[type[Any], dict[str, Any]]] = [
     (GrokTTSConfig, {"api_key": "k"}),
     (OpenAIVisionConfig, {}),
     (GeminiTTSConfig, {"api_key": "k"}),
-    (GeminiSTTConfig, {"api_key": "k"}),
     (GeminiVisionConfig, {"api_key": "k"}),
     (GeminiConfig, {"api_key": "k"}),
     (GeminiImageConfig, {"api_key": "k"}),
@@ -324,10 +310,7 @@ class _RecordingTransport:
 
 
 class TestGeminiThroughTheSDK:
-    """The SDK flattens a per-request timeout and, with aiohttp importable,
-    reuses ``async_client_args`` as aiohttp request kwargs. Handing it the
-    httpx2 client is what keeps the split on the interactions path and keeps
-    the Files API on httpx2 at all; both are asserted at the transport."""
+    """Check the remaining Google SDK synthesis path at the transport."""
 
     async def test_interactions_request_carries_the_split(self) -> None:
         pytest.importorskip("google.genai")
@@ -340,29 +323,6 @@ class TestGeminiThroughTheSDK:
             await provider.close()
 
         assert _RecordingTransport.seen == [
-            {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
-        ]
-
-    async def test_files_api_upload_keeps_its_read_budget_and_the_client_connect(self) -> None:
-        pytest.importorskip("google.genai")
-        _RecordingTransport.seen.clear()
-        config = GeminiSTTConfig(api_key="k", max_inline_bytes=16, **_TIMEOUTS)
-        provider = GeminiSTTProvider(config)
-        with tempfile.TemporaryDirectory() as tmp:
-            wav = Path(tmp) / "meeting.wav"
-            wav.write_bytes(b"RIFF" + b"\x00" * 200)
-            with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
-                # The fake upload answer carries no upload URL, so the SDK
-                # rejects it (a KeyError on google-genai 2.18.0; which error is
-                # not the point). The first request of the resumable upload is.
-                with pytest.raises(Exception):  # noqa: B017 - see above
-                    await provider.transcribe_recording(wav)
-                await provider.close()
-
-        # The SDK's classic path takes one flat value per call (milliseconds)
-        # and spreads it over the connect too; the hook caps that connect at
-        # the client's, and the read budget is the call's own.
-        assert _RecordingTransport.seen[:1] == [
             {"connect": CONNECT, "read": TIMEOUT, "write": TIMEOUT, "pool": TIMEOUT}
         ]
 

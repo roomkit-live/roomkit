@@ -9,20 +9,28 @@ with ``spk:N`` speakers when diarization is on and durations such as
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-from roomkit.voice.audio_frame import AudioFrame
-from roomkit.voice.stt.gemini import (
+from roomkit_providers.stt import STTError
+from roomkit_providers.stt.gemini import (
     RECOGNISER_MODELS,
     GeminiSTTConfig,
     GeminiSTTProvider,
-    TranscriptSegment,
-    TranscriptWord,
+    is_recogniser,
 )
-from roomkit.voice.stt.gemini_recogniser import is_recogniser
+from roomkit_providers.stt.gemini import (
+    GeminiTranscriptSegment as TranscriptSegment,
+)
+from roomkit_providers.stt.gemini import (
+    GeminiTranscriptWord as TranscriptWord,
+)
+
+from roomkit.voice.audio_frame import AudioFrame
+from tests.gemini_endpoint import Interactions
+from tests.gemini_endpoint import serve_gemini_endpoint as serve_gemini_endpoint
 
 MODEL = "gemini-3.5-transcribe"
 
@@ -59,24 +67,17 @@ DIALOGUE = _answer(
 )
 
 
-class _FakeInteractions:
-    def __init__(self, answer: SimpleNamespace) -> None:
-        self.answer = answer
-        self.calls: list[dict[str, Any]] = []
-
-    async def create(self, **kwargs: Any) -> SimpleNamespace:
-        self.calls.append(kwargs)
-        return self.answer
-
-
 def _provider(
-    answer: SimpleNamespace = DIALOGUE, **overrides: Any
-) -> tuple[GeminiSTTProvider, _FakeInteractions]:
-    config: dict[str, Any] = {"api_key": "test-key", "model": MODEL, **overrides}
-    provider = GeminiSTTProvider(GeminiSTTConfig(**config))
-    interactions = _FakeInteractions(answer)
-    provider._client = SimpleNamespace(aio=SimpleNamespace(interactions=interactions))
-    return provider, interactions
+    endpoint: Interactions, answer: SimpleNamespace = DIALOGUE, **overrides: Any
+) -> tuple[GeminiSTTProvider, Interactions]:
+    endpoint.response = json.dumps(answer, default=vars).encode()
+    config: dict[str, Any] = {
+        "api_key": "test-key",
+        "model": MODEL,
+        "base_url": endpoint.url,
+        **overrides,
+    }
+    return GeminiSTTProvider(GeminiSTTConfig(**config)), endpoint
 
 
 def _frame() -> AudioFrame:
@@ -119,8 +120,11 @@ class TestConfiguration:
             ({"model": "gemini-3.8-flash", "mode": "smart"}, "needs a dedicated recogniser"),
             ({"prompt": "Spell it RoomKit"}, "takes no prompt"),
             ({"word_timestamps": False}, "diarize needs word_timestamps"),
-            ({"mode": "smart"}, "mode='smart' cannot be combined"),
-            ({"mode": "smart", "diarize": False}, "mode='smart' cannot be combined"),
+            ({"mode": "smart"}, "smart mode or custom_vocabulary cannot be combined"),
+            (
+                {"mode": "smart", "diarize": False},
+                "smart mode or custom_vocabulary cannot be combined",
+            ),
             ({"custom_vocabulary": ["RoomKit"]}, "custom_vocabulary cannot be combined"),
             (
                 {"custom_vocabulary": ["RoomKit"], "diarize": False},
@@ -154,8 +158,10 @@ class TestConfiguration:
 
 
 class TestRequestShape:
-    async def test_default_asks_verbatim_with_speakers_and_words(self) -> None:
-        provider, interactions = _provider()
+    async def test_default_asks_verbatim_with_speakers_and_words(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, interactions = _provider(gemini_endpoint)
 
         await provider.transcribe_recording(_frame())
 
@@ -175,17 +181,19 @@ class TestRequestShape:
             }
         }
 
-    async def test_language_becomes_the_language_code(self) -> None:
-        provider, interactions = _provider(language="fr-CA")
+    async def test_language_becomes_the_language_code(self, gemini_endpoint: Interactions) -> None:
+        provider, interactions = _provider(gemini_endpoint, language="fr-CA")
 
         await provider.transcribe_recording(_frame())
 
         config = interactions.calls[0]["generation_config"]["transcription_config"]
         assert config["language_codes"] == ["fr-CA"]
 
-    async def test_smart_mode_is_sent_as_the_bare_enum(self) -> None:
+    async def test_smart_mode_is_sent_as_the_bare_enum(
+        self, gemini_endpoint: Interactions
+    ) -> None:
         provider, interactions = _provider(
-            _answer("Salut."), mode="smart", diarize=False, word_timestamps=False
+            gemini_endpoint, _answer("Salut."), mode="smart", diarize=False, word_timestamps=False
         )
 
         await provider.transcribe_recording(_frame())
@@ -193,8 +201,11 @@ class TestRequestShape:
         config = interactions.calls[0]["generation_config"]["transcription_config"]
         assert config == {"mode": "smart"}
 
-    async def test_vocabulary_rides_on_plain_verbatim_with_its_language(self) -> None:
+    async def test_vocabulary_rides_on_plain_verbatim_with_its_language(
+        self, gemini_endpoint: Interactions
+    ) -> None:
         provider, interactions = _provider(
+            gemini_endpoint,
             _answer("RoomKit."),
             custom_vocabulary=["RoomKit"],
             language="fr-CA",
@@ -211,13 +222,17 @@ class TestRequestShape:
             "mode": {"type": "verbatim"},
         }
 
-    async def test_a_multimodal_model_reads_the_vocabulary_in_its_prompt(self) -> None:
-        provider = GeminiSTTProvider(
-            GeminiSTTConfig(api_key="k", custom_vocabulary=["RoomKit", "Luge"])
+    async def test_a_multimodal_model_reads_the_vocabulary_in_its_prompt(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, interactions = _provider(
+            gemini_endpoint,
+            _answer(json.dumps({"segments": []})),
+            model="gemini-3.8-flash",
+            custom_vocabulary=["RoomKit", "Luge"],
         )
-
-        prompt = provider._build_prompt()
-
+        await provider.transcribe_recording(_frame())
+        prompt = interactions.calls[0]["input"][1]["text"]
         assert "Spell these terms exactly as written when they are spoken: RoomKit, Luge." in (
             prompt
         )
@@ -229,8 +244,10 @@ class TestRequestShape:
 
 
 class TestTranscript:
-    async def test_turns_are_runs_of_one_speaker_labelled_in_order(self) -> None:
-        provider, _ = _provider(language="fr-CA")
+    async def test_turns_are_runs_of_one_speaker_labelled_in_order(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, _ = _provider(gemini_endpoint, language="fr-CA")
 
         transcript = await provider.transcribe_recording(_frame())
 
@@ -243,7 +260,9 @@ class TestTranscript:
         assert transcript.words[-1] == TranscriptWord("Oui.", 63.8, 64.1, "Speaker 2")
         assert transcript.language == "fr-CA"
 
-    async def test_a_start_sent_back_in_time_is_repaired(self) -> None:
+    async def test_a_start_sent_back_in_time_is_repaired(
+        self, gemini_endpoint: Interactions
+    ) -> None:
         # The live service's answer (2026-09-27): on a change of speaker the
         # first word's start came ten seconds early, dragging its turn back.
         answer = _answer(
@@ -254,7 +273,7 @@ class TestTranscript:
                 _word("Je", "15.200s", "15.300s", "spk:1"),
             ],
         )
-        provider, _ = _provider(answer)
+        provider, _ = _provider(gemini_endpoint, answer)
 
         transcript = await provider.transcribe_recording(_frame())
 
@@ -263,7 +282,9 @@ class TestTranscript:
             "Speaker 2", "00:14", "00:15", "D'accord. Je"
         )
 
-    async def test_words_without_speakers_make_one_turn(self) -> None:
+    async def test_words_without_speakers_make_one_turn(
+        self, gemini_endpoint: Interactions
+    ) -> None:
         answer = _answer(
             "Bonjour à tous.",
             [
@@ -272,7 +293,7 @@ class TestTranscript:
                 _word("tous.", "0.600s", "1.000s"),
             ],
         )
-        provider, _ = _provider(answer, diarize=False)
+        provider, _ = _provider(gemini_endpoint, answer, diarize=False)
 
         transcript = await provider.transcribe_recording(_frame())
 
@@ -281,37 +302,49 @@ class TestTranscript:
         ]
         assert all(word.speaker is None for word in transcript.words)
 
-    async def test_without_words_the_text_is_one_untimed_segment(self) -> None:
-        provider, _ = _provider(_answer("Bonjour à tous."), diarize=False, word_timestamps=False)
+    async def test_without_words_the_text_is_one_untimed_segment(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, _ = _provider(
+            gemini_endpoint, _answer("Bonjour à tous."), diarize=False, word_timestamps=False
+        )
 
         transcript = await provider.transcribe_recording(_frame())
 
         assert transcript.segments == [TranscriptSegment("Speaker 1", "", "", "Bonjour à tous.")]
         assert transcript.words == []
 
-    async def test_silence_is_an_empty_transcript_not_an_error(self) -> None:
-        provider, _ = _provider(_answer(""), diarize=False, word_timestamps=False)
+    async def test_silence_is_an_empty_transcript_not_an_error(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, _ = _provider(gemini_endpoint, _answer(""), diarize=False, word_timestamps=False)
 
         transcript = await provider.transcribe_recording(_frame())
 
         assert transcript.segments == []
         assert transcript.plain_text == ""
 
-    async def test_an_unfinished_interaction_raises_with_its_status(self) -> None:
-        provider, _ = _provider(_answer("", status="failed"))
+    async def test_an_unfinished_interaction_raises_with_its_status(
+        self, gemini_endpoint: Interactions
+    ) -> None:
+        provider, _ = _provider(gemini_endpoint, _answer("", status="failed"))
 
-        with pytest.raises(RuntimeError, match="status=failed"):
+        with pytest.raises(STTError, match="no usable transcript"):
             await provider.transcribe_recording(_frame())
 
-    async def test_an_unreadable_offset_raises(self) -> None:
-        provider, _ = _provider(_answer("Salut.", [_word("Salut.", "soon", "0.800s", "spk:0")]))
+    async def test_an_unreadable_offset_raises(self, gemini_endpoint: Interactions) -> None:
+        provider, _ = _provider(
+            gemini_endpoint, _answer("Salut.", [_word("Salut.", "soon", "0.800s", "spk:0")])
+        )
 
-        with pytest.raises(RuntimeError, match="unreadable word offset"):
+        with pytest.raises(STTError, match="invalid Gemini word offset"):
             await provider.transcribe_recording(_frame())
 
-    async def test_undetected_language_flattens_to_none(self) -> None:
+    async def test_undetected_language_flattens_to_none(
+        self, gemini_endpoint: Interactions
+    ) -> None:
         """The recogniser never reports the language it detected."""
-        provider, _ = _provider()
+        provider, _ = _provider(gemini_endpoint)
 
         result = await provider.transcribe(_frame())
 

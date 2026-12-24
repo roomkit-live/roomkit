@@ -42,16 +42,12 @@ from roomkit.providers.personaplex import PersonaPlexRealtimeProvider
 from roomkit.sources import WebSocketSource
 from roomkit.sources.base import SourceStatus
 from roomkit.video.avatar import WebSocketAvatarProvider
-from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import (
     QwenLiveConfig,
     QwenLiveProvider,
     RimeRealtimeConfig,
     RimeRealtimeProvider,
-)
-from roomkit.voice.stt import (
-    GeminiTranscribeConfig,
-    GeminiTranscribeProvider,
 )
 from roomkit.voice.tts import (
     ElevenLabsConfig,
@@ -180,10 +176,6 @@ async def _never_emitted(message: InboundMessage) -> InboundResult:
 
 async def _texts() -> AsyncIterator[str]:
     yield "Hello."
-
-
-async def _one_chunk() -> AsyncIterator[AudioChunk]:
-    yield AudioChunk(data=_PCM)
 
 
 async def _drained(stream: AsyncIterator[Any]) -> None:
@@ -323,10 +315,6 @@ _OPENINGS: dict[str, Opening] = {
     "rime-tts": _opens(
         lambda: RimeTTSProvider(RimeTTSConfig(api_key="k")),
         lambda provider: provider.synthesize("Hello."),
-    ),
-    "gemini-transcribe": _opens(
-        lambda: GeminiTranscribeProvider(GeminiTranscribeConfig(api_key="k")),
-        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "websocket-avatar": _avatar_feeds,
     "anam-realtime": _anam_realtime_connects,

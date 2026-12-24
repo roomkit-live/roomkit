@@ -118,6 +118,13 @@ _deprecate_provider_exports(
     {
         "DeepgramConfig": "roomkit_providers.stt.deepgram.DeepgramSTTConfig",
         "DeepgramSTTProvider": "roomkit_providers.stt.deepgram.DeepgramSTTProvider",
+        "GeminiSTTConfig": "roomkit_providers.stt.gemini.GeminiSTTConfig",
+        "GeminiSTTProvider": "roomkit_providers.stt.gemini.GeminiSTTProvider",
+        "GeminiTranscribeConfig": "roomkit_providers.stt.gemini.GeminiTranscribeConfig",
+        "GeminiTranscribeProvider": "roomkit_providers.stt.gemini.GeminiTranscribeProvider",
+        "GeminiTranscript": "roomkit_providers.stt.gemini.GeminiTranscript",
+        "GeminiTranscriptSegment": "roomkit_providers.stt.gemini.GeminiTranscriptSegment",
+        "GeminiTranscriptWord": "roomkit_providers.stt.gemini.GeminiTranscriptWord",
         "GradiumSTTConfig": "roomkit_providers.stt.gradium.GradiumSTTConfig",
         "GradiumSTTProvider": "roomkit_providers.stt.gradium.GradiumSTTProvider",
         "MetaSTTConfig": "roomkit_providers.stt.meta.MetaSttConfig",

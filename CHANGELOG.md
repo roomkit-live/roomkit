@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Gemini recording and Live transcription move to `roomkit_providers.stt.gemini`
+  in `roomkit-providers>=0.12.0`. Old provider and transcript imports issue
+  a warning. Pass settings by keyword and catch `roomkit_providers.stt.STTError`
+  for service failures. Use a trusted path directly with `transcribe_recording`
+  to open local files. URLs in `AudioContent` accept only inline data and
+  existing Gemini Files API resources.
 - Azure MAI transcription moves to `roomkit_providers.stt.azure_mai` in
   `roomkit-providers>=0.12.0`. The old imports warn. Use named settings
   and catch `roomkit_providers.stt.STTError` for service failures. Check

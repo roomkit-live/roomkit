@@ -96,6 +96,9 @@ import httpx2
 from tests.messaging_providers import MESSAGING_PROVIDERS
 from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig, DeepgramSTTProvider
+from roomkit_providers.stt.gemini import (
+    GeminiSTTConfig, GeminiSTTProvider, GeminiTranscribeConfig, GeminiTranscribeProvider,
+)
 from roomkit_providers.stt.gradium import GradiumSTTConfig, GradiumSTTProvider
 from roomkit_providers.stt.azure_mai import AzureMAISTTConfig, AzureMAISTTProvider
 from roomkit_providers.stt.rime import RimeSTTConfig, RimeSTTProvider
@@ -112,6 +115,9 @@ async def build_and_close_all():
     providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
     # Native STT providers own their transports.
     providers.append(DeepgramSTTProvider(DeepgramSTTConfig(api_key=secrets.token_hex(16))))
+    providers.append(GeminiSTTProvider(GeminiSTTConfig(api_key=secrets.token_hex(16))))
+    live = GeminiTranscribeConfig(api_key=secrets.token_hex(16))
+    providers.append(GeminiTranscribeProvider(live))
     providers.append(GradiumSTTProvider(GradiumSTTConfig(api_key=secrets.token_hex(16))))
     azure = AzureMAISTTConfig(
         endpoint="https://resource.services.ai.azure.com", api_key=secrets.token_hex(16)

@@ -10,18 +10,24 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from roomkit_providers.stt.gemini import (
+    GeminiSTTConfig,
+    GeminiSTTProvider,
+)
+from roomkit_providers.stt.gemini import (
+    GeminiTranscript as Transcript,
+)
+from roomkit_providers.stt.gemini import (
+    GeminiTranscriptSegment as TranscriptSegment,
+)
+from roomkit_providers.stt.gemini import (
+    GeminiTranscriptWord as TranscriptWord,
+)
 
 from roomkit import VoiceChannel
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, SpeakerSegment
 from roomkit.voice.pipeline import AudioPipelineConfig, MockVADProvider
-from roomkit.voice.stt.gemini import (
-    GeminiSTTConfig,
-    GeminiSTTProvider,
-    Transcript,
-    TranscriptSegment,
-    TranscriptWord,
-)
 
 _PROMPTED = Transcript(
     language="fr",

@@ -38,7 +38,7 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 # Retained for existing install commands. httpx2 is a core dependency.
 httpx = []
 # Chat, image generation and remote vision use native providers.
-# The OpenAI classifier and Gemini speech still require vendor SDKs.
+# The OpenAI classifier and Gemini synthesis still require vendor SDKs.
 anthropic = ["roomkit-providers>=0.6.0"]
 openai = ["roomkit-providers>=0.6.0", "openai>=3,<4"]
 azure = ["roomkit-providers>=0.6.0"]
@@ -65,7 +65,7 @@ ollama = ["roomkit-providers>=0.6.0"]
 # its default since 3.0. 3.2 is the first with the Decisions API. Every
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
-gemini = ["roomkit-providers>=0.6.0", "google-genai>=3.2,<4"]
+gemini = ["roomkit-providers>=0.12.0", "google-genai>=3.2,<4"]
 mistral = ["roomkit-providers>=0.6.0"]
 polargrid = ["roomkit-providers>=0.6.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
@@ -86,7 +86,7 @@ sherpa-onnx = [
 elevenlabs = ["elevenlabs>=2.40,<2.72", "websockets>=14.2"]
 qwen-tts = ["qwen-tts>=0.1"]
 # Kept for existing install commands. Qwen3-ASR is an offline Sherpa model.
-qwen-asr = ["roomkit[sherpa-onnx]"]
+qwen-asr = ["roomkit[sherpa-onnx]", "roomkit-providers>=0.12.0"]
 # torchtune also brings in Pillow outside the all extra.
 neutts = ["neutts>=0.1", "Pillow>=13"]
 vui = ["vui-tts>=1.2.3,<1.3; python_version < '3.13'"]

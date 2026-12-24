@@ -370,7 +370,7 @@ def get_elevenlabs_config() -> type:
 
 
 def get_gemini_transcribe_provider() -> type:
-    """Get GeminiTranscribeProvider class (requires google-genai)."""
+    """Get GeminiTranscribeProvider class (requires roomkit-providers)."""
     from roomkit.voice.stt.gemini_transcribe import GeminiTranscribeProvider
 
     return GeminiTranscribeProvider
