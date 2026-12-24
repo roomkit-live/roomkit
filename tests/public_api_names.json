@@ -1992,7 +1992,6 @@
     "MockTTSProvider",
     "NeuTTSConfig",
     "NeuTTSProvider",
-    "NeuTTSVoiceConfig",
     "PhononTTSConfig",
     "PhononTTSProvider",
     "PocketTTSConfig",

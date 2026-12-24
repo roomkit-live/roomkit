@@ -192,8 +192,8 @@ async def pin_language(event, ctx):
 | ElevenLabs | `ElevenLabsTTSProvider` | `ElevenLabsConfig` | `roomkit[elevenlabs]` |
 | SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit[sherpa-onnx]` |
 | Gradium | `GradiumTTSProvider` | `GradiumTTSConfig` | `roomkit[gradium]` |
-| Qwen3 | `Qwen3TTSProvider` | `Qwen3TTSConfig` | `roomkit[qwen-tts]` |
-| NeuTTS | `NeuTTSProvider` | `NeuTTSConfig` | `roomkit[neutts]` |
+| Qwen3 | `roomkit_providers.tts.qwen3.Qwen3TTSProvider` | `Qwen3TTSConfig` | `roomkit[qwen-tts]` |
+| NeuTTS Mini 1 | `roomkit_providers.tts.neutts.NeuTTSProvider` | `NeuTTSConfig` | `roomkit[neutts]` |
 | Grok TTS | `GrokTTSProvider` | `GrokTTSConfig` | xAI |
 | Gemini TTS | `GeminiTTSProvider` | `GeminiTTSConfig` | `roomkit[gemini]` |
 | Fish Audio (Drama 3, S2) | `FishAudioTTSProvider` | `FishAudioTTSConfig` | `roomkit[fish-audio]` |

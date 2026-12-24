@@ -552,7 +552,7 @@ def get_qwen3_asr_config() -> type:
 
 
 def get_neutts_provider() -> type:
-    """Get NeuTTSProvider class (requires neutts)."""
+    """Get the NeuTTS Mini provider class."""
     from roomkit.voice.tts.neutts import NeuTTSProvider
 
     return NeuTTSProvider
@@ -563,13 +563,6 @@ def get_neutts_config() -> type:
     from roomkit.voice.tts.neutts import NeuTTSConfig
 
     return NeuTTSConfig
-
-
-def get_neutts_voice_config() -> type:
-    """Get NeuTTSVoiceConfig class for NeuTTS."""
-    from roomkit.voice.tts.neutts import NeuTTSVoiceConfig
-
-    return NeuTTSVoiceConfig
 
 
 def get_vui_tts_provider() -> type:

@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     )
     from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
     from roomkit.voice.tts.mock import MockTTSProvider
-    from roomkit.voice.tts.neutts import NeuTTSConfig, NeuTTSProvider, NeuTTSVoiceConfig
+    from roomkit.voice.tts.neutts import NeuTTSConfig, NeuTTSProvider
     from roomkit.voice.tts.phonon import PhononTTSConfig, PhononTTSProvider
     from roomkit.voice.tts.pocket import PocketTTSConfig, PocketTTSProvider
     from roomkit.voice.tts.qwen3 import Qwen3TTSConfig, Qwen3TTSProvider
@@ -91,7 +91,6 @@ else:
             "MockTTSProvider": "roomkit.voice.tts.mock",
             "NeuTTSConfig": "roomkit.voice.tts.neutts",
             "NeuTTSProvider": "roomkit.voice.tts.neutts",
-            "NeuTTSVoiceConfig": "roomkit.voice.tts.neutts",
             "PhononTTSConfig": "roomkit.voice.tts.phonon",
             "PhononTTSProvider": "roomkit.voice.tts.phonon",
             "PocketTTSConfig": "roomkit.voice.tts.pocket",
@@ -139,7 +138,6 @@ __all__ = [
     "MockTTSProvider",
     "NeuTTSConfig",
     "NeuTTSProvider",
-    "NeuTTSVoiceConfig",
     "PhononTTSConfig",
     "PhononTTSProvider",
     "PocketTTSConfig",
@@ -178,6 +176,15 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "NeuTTSConfig": "roomkit_providers.tts.neutts.NeuTTSConfig",
+        "NeuTTSProvider": "roomkit_providers.tts.neutts.NeuTTSProvider",
+        "VUI_TAGS": "roomkit_providers.tts.vui.VUI_TAGS",
+        "VuiTTSConfig": "roomkit_providers.tts.vui.VuiTTSConfig",
+        "VuiTTSProvider": "roomkit_providers.tts.vui.VuiTTSProvider",
+        "VuiVoice": "roomkit_providers.tts.vui.VuiVoice",
+        "Qwen3TTSConfig": "roomkit_providers.tts.qwen3.Qwen3TTSConfig",
+        "Qwen3TTSProvider": "roomkit_providers.tts.qwen3.Qwen3TTSProvider",
+        "Qwen3VoiceCloneConfig": "roomkit_providers.tts.qwen3.VoiceCloneConfig",
         "PhononTTSConfig": "roomkit_providers.tts.phonon.PhononTTSConfig",
         "PhononTTSProvider": "roomkit_providers.tts.phonon.PhononTTSProvider",
     },

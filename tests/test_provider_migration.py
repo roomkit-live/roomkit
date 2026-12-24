@@ -16,6 +16,24 @@ import pytest
     ("package", "old", "module", "new"),
     [
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
+        ("roomkit.voice.tts", "Qwen3TTSConfig", "tts.qwen3", "Qwen3TTSConfig"),
+        ("roomkit.voice.tts", "Qwen3TTSProvider", "tts.qwen3", "Qwen3TTSProvider"),
+        ("roomkit.voice.tts", "Qwen3VoiceCloneConfig", "tts.qwen3", "VoiceCloneConfig"),
+        ("roomkit.voice.tts.qwen3", "Qwen3TTSConfig", "tts.qwen3", "Qwen3TTSConfig"),
+        ("roomkit.voice.tts.qwen3", "Qwen3TTSProvider", "tts.qwen3", "Qwen3TTSProvider"),
+        ("roomkit.voice.tts.qwen3", "VoiceCloneConfig", "tts.qwen3", "VoiceCloneConfig"),
+        ("roomkit.voice.tts", "VUI_TAGS", "tts.vui", "VUI_TAGS"),
+        ("roomkit.voice.tts", "VuiTTSConfig", "tts.vui", "VuiTTSConfig"),
+        ("roomkit.voice.tts", "VuiTTSProvider", "tts.vui", "VuiTTSProvider"),
+        ("roomkit.voice.tts", "VuiVoice", "tts.vui", "VuiVoice"),
+        ("roomkit.voice.tts.vui", "VUI_TAGS", "tts.vui", "VUI_TAGS"),
+        ("roomkit.voice.tts.vui", "VuiTTSConfig", "tts.vui", "VuiTTSConfig"),
+        ("roomkit.voice.tts.vui", "VuiTTSProvider", "tts.vui", "VuiTTSProvider"),
+        ("roomkit.voice.tts.vui", "VuiVoice", "tts.vui", "VuiVoice"),
+        ("roomkit.voice.tts", "NeuTTSConfig", "tts.neutts", "NeuTTSConfig"),
+        ("roomkit.voice.tts", "NeuTTSProvider", "tts.neutts", "NeuTTSProvider"),
+        ("roomkit.voice.tts.neutts", "NeuTTSConfig", "tts.neutts", "NeuTTSConfig"),
+        ("roomkit.voice.tts.neutts", "NeuTTSProvider", "tts.neutts", "NeuTTSProvider"),
         ("roomkit.voice.tts", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
         ("roomkit.voice.tts", "PhononTTSProvider", "tts.phonon", "PhononTTSProvider"),
         ("roomkit.voice.tts.phonon", "PhononTTSConfig", "tts.phonon", "PhononTTSConfig"),
@@ -187,7 +205,10 @@ def test_migrated_export_names_the_replacement(
     assert f"from roomkit_providers.{module} import {new}" in str(caught[0].message)
     assert "will be removed" in str(caught[0].message)
     assert Path(caught[0].filename) == Path(__file__)
-    assert callable(exported)
+    if old == "VUI_TAGS":
+        assert isinstance(exported, tuple)
+    else:
+        assert callable(exported)
     message = str(caught[0].message)
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message

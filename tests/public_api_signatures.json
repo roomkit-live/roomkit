@@ -8847,10 +8847,10 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.NeuTTSConfig": {
-    "__init__": ["def", "backbone_repo='neuphonic/neutts-nano-french-q8-gguf'", "codec_repo='neuphonic/neucodec'", "device='cpu'", "voices=<factory>", "streaming_pre_buffer=2"]
+    "__init__": ["def", "*", "library=''", "model=None", "language='en'", "voice=None", "voices=None", "neural_engine='background'", "threads=None", "seed=None"]
   },
   "roomkit.voice.tts.NeuTTSProvider": {
-    "__init__": ["def", "config"],
+    "__init__": ["def", "config=None"],
     "available_voices": ["classmethod"],
     "close": ["async def"],
     "context_level": ["property"],
@@ -8869,9 +8869,6 @@
     "synthesize_stream": ["async gen def", "text", "*", "voice=None", "context=None"],
     "synthesize_stream_input": ["async gen def", "text_stream", "*", "voice=None", "context=None"],
     "warmup": ["async def"]
-  },
-  "roomkit.voice.tts.NeuTTSVoiceConfig": {
-    "__init__": ["def", "ref_audio", "ref_text"]
   },
   "roomkit.voice.tts.PhononTTSConfig": {
     "__init__": ["def", "*", "model=None", "language='en'", "voice=None", "voices=<factory>", "catalog=None", "quant='q8'", "temperature=None", "duration_delta=None"]

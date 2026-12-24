@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The `neutts` extra now installs NeuTTS Mini 1. Cache Mini weights first.
+  Remove Nano/Air settings and replace `NeuTTSVoiceConfig` and its getter
+  with a directory of Mini voices. Use `roomkit_providers.tts.neutts`.
+- Import Qwen3-TTS and Vui from `roomkit_providers.tts.qwen3` and
+  `roomkit_providers.tts.vui`. Both keep their Python runtimes as extras.
+  These three integrations require `roomkit-providers>=0.13.0`. Earlier
+  provider imports warn and will be removed in a future release.
+
 - Phonon moves to `roomkit_providers.tts.phonon`. Install
   `roomkit-providers>=0.12.0` or the `phonon` extra. Old imports warn.
   Pass settings by keyword. Cache the model and any catalog voices before

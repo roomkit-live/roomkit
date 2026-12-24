@@ -42,7 +42,7 @@ pip install roomkit[elevenlabs]   # ElevenLabs TTS (cloud)
 pip install roomkit[sherpa-onnx]  # SherpaOnnx TTS (local, offline)
 pip install roomkit[gradium]      # Gradium TTS
 pip install roomkit[qwen-tts]     # Qwen3 TTS
-pip install roomkit[neutts]       # NeuTTS
+pip install roomkit[neutts]       # NeuTTS Mini 1, prepare weights separately
 pip install roomkit[fish-audio]   # Fish Audio TTS (Drama 3, S2)
 pip install "roomkit-providers>=0.12.0"  # Local Phonon TTS. Cache weights before warmup.
 pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
@@ -106,11 +106,9 @@ pip install roomkit[dev]        # Development (test + lint + type check)
 
 ### Incompatible Extras
 
-`qwen-tts` and `neutts` each pin an exact `transformers` version
-(4.57.3 and 5.1.0), so they cannot be installed together. They are also
-incompatible with `smart-turn`, whose floor is `transformers>=5.5` — the first
-version without GHSA-fgcw-684q-jj6r — and therefore with `all`, which includes
-`smart-turn`.
+`qwen-tts` pins an older version of `transformers` than `smart-turn`
+allows. Use separate environments for `qwen-tts` and `all`, which includes
+`smart-turn`. NeuTTS Mini no longer pins Transformers.
 
 ```bash
 pip install roomkit[all]              # includes smart-turn

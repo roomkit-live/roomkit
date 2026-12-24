@@ -84,12 +84,11 @@ sherpa-onnx = [
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
 elevenlabs = ["elevenlabs>=2.40,<2.72", "websockets>=14.2"]
-qwen-tts = ["qwen-tts>=0.1"]
+qwen-tts = ["roomkit-providers[qwen-tts]>=0.13.0"]
 # Kept for existing install commands. Qwen3-ASR is an offline Sherpa model.
 qwen-asr = ["roomkit[sherpa-onnx]", "roomkit-providers>=0.12.0"]
-# torchtune also brings in Pillow outside the all extra.
-neutts = ["neutts>=0.1", "Pillow>=13"]
-vui = ["vui-tts>=1.2.3,<1.3; python_version < '3.13'"]
+neutts = ["roomkit-providers[neutts]>=0.13.0"]
+vui = ["roomkit-providers[vui]>=0.13.0"]
 # Empty: the provider runs on httpx2, a base dependency. Kept so an install
 # line naming it still resolves.
 fluxions = []
@@ -201,6 +200,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
+    "roomkit-providers>=0.13.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -224,7 +224,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.12.0",
+    "roomkit-providers>=0.13.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -401,13 +401,11 @@ allowed-unresolved-imports = [
     "mediapipe.**",
     "mss.**",
     "musetalk.**",
-    "neutts.**",
     "onnxruntime.**",
     "perth.**",
     "pocket_tts.**",
     "pyautogui.**",
     "pyroscope.**",
-    "qwen_tts.**",
     "redis.**",
     "sherpa_onnx.**",
     "sounddevice.**",
@@ -418,7 +416,6 @@ allowed-unresolved-imports = [
     "torch.**",
     "transformers.**",
     "ultralytics.**",
-    "vui.**",
 ]
 
 [tool.ty.rules]
@@ -450,17 +447,9 @@ include = [
 "deprecated" = "ignore"
 
 [tool.uv]
-# ``all`` includes smart-turn, whose secure transformers floor is incompatible
-# with the versions pinned by neutts and qwen-tts. Those two also
-# pin mutually incompatible versions.
+# Qwen3-TTS pins an older transformers than smart-turn and all allow.
 conflicts = [
-    [
-        { extra = "neutts" },
-        { extra = "qwen-tts" },
-    ],
-    [{ extra = "smart-turn" }, { extra = "neutts" }],
     [{ extra = "smart-turn" }, { extra = "qwen-tts" }],
-    [{ extra = "all" }, { extra = "neutts" }],
     [{ extra = "all" }, { extra = "qwen-tts" }],
 ]
 
