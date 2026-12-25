@@ -157,7 +157,8 @@ class VoiceHooksMixin:
         """Keep session notifications ordered across asynchronous context reads.
 
         Speech start and end form one sequence. Speaker changes from the
-        pipeline and STT share another. Independent observers never wait
+        pipeline and STT share another. Signalled and in-band DTMF digits
+        share one sequence per call. Independent observers never wait
         for each other. Idle locks expire between calls.
         """
         group = HookTrigger.ON_SPEECH_START if trigger == HookTrigger.ON_SPEECH_END else trigger
@@ -342,6 +343,8 @@ class VoiceHooksMixin:
                         else dtmf_event.digit
                     ),
                 )
-                await RoomHooks(self._framework, room_id).run_async(HookTrigger.ON_DTMF, event)
+                await self._run_ordered_voice_hook(
+                    session.id, RoomHooks(self._framework, room_id), HookTrigger.ON_DTMF, event
+                )
         except Exception:
             logger.exception("Error firing ON_DTMF hook")

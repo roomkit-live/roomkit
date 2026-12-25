@@ -23,12 +23,13 @@ from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.room import Room
 from roomkit.recorder.base import MediaRecordingConfig, RoomRecorderBinding
 from roomkit.recorder.mock import MockMediaRecorder
+from roomkit.store.memory import InMemoryStore
 from roomkit.video.backends.av import AudioVideoBackend
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSession
 from roomkit.voice.bridge import AudioBridgeConfig
-from roomkit.voice.pipeline import AudioPipelineConfig, MockVADProvider
+from roomkit.voice.pipeline import AudioPipelineConfig, MockDTMFDetector, MockVADProvider
 from roomkit.voice.pipeline.dtmf.base import DTMFEvent
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.stt.mock import MockSTTProvider
@@ -336,27 +337,54 @@ class TestEachSessionOnItsOwnBackend:
         assert _sent_to(primary, "disconnect") == []
         await kit.close()
 
-    async def test_dtmf_a_phone_session_signals_fires_the_hook(self) -> None:
-        kit = RoomKit()
+    async def test_dtmf_signalling_and_audio_stay_in_order_per_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = InMemoryStore()
         phone = _PhoneBackend()
-        channel = VoiceChannel("voice", backend=MockVoiceBackend())
+        tone = MockDTMFDetector(events=[DTMFEvent(digit="5", duration_ms=80)])
+        channel = VoiceChannel(
+            "voice", backend=MockVoiceBackend(), pipeline=AudioPipelineConfig(dtmf=tone)
+        )
         channel.add_backend(phone)
-        kit.register_channel(channel)
-        room = await kit.create_room()
-        await kit.attach_channel(room.id, "voice")
+        reading, release, other_call, complete = (asyncio.Event() for _ in range(4))
         digits: list[str] = []
+        load = store.load_room_context
 
-        @kit.hook(HookTrigger.ON_DTMF, execution=HookExecution.ASYNC)
-        async def on_dtmf(event: Any, ctx: object) -> None:
-            digits.append(event.digit)
+        async def slow_first_read(room_id: str) -> Any:
+            if not reading.is_set():
+                reading.set()
+                await release.wait()
+            return await load(room_id)
 
-        session = await kit.join(room.id, "voice", backend=phone)
-        for callback in phone.dtmf_callbacks:
-            callback(session, DTMFEvent(digit="7", duration_ms=160))
-        await asyncio.sleep(0.05)
+        async with RoomKit(store=store) as kit:
+            kit.register_channel(channel)
+            room = await kit.create_room()
+            await kit.attach_channel(room.id, "voice")
+            first = await kit.join(room.id, "voice", participant_id="alice", backend=phone)
+            second = await kit.join(room.id, "voice", participant_id="bob", backend=phone)
 
-        assert digits == ["7"]
-        await kit.close()
+            @kit.hook(HookTrigger.ON_DTMF, execution=HookExecution.ASYNC)
+            async def on_dtmf(event: Any, ctx: object) -> None:
+                if event.session.id == second.id and event.digit == "7":
+                    other_call.set()
+                    return
+                digits.append(event.digit)
+                if len(digits) == 2:
+                    complete.set()
+
+            monkeypatch.setattr(store, "load_room_context", slow_first_read)
+            (signal,) = phone.dtmf_callbacks
+            try:
+                signal(first, DTMFEvent(digit="#", duration_ms=120))
+                await asyncio.wait_for(reading.wait(), timeout=2)
+                await phone.simulate_audio_received(first, _frame())
+                signal(second, DTMFEvent(digit="7", duration_ms=160))
+                await asyncio.wait_for(other_call.wait(), timeout=2)
+            finally:
+                release.set()
+            await asyncio.wait_for(complete.wait(), timeout=2)
+            assert digits == ["#", "5"]
 
     async def test_a_phone_that_detects_barge_in_reports_it(self) -> None:
         phone = MockVoiceBackend(capabilities=VoiceCapability.BARGE_IN)
