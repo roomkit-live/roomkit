@@ -122,7 +122,7 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 
 # Voice & video
 pip install roomkit[fastrtc]           # WebRTC audio
-pip install roomkit[sip]               # SIP voice + video
+pip install roomkit-providers[sip]               # SIP voice + video
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
 pip install "roomkit-providers[local-audio]>=0.16.0"           # Local microphone and speakers
 pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"       # Local speech, VAD, denoising, speaker ID and wake phrases
@@ -460,8 +460,8 @@ video = VideoChannel(
 
 | Backend | Role | Dependency |
 |---------|------|------------|
-| `SIPVideoBackend` | SIP A/V calls (VP9/H.264/VP8) | `roomkit[sip]` |
-| `RTPVideoBackend` | Raw RTP video transport | `roomkit[rtp]` |
+| `SIPVideoBackend` | SIP A/V calls (VP9/H.264/VP8) | `roomkit-providers[sip]` |
+| `RTPVideoBackend` | Raw RTP video transport | `roomkit-providers[rtp]` |
 | `LocalVideoBackend` | Webcam capture (OpenCV) | `roomkit[local-video]` |
 | `ScreenCaptureBackend` | Screen capture (mss) | `roomkit[screen-capture]` |
 

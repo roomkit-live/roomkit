@@ -759,7 +759,7 @@ def get_websocket_realtime_transport() -> type:
 
 
 def get_buzz_huddle_backend() -> type:
-    """Get BuzzHuddleBackend class (requires buzzkit — pip install roomkit[buzz])."""
+    """Get BuzzHuddleBackend class (requires buzzkit — pip install roomkit-providers[buzz])."""
     from roomkit.voice.backends.buzz_huddle import BuzzHuddleBackend
 
     return BuzzHuddleBackend

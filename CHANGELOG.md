@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Import SIP, RTP, WebTransport, Twilio Media Streams and Buzz huddle
+  transports from [`roomkit_providers.voice`](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#voice-transports-and-video-calls)
+  with `roomkit-providers>=0.17.0`. This includes the SIP realtime wrapper
+  and both combined audio/video backends. Existing imports warn before removal.
+- The ai|coustics adapter now uses SDK 4 and defaults to
+  `quail-vf-2.3-l-16khz`. Check explicit model selections when upgrading.
+
 - Install `roomkit-providers[local-audio]>=0.16.0` and import `LocalAudioBackend`
   and `LocalMicSource` from `roomkit_providers.local_audio`. The device options
   are unchanged. The old imports warn before removal. The `roomkit[local-audio]`

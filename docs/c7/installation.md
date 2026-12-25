@@ -53,16 +53,16 @@ pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 ```bash
 pip install "roomkit-providers[local-audio]>=0.16.0"  # Local mic/speaker (sounddevice + numpy)
 pip install roomkit[fastrtc]      # FastRTC WebRTC backend
-pip install roomkit[rtp]          # RTP backend
-pip install roomkit[sip]          # SIP backend
-pip install roomkit[webtransport] # WebTransport backend
+pip install roomkit-providers[rtp]          # RTP backend
+pip install roomkit-providers[sip]          # SIP backend
+pip install roomkit-providers[webtransport] # WebTransport backend
 ```
 
 ### Voice — Pipeline
 
 ```bash
 pip install "roomkit-providers[webrtc-aec]>=0.14.0"   # WebRTC echo cancellation
-pip install "roomkit-providers[aicoustics]>=0.14.0"   # ai|coustics denoiser
+pip install "roomkit-providers[aicoustics]>=0.17.0"   # ai|coustics denoiser
 pip install "roomkit-providers[rnnoise]>=0.14.0"      # librnnoise for RNNoise, when the system has none
 pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ```

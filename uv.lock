@@ -149,37 +149,45 @@ wheels = [
 
 [[package]]
 name = "aic-sdk"
-version = "3.3.0"
+version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/66/cc/bfd854935b0e15f7440ff02f64c847e5e37cac4f4f009b4e9a995623a54b/aic_sdk-3.3.0.tar.gz", hash = "sha256:a609979b193d93cf33ba4d7d92875d6ed0e07a5c8ffa9659143fc13ff8435c2c", size = 1139971, upload-time = "2026-09-29T13:42:22.905Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/c8/e49269f8f861ec507601bc4bf18b16a4a81dc669342841354c7aba93fb75/aic_sdk-4.0.0.tar.gz", hash = "sha256:039517a48477b51420f7efdce608f1759db45ff5b0d120ba028cea4bf3efa7cf", size = 1352605, upload-time = "2026-12-10T10:37:49.227Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/b0/1f4b85ba25173edffce93a7caec9fc7a165892d40cc5759b4040024184b2/aic_sdk-3.3.0-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:e448be878aeb303aaf572631f8c5aacd5d37934e58570c510f246efb677faf02", size = 4124346, upload-time = "2026-09-29T13:41:47.785Z" },
-    { url = "https://files.pythonhosted.org/packages/93/3a/2c33eaa650cae3bcd07734429226bcff52c76f66c64887c1d28bb7afd15e/aic_sdk-3.3.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:23678fd252945d9a9ac44611af07dc9407e8e0979fd58322d1326c91621ccc1f", size = 3677698, upload-time = "2026-09-29T13:41:49.168Z" },
-    { url = "https://files.pythonhosted.org/packages/44/5e/60d857db0cda053dd94ab5291755b937cf642aa23297bc8e2136ffdff240/aic_sdk-3.3.0-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:768314d2507e8531a67d0ed4c0019d7f0f0f8fa8a432b35fd5fa62afeff9fd3d", size = 3652468, upload-time = "2026-09-29T13:41:50.707Z" },
-    { url = "https://files.pythonhosted.org/packages/a6/7f/d239bf702f4b6544dc017c28675c60fee27680c5d4a457a97e7f41c85ef3/aic_sdk-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:b0b967b4b4ddd0142d7abc13d90894a0b9864fc1e2e9cb2619ec90f6b438c434", size = 4064003, upload-time = "2026-09-29T13:41:52.132Z" },
-    { url = "https://files.pythonhosted.org/packages/fc/b9/481897893a8976beaf84de484aa910d45bd7e35c963e8591421aee83b046/aic_sdk-3.3.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:c61625cbbdbf7907aa795f02f9308a501cddac54a0613d6d045c8278120db616", size = 3656169, upload-time = "2026-09-29T13:41:53.729Z" },
-    { url = "https://files.pythonhosted.org/packages/d5/7c/f40318fe83ba23acf80d8d77a5b67ceb1659383fea8dea58a0fffbfd7e36/aic_sdk-3.3.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:23fc0c28540501573e512c214ca48c21d90b045541476457280a308018c162db", size = 4060619, upload-time = "2026-09-29T13:41:55.56Z" },
-    { url = "https://files.pythonhosted.org/packages/38/d9/8ae00429cfc351a0f12ea88fbd71b70e9d790b7cc8e855c0bf0cfb78ab3c/aic_sdk-3.3.0-cp312-cp312-win_amd64.whl", hash = "sha256:0373e383ec5b01b4e35f96b5ae77976f09fdf0e842bf6440cc73fd018571144e", size = 3801003, upload-time = "2026-09-29T13:41:56.922Z" },
-    { url = "https://files.pythonhosted.org/packages/48/06/f6c254b8c88c072213a0e27171d3da55df7c8ee73445e676bcc21846b5de/aic_sdk-3.3.0-cp312-cp312-win_arm64.whl", hash = "sha256:223e0611ab3597c030a94c53de84d98d19bafd74e3a0e4a98e41d8835b47356a", size = 3403269, upload-time = "2026-09-29T13:41:58.355Z" },
-    { url = "https://files.pythonhosted.org/packages/2c/19/77bd7d65b7d17f29d4ab61c443b4e4f5b52dc37c9eace70a05865e1df485/aic_sdk-3.3.0-cp313-cp313-macosx_10_12_x86_64.whl", hash = "sha256:4310482a0c8451b10a460c1afb941188a102947c25ad1a3d43b80eaf0dbdf008", size = 4125792, upload-time = "2026-09-29T13:41:59.849Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/d5/8100c450bc250eabd2daef8a727f7d86c67979f731dc1cdca1ea53c791bc/aic_sdk-3.3.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:4cb6fdddf52f1668d905353ff3f4196a01bb0a4f33d8a6ec82304f0a14aad491", size = 3679067, upload-time = "2026-09-29T13:42:01.352Z" },
-    { url = "https://files.pythonhosted.org/packages/51/24/063dfa33c97e39c4c4307ab75331e4e250ac20e73895c07001c9e0c5c2c3/aic_sdk-3.3.0-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6f33099466ea2bba58d38b20cbec5a5144382f57293f169097ef1ac7fe8105cc", size = 3653152, upload-time = "2026-09-29T13:42:02.907Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/fa/1ef76f33ba03b709ac01512a076978a099d3315f53d3f8bbb4f893daf0cb/aic_sdk-3.3.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:7680f205eabaccf56d5856441d8c995990076ed5ea3108be5c63f81c0883a90a", size = 4065497, upload-time = "2026-09-29T13:42:04.321Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/e8/664638a615cfb599e58e57643b80fc3639622821e37249ea26ddd19ad498/aic_sdk-3.3.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:8893cbee9e7dfe1f5f32d05e2c4b092d38dd5e081c7b3082d07bb4a831c360df", size = 3657699, upload-time = "2026-09-29T13:42:05.69Z" },
-    { url = "https://files.pythonhosted.org/packages/4f/e5/0a387172e38783e642901d88064f69f5f7c2fbd9f112e6358dfff7e2af50/aic_sdk-3.3.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:571c7b6df47b82f193d79b1170116340df299c17421ede5560576eb07f9c53fb", size = 4061742, upload-time = "2026-09-29T13:42:07.149Z" },
-    { url = "https://files.pythonhosted.org/packages/1f/02/5051a5b7ea9520e0e09087c351175088f05acf4a81fe0b83d5b7a9b8cc7d/aic_sdk-3.3.0-cp313-cp313-win_amd64.whl", hash = "sha256:e1068d74fa95cd2f7e058384f6944d5ff8b56dea28638b95c94ac1d38d2681b7", size = 3801609, upload-time = "2026-09-29T13:42:08.715Z" },
-    { url = "https://files.pythonhosted.org/packages/ce/b9/6f0d74d65e5e09132024e401148e84c544ddccb676ea6d634dfce466da17/aic_sdk-3.3.0-cp313-cp313-win_arm64.whl", hash = "sha256:8fd1f9063a6d9ca894619a96ae5d3b85e149f997b82251d3d5ee18dda20efc42", size = 3404399, upload-time = "2026-09-29T13:42:10.292Z" },
-    { url = "https://files.pythonhosted.org/packages/72/9a/857c04f8ca58a1ec3ec13e57b8d59091578fca0a8b029be7e32dd546e16c/aic_sdk-3.3.0-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:4d272c6b0ad95ebbf1147f7f215e9e6a2faa4be00a30ff5ae82cc810dae88893", size = 4124776, upload-time = "2026-09-29T13:42:11.652Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/2a/3e97456644abc02da98e1cb38bf232e1663ab54253ec8d71e918ad6aed2c/aic_sdk-3.3.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:a00da149e9a22a897e9f97f015b06090b9710950c6e68c309e50451500360fff", size = 3678017, upload-time = "2026-09-29T13:42:13.091Z" },
-    { url = "https://files.pythonhosted.org/packages/12/b7/7ad667304ff6734a584ca172077cc54a760df106e3a568c31009b44de632/aic_sdk-3.3.0-cp314-cp314-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:b29ae7359545f38d6ebc6694cb0eb971c22b44f252bc86d53cbc17c68042eceb", size = 3652627, upload-time = "2026-09-29T13:42:14.462Z" },
-    { url = "https://files.pythonhosted.org/packages/57/9f/e1d7944c93a588ab5906210d3c455ee9436de8c1a1c9b560763209eaa02f/aic_sdk-3.3.0-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:de875ecc6c258eb994e6e54af182ec29243ca29b7f932b4bebf702dff49546e8", size = 4064897, upload-time = "2026-09-29T13:42:15.929Z" },
-    { url = "https://files.pythonhosted.org/packages/32/44/bf0db2fcd761cd18b1a3449bfc9a39a4d6dac38b5cd7fd21fe8b92e31ebb/aic_sdk-3.3.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:4ee96256dfbf41279b68f18c7ba37c3beccea46923d610356e4564602e6e89d1", size = 3657249, upload-time = "2026-09-29T13:42:17.277Z" },
-    { url = "https://files.pythonhosted.org/packages/02/e4/11116d29c2afc9fcdb59461ac6191dec01ff8709934997072bf788940c0a/aic_sdk-3.3.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:3032ddf69ff2d526096aad3b3fe51a5a29090048f9585395e6764d1a0b5a7d5d", size = 4061487, upload-time = "2026-09-29T13:42:18.68Z" },
-    { url = "https://files.pythonhosted.org/packages/53/d9/cccd89c9a564b9c6056fd90d41d330de414270a9c3aa18b167901d8c1ab3/aic_sdk-3.3.0-cp314-cp314-win_amd64.whl", hash = "sha256:791891683f85f00364c898a31e79b3e10d509181a4d75cd26631e88e157f5d98", size = 3800337, upload-time = "2026-09-29T13:42:20.022Z" },
-    { url = "https://files.pythonhosted.org/packages/3e/c8/302575d66d5d70bd3d1c75c16b471dd42f4ddf4620005d2971a49e2ca87b/aic_sdk-3.3.0-cp314-cp314-win_arm64.whl", hash = "sha256:1e7888569bea541d0c14b1bc91cf4cae48a19aefc45ae4f80919c2b18dee6327", size = 3402969, upload-time = "2026-09-29T13:42:21.655Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/c8/bf39364eb26b0937a5704ce6fcc35cdbeeeefdb0504eabc4e3ce34f5e3cd/aic_sdk-4.0.0-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:62444eecb4400ce93be8d0f362bc5437ab17be5798e7305a19075e57b91e3584", size = 4251918, upload-time = "2026-12-10T10:36:47.081Z" },
+    { url = "https://files.pythonhosted.org/packages/51/54/9aeb5a284f0039d88ef3f9c8a8169495beb1d29b19073f5eed02eb038c12/aic_sdk-4.0.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:1a528dc99ff9530b55f42239be6b8c8d5731f07dfd261193390a6959c17677fa", size = 3774135, upload-time = "2026-12-10T10:36:49.032Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/58/906ff5016cb7f8bf50306cc7bcff13808988c28dbba2f8a07dbcba2da40e/aic_sdk-4.0.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:8284a4c268b435b66697bc0ba43779fd5c6da85d3f81e86105333cc2a1b6f0a4", size = 3939287, upload-time = "2026-12-10T10:36:50.852Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/52/73c6942f242b01ef503cc94f534f47c37704d210fdf97f1c630f582d0e51/aic_sdk-4.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2c10598e5fd25d5bdaf51156e92faf76761f4b5be6ed1b414f450a7180178fc0", size = 4351980, upload-time = "2026-12-10T10:36:53.045Z" },
+    { url = "https://files.pythonhosted.org/packages/95/92/27f664802e675211c23abb7334d1cb0e27cee54f7d5b0c06d3bd6009d589/aic_sdk-4.0.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:7c730d1985fd4c0ae9dd0ca272f0c055de09286602a521f7dfb8f59fd6939d51", size = 3786092, upload-time = "2026-12-10T10:36:55.005Z" },
+    { url = "https://files.pythonhosted.org/packages/94/e8/541ef7996d7469b8960fa04cc6db3b82a20e392cf26767b54083e4a0295e/aic_sdk-4.0.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:6b82ac66633f073260ac952d642a320fcf4f95e8c3be1288a210ba86c57847d7", size = 4184445, upload-time = "2026-12-10T10:36:56.76Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/cb/b69d9814583b11909c8f66bcde5b149b2407684e0ef1a0d6a1bed69598aa/aic_sdk-4.0.0-cp312-cp312-win_amd64.whl", hash = "sha256:4fb186bc03ab535053904f641e34c48dba1de89adafbfc2e877155ce8575c053", size = 3906236, upload-time = "2026-12-10T10:36:58.971Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/d4/d4a3c222ccd3e6addd551347fa50d92190a109b612aaa76c28fc51e83b51/aic_sdk-4.0.0-cp312-cp312-win_arm64.whl", hash = "sha256:f5148281c282305be7035838c35c1bcc10fb2a9033d2918b1ab387389a857896", size = 3532502, upload-time = "2026-12-10T10:37:00.737Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/5d/f897fb0b1b06d2834fe0bc4668a1acea5cd49b174a2cda12b07d7b6bdcd9/aic_sdk-4.0.0-cp313-cp313-macosx_10_12_x86_64.whl", hash = "sha256:3b0a7853b3cacc3a3ded13e2e5b25810ed70b122d6310fd559811fb2b47e705e", size = 4253371, upload-time = "2026-12-10T10:37:02.768Z" },
+    { url = "https://files.pythonhosted.org/packages/38/39/216d5124c5c31a9a045aeb1a0ca02d99bb7ab3c70660ec6d66135dbec78a/aic_sdk-4.0.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f93a129c21c5e02b33a10429721ffe8cbf38cc12bb65d4a3d741be6a2b201abe", size = 3774276, upload-time = "2026-12-10T10:37:04.38Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/4b/03c96c43a70784d9baabedf7505e3a328ba93c990d16bed6fe60430e9539/aic_sdk-4.0.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c6d80750e3b8bd0ebe1c93e250e65c12a0ecb3e2c412e75256219e3fe7d2851a", size = 3940066, upload-time = "2026-12-10T10:37:06.121Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/aa/0cb5e25963e7c3a23ed646ba3273760c0dd07579b0d03a0f1916454989ff/aic_sdk-4.0.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d551c41c0006c368eec4dbf76912c98dfa3e9a778a46464a7768a6872f3854b1", size = 4352716, upload-time = "2026-12-10T10:37:07.777Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/20/df58cfe91633a389ceb9dd2de7a25986afcfee1c2870131bc5483b973518/aic_sdk-4.0.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:e8baa6dda1719630571231031a62b4fadfbf5b87c81298c53f9eca957fcc2172", size = 3786409, upload-time = "2026-12-10T10:37:10.105Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/9e/12ad83393cb74342c01aeae6e54feea132e433b907beb1948241abe8da92/aic_sdk-4.0.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:e2e0c5ee61d33a85e966b79220666054ae49cd66e8fc315a30dcbc553df31670", size = 4185460, upload-time = "2026-12-10T10:37:11.891Z" },
+    { url = "https://files.pythonhosted.org/packages/68/39/511d400a0f03bd0be34707e625d908df88389a35e2b2d950b6e23afa3fb1/aic_sdk-4.0.0-cp313-cp313-win_amd64.whl", hash = "sha256:2c61279427b6f432fea785549cb506bf84c288915677b72cfb72bb73f13c8e69", size = 3907225, upload-time = "2026-12-10T10:37:13.561Z" },
+    { url = "https://files.pythonhosted.org/packages/89/15/ed1bf3e1ea2fd4cfce6c9d26e72e26d3b882fe585656878ce46a32aa0259/aic_sdk-4.0.0-cp313-cp313-win_arm64.whl", hash = "sha256:3a50c4f425042084361a37ea4b26296af8486000b4de35b8a64db5fb08e26143", size = 3534156, upload-time = "2026-12-10T10:37:17.226Z" },
+    { url = "https://files.pythonhosted.org/packages/38/1d/e3f7c0d071840d23a098582c49296a361e379fa43a2d4e0173a85289b09f/aic_sdk-4.0.0-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:8b7916f2371706a32a26e16ab580cfb86ea8b8b4b6eafa4834e99fb7666f47e5", size = 4252147, upload-time = "2026-12-10T10:37:19.12Z" },
+    { url = "https://files.pythonhosted.org/packages/70/eb/722bff5a01ecdbca61e2fdeb3edbd12e5c6a2fb05becf0c761ec16b48880/aic_sdk-4.0.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:a4d610a27b800db2923742b5bb8b327eee6f73a57e623e97c4d4546c10a9353b", size = 3773961, upload-time = "2026-12-10T10:37:20.792Z" },
+    { url = "https://files.pythonhosted.org/packages/23/03/c2d02a8de75d728be899f2bc9bb6086854aecccb53830826e440f0755937/aic_sdk-4.0.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5619efc181099e6838ce27bfacf57246dd37f28500951a468c89983cf9d16458", size = 3938589, upload-time = "2026-12-10T10:37:22.295Z" },
+    { url = "https://files.pythonhosted.org/packages/45/8c/19a6664240804d045d6c0b7fc2cc347ba95d4d5d6ce29ad0e8827fd6e4cd/aic_sdk-4.0.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:9f5fd63203f18567e200089c68018f01d7c98beac0be015224f15d93e61c735e", size = 4351995, upload-time = "2026-12-10T10:37:23.981Z" },
+    { url = "https://files.pythonhosted.org/packages/72/88/b97896c4b6aa9f179fbc143668d41cc7ffeab66c95eb6b8436a70b22359c/aic_sdk-4.0.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:610735ea7f4b392e34713cb71d48aa0665aee785dbc4cd495c47d24e27164a82", size = 3785419, upload-time = "2026-12-10T10:37:25.604Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/71/f177ece0385269e07309699968d4a5595c5cb09d1c4e43a61c31dde96f8c/aic_sdk-4.0.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:4d09a6055ffa9d8d9d4326433a0a4c00284cc3311bd714d5e0a44f42482d31c1", size = 4184606, upload-time = "2026-12-10T10:37:27.654Z" },
+    { url = "https://files.pythonhosted.org/packages/99/03/76039bead8474b461ddd64b4ed1384be584114cc1114e781af199eeb5ad4/aic_sdk-4.0.0-cp314-cp314-win_amd64.whl", hash = "sha256:480e197141b87317e3e75f3de4fb055e680722a80043d16e273faf32d0fcca42", size = 3904899, upload-time = "2026-12-10T10:37:29.283Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/9a/39fd926f381a5e146cf539d1060aee2e51c78478f32a31b355d7944a5373/aic_sdk-4.0.0-cp314-cp314-win_arm64.whl", hash = "sha256:c064e01a883d090b59f1866dea7325b14864bc16835b318ffc4016c03fb68659", size = 3531335, upload-time = "2026-12-10T10:37:30.867Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/b5/4ddbf097917f92124fbe971cba0017563c1767d33a5e836f6eccf979516a/aic_sdk-4.0.0-cp315-cp315-macosx_10_12_x86_64.whl", hash = "sha256:0a5cecee49182f87ecd6fd0e1300b4e8fd734e6447bd57e34fff2ca0b4933d45", size = 4252215, upload-time = "2026-12-10T10:37:32.47Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/11/46490fe1c1a76e5e2965fbc617b4560b745d13afa107f9b2830e56986009/aic_sdk-4.0.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:c02882543d2e1fc9d2cfbcac161b92db6e4326330baf8c77d514076e258215f1", size = 3773806, upload-time = "2026-12-10T10:37:34.022Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/e6/d4e822aaeb7db18ffbd2dbbfbb4fbde86732ed653a453fc998b542983b60/aic_sdk-4.0.0-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:05287ddfc25473642ec220c761a8ab8b0e6442dd597cfe162f2e81cc5f4ee76f", size = 3938759, upload-time = "2026-12-10T10:37:39.367Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/18/a50f06ca99a1a28afd70a60a7db950b94cdf25332c186d059dc29b5cc132/aic_sdk-4.0.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:66c964faf77262113ab121b5eb3e86d2fb05695de1cc1b2518c30f64bef79a5e", size = 4352212, upload-time = "2026-12-10T10:37:41.229Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/bf/71f62e115da271cb35d41430f1f2f2a8cb408dbfae08125338cb2739ffd1/aic_sdk-4.0.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:fd89c485f7f23d522885b4c5d5e34627d4adc6d6b37bf3240e5f3b252acc1ec0", size = 3785548, upload-time = "2026-12-10T10:37:42.765Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/2b/680a2bb2b6a920847314c559758f32483f718a04cd0fd2606e1b37c7c83e/aic_sdk-4.0.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:5ff7dc2509b84ca7567f412dd5126aa7a002ffd968366301b58483b7e19528e2", size = 4184685, upload-time = "2026-12-10T10:37:44.351Z" },
+    { url = "https://files.pythonhosted.org/packages/94/b8/7c40b373016dad9e7cda162af650dec1177ebf5bac7b4e645d5b0cea63ec/aic_sdk-4.0.0-cp315-cp315-win_amd64.whl", hash = "sha256:b7d7e9845beef49c79968940239f2c69ec8068b52e830eeb0771192b8ad8b202", size = 3904979, upload-time = "2026-12-10T10:37:46.152Z" },
+    { url = "https://files.pythonhosted.org/packages/67/d3/24488df0b2cc2e666fc929a9bb5abb7432c589365fe59b392d5bb3ef7848/aic_sdk-4.0.0-cp315-cp315-win_arm64.whl", hash = "sha256:5aba62aab487d7beb5314579f99402302b4e86fe6a122d40412ad73a85010b04", size = 3531708, upload-time = "2026-12-10T10:37:47.895Z" },
 ]
 
 [[package]]
@@ -5008,8 +5016,6 @@ aicoustics = [
 all = [
     { name = "agent-client-protocol" },
     { name = "aiortc" },
-    { name = "aiortp" },
-    { name = "aiosipua", extra = ["rtp"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "anyio" },
     { name = "asyncpg" },
     { name = "av" },
@@ -5029,7 +5035,7 @@ all = [
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
-    { name = "roomkit-providers", extra = ["local-audio", "opentelemetry", "rnnoise", "sherpa-pipeline", "smart-turn"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-providers", extra = ["local-audio", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "tiktoken" },
     { name = "twilio" },
     { name = "typesafe-sdk" },
@@ -5051,9 +5057,7 @@ azure-speech = [
     { name = "roomkit-providers" },
 ]
 buzz = [
-    { name = "buzzkit" },
-    { name = "roomkit-providers" },
-    { name = "soxr" },
+    { name = "roomkit-providers", extra = ["buzz"] },
 ]
 cerebras = [
     { name = "roomkit-providers" },
@@ -5259,7 +5263,7 @@ rnnoise = [
     { name = "roomkit-providers", extra = ["rnnoise"] },
 ]
 rtp = [
-    { name = "aiortp" },
+    { name = "roomkit-providers", extra = ["rtp"] },
 ]
 screen-capture = [
     { name = "mss" },
@@ -5271,8 +5275,7 @@ sherpa-onnx = [
     { name = "roomkit-providers", extra = ["sherpa-pipeline"] },
 ]
 sip = [
-    { name = "aiortp" },
-    { name = "aiosipua", extra = ["rtp"] },
+    { name = "roomkit-providers", extra = ["sip"] },
 ]
 smart-turn = [
     { name = "roomkit-providers", extra = ["smart-turn"], marker = "extra == 'extra-7-roomkit-smart-turn' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts')" },
@@ -5316,7 +5319,7 @@ websocket = [
     { name = "websockets" },
 ]
 webtransport = [
-    { name = "aioquic" },
+    { name = "roomkit-providers", extra = ["webtransport"] },
 ]
 whatsapp-personal = [
     { name = "roomkit-providers" },
@@ -5338,14 +5341,8 @@ requires-dist = [
     { name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'all'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'dev'", specifier = ">=0.11.0,<0.13" },
-    { name = "aioquic", marker = "extra == 'webtransport'", specifier = ">=1.0" },
     { name = "aiortc", marker = "extra == 'all'", specifier = ">=1.6" },
     { name = "aiortc", marker = "extra == 'fastrtc'", specifier = ">=1.6" },
-    { name = "aiortp", marker = "extra == 'all'", specifier = ">=0.7.0" },
-    { name = "aiortp", marker = "extra == 'rtp'", specifier = ">=0.7.0" },
-    { name = "aiortp", marker = "extra == 'sip'", specifier = ">=0.7.0" },
-    { name = "aiosipua", extras = ["rtp"], marker = "extra == 'all'", specifier = ">=0.7.1" },
-    { name = "aiosipua", extras = ["rtp"], marker = "extra == 'sip'", specifier = ">=0.7.1" },
     { name = "anam", marker = "extra == 'anam'", specifier = ">=0.1" },
     { name = "anyio", marker = "extra == 'all'", specifier = ">=4.0" },
     { name = "anyio", marker = "extra == 'fastrtc'", specifier = ">=4.0" },
@@ -5359,7 +5356,6 @@ requires-dist = [
     { name = "av", marker = "extra == 'rnnoise'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'video'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.7" },
-    { name = "buzzkit", marker = "extra == 'buzz'", specifier = ">=0.3.2" },
     { name = "cryptography", marker = "extra == 'all'", specifier = "<51" },
     { name = "cryptography", marker = "extra == 'fastrtc'", specifier = "<51" },
     { name = "elevenlabs", marker = "extra == 'all'", specifier = ">=2.40,<2.72" },
@@ -5437,19 +5433,18 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.8.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.9.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.13.0" },
-    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.16.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure-speech'", specifier = ">=0.13.0" },
-    { name = "roomkit-providers", marker = "extra == 'buzz'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'cerebras'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'deepgram'", specifier = ">=0.9.0" },
     { name = "roomkit-providers", marker = "extra == 'deepseek'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.13.0" },
-    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.16.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.16.0" },
+    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", marker = "extra == 'elevenlabs'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fish-audio'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fluxions'", specifier = ">=0.13.0" },
@@ -5470,19 +5465,20 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'polargrid'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.13.0" },
-    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.16.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.12.0" },
     { name = "roomkit-providers", marker = "extra == 'rime'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'sources'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'twilio'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'twilio'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", marker = "extra == 'typesafe'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'whatsapp-personal'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", extras = ["buzz"], marker = "extra == 'buzz'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["local-audio"], marker = "extra == 'all'", specifier = ">=0.16.0" },
     { name = "roomkit-providers", extras = ["local-audio"], marker = "extra == 'local-audio'", specifier = ">=0.16.0" },
     { name = "roomkit-providers", extras = ["neutts"], marker = "extra == 'neutts'", specifier = ">=0.13.0" },
@@ -5494,16 +5490,20 @@ requires-dist = [
     { name = "roomkit-providers", extras = ["qwen-tts"], marker = "extra == 'qwen-tts'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", extras = ["rnnoise"], marker = "extra == 'all'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", extras = ["rnnoise"], marker = "extra == 'rnnoise'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["rtp"], marker = "extra == 'all'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", extras = ["rtp"], marker = "extra == 'rtp'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'all'", specifier = ">=0.15.0" },
     { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'dev'", specifier = ">=0.15.0" },
     { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'qwen-asr'", specifier = ">=0.15.0" },
     { name = "roomkit-providers", extras = ["sherpa-pipeline"], marker = "extra == 'sherpa-onnx'", specifier = ">=0.15.0" },
+    { name = "roomkit-providers", extras = ["sip"], marker = "extra == 'all'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", extras = ["sip"], marker = "extra == 'sip'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["smart-turn"], marker = "extra == 'all'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", extras = ["smart-turn"], marker = "extra == 'smart-turn'", specifier = ">=0.14.0" },
     { name = "roomkit-providers", extras = ["vui"], marker = "extra == 'vui'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", extras = ["webrtc-aec"], marker = "extra == 'webrtc-aec'", specifier = ">=0.14.0" },
+    { name = "roomkit-providers", extras = ["webtransport"], marker = "extra == 'webtransport'", specifier = ">=0.17.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
-    { name = "soxr", marker = "extra == 'buzz'", specifier = ">=0.4" },
     { name = "tiktoken", marker = "extra == 'all'", specifier = ">=0.7" },
     { name = "tiktoken", marker = "extra == 'realtime-openai'", specifier = ">=0.7" },
     { name = "twilio", marker = "extra == 'all'", specifier = ">=9.0" },
@@ -5534,7 +5534,7 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.16.0"
+version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -5542,16 +5542,20 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ec/e6/412e9ce72649712991b2d442fc1a87d76527c269fea35e2ec1e3e7c02fae/roomkit_providers-0.16.0.tar.gz", hash = "sha256:47e0d4e4a13a35f0881d32472b3fd4d1c7253bef4dab619ed5cd1cbde43e1cde", size = 4448065, upload-time = "2026-12-25T14:12:35.967Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/28/0846ec7ef8b576ff89fd528c4c2bf89fc34f119ab77f65069e9379ff70aa/roomkit_providers-0.17.0.tar.gz", hash = "sha256:61369504b310c6b4951d13e42f2aacaf3696048aa4a9b8fb3a67da843eb083bc", size = 4527067, upload-time = "2026-12-25T18:11:54.213Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/46/831cc155740c4e5ad6158640e93f598feda60be4200db22d5f705d57b78c/roomkit_providers-0.16.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:b465f91e3e86f5940088e18ab2265f82c04d9c46866fefe07633932211a54920", size = 74222385, upload-time = "2026-12-25T14:12:26.792Z" },
-    { url = "https://files.pythonhosted.org/packages/6a/27/dfa19c9693f3567ea1818f5a0d60253cc65b76c941f476b1655ddda721fb/roomkit_providers-0.16.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:e6736ca7e079bca8ff34f7522efe635214160ac3221eae13c7f55ed091e2bb52", size = 48948079, upload-time = "2026-12-25T14:12:29.932Z" },
-    { url = "https://files.pythonhosted.org/packages/4b/6c/4a802b81c9df058a35ec8cc23a2b2c1db12136d25edd10b7bcb01d72d4cf/roomkit_providers-0.16.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:13fb1cb975adddc9932ac0580a45465cb1625f79e85ef020ac91f4ebc1ed5507", size = 52784940, upload-time = "2026-12-25T14:12:33.297Z" },
+    { url = "https://files.pythonhosted.org/packages/95/15/b8adb7b276679b71bafb27bad6f29f383d4ec7eb9aa90dd1c09e44fc8b68/roomkit_providers-0.17.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:1823f06cee6e0a5e982bd0338b0c852559622eb2a197d38c3a7a27ceaf8aacdc", size = 74312891, upload-time = "2026-12-25T18:11:44.705Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/08/6e0124f54e9aaa03e546e9fdddab51540f106efb86ce33936911e4c5f86b/roomkit_providers-0.17.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:9fc40cedc8b60b1ffdafc46a73d6db79b93e210f1e8d8a2ef838150a78cda939", size = 49036903, upload-time = "2026-12-25T18:11:47.939Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/ac/7523f00dc4cd207b132aa88c863dd2b87ee131cc20bec1ec0d08023dda1f/roomkit_providers-0.17.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:6ac8f7b9c043defbe16a6b86f4a38e745702030f02e47838b311460a53d31568", size = 52873228, upload-time = "2026-12-25T18:11:51.323Z" },
 ]
 
 [package.optional-dependencies]
 aicoustics = [
     { name = "aic-sdk" },
+]
+buzz = [
+    { name = "buzzkit" },
+    { name = "soxr" },
 ]
 local-audio = [
     { name = "sounddevice" },
@@ -5576,9 +5580,16 @@ rnnoise = [
     { name = "av" },
     { name = "pyrnnoise" },
 ]
+rtp = [
+    { name = "aiortp" },
+]
 sherpa-pipeline = [
     { name = "sherpa-onnx" },
     { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l' or (extra == 'extra-7-roomkit-all' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+]
+sip = [
+    { name = "aiortp" },
+    { name = "aiosipua", extra = ["rtp"] },
 ]
 smart-turn = [
     { name = "onnxruntime" },
@@ -5589,6 +5600,9 @@ vui = [
 ]
 webrtc-aec = [
     { name = "aec-audio-processing" },
+]
+webtransport = [
+    { name = "aioquic" },
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ import itertools
 from collections.abc import AsyncIterator, Awaitable
 
 import pytest
+from roomkit_providers.voice import TwilioWebSocketBackend
 
 from roomkit import RealtimeVoiceChannel, RoomKit, VoiceChannel, _clock
 from roomkit.models.framework_event import FrameworkEvent
@@ -18,7 +19,6 @@ from roomkit.voice import (
     VoiceSession,
     VoiceSessionState,
 )
-from roomkit.voice.backends import TwilioWebSocketBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.bridge import AudioBridgeConfig

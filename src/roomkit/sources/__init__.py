@@ -68,6 +68,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "huddle_announcement_parser": "roomkit_providers.voice.huddle_announcement_parser",
+        "KIND_HUDDLE_STARTED": "roomkit_providers.voice.KIND_HUDDLE_STARTED",
         "BuzzRelaySource": "roomkit_providers.buzz.relay.BuzzRelay",
         "DiscordGatewaySource": "roomkit_providers.discord.bot.DiscordGateway",
         "WhatsAppPersonalSourceProvider": (

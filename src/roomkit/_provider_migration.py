@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import warnings
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 
 
@@ -70,3 +72,17 @@ def require_provider_adapters() -> None:
             f"This operation requires roomkit-providers>=0.6.0 (installed {__version__}). "
             "Run python -m pip install --upgrade 'roomkit-providers>=0.6.0'."
         )
+
+
+@contextmanager
+def require_voice_transport(extra: str = "") -> Generator[None]:
+    """Report an absent or older provider without masking a broken driver."""
+    try:
+        yield
+    except ImportError as exc:
+        if exc.name not in {"roomkit_providers", "roomkit_providers.voice"}:
+            raise
+        package = "roomkit-providers" + (f"[{extra}]" if extra else "") + ">=0.17.0"
+        raise ImportError(
+            f"This transport requires {package}. Run python -m pip install --upgrade '{package}'."
+        ) from exc

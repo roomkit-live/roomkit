@@ -284,15 +284,19 @@ speaker tracks and timed words. See `roomkit-examples/python/voice/assistants/ra
 
 ## Voice Backends
 
-Backends handle audio transport between the framework and participants:
+Import SIP, RTP, WebTransport, Twilio Media Streams and Buzz huddles from
+`roomkit_providers.voice` in version 0.17.0 or later. Pass the backend to
+the same RoomKit channel as before.
 
 | Backend | Class | Extra | Use Case |
 |---------|-------|-------|----------|
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Development/testing |
 | FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit[fastrtc]` | Browser-based voice |
-| RTP | `RTPVoiceBackend` | `roomkit[rtp]` | VoIP integration |
-| SIP | `SIPVoiceBackend` | `roomkit[sip]` | Telephony |
-| WebTransport | `WebTransportBackend` | `roomkit[webtransport]` | Low-latency web |
+| RTP | `RTPVoiceBackend` | `roomkit-providers[rtp]` | VoIP integration |
+| SIP | `SIPVoiceBackend` | `roomkit-providers[sip]` | Telephony |
+| WebTransport | `WebTransportBackend` | `roomkit-providers[webtransport]` | Low-latency web |
+| Twilio Media Streams | `TwilioWebSocketBackend` | `roomkit-providers` | Telephony |
+| Buzz huddles | `BuzzHuddleBackend` | `roomkit-providers[buzz]` | Group calls |
 | Mock | `MockVoiceBackend` | built-in | Testing |
 
 ```python

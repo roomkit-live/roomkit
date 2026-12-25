@@ -109,16 +109,16 @@ pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 ```bash
 pip install "roomkit-providers[local-audio]>=0.16.0"  # Local mic/speaker (sounddevice + numpy)
 pip install roomkit[fastrtc]      # FastRTC WebRTC backend
-pip install roomkit[rtp]          # RTP backend
-pip install roomkit[sip]          # SIP backend
-pip install roomkit[webtransport] # WebTransport backend
+pip install roomkit-providers[rtp]          # RTP backend
+pip install roomkit-providers[sip]          # SIP backend
+pip install roomkit-providers[webtransport] # WebTransport backend
 ```
 
 ### Voice — Pipeline
 
 ```bash
 pip install "roomkit-providers[webrtc-aec]>=0.14.0"   # WebRTC echo cancellation
-pip install "roomkit-providers[aicoustics]>=0.14.0"   # ai|coustics denoiser
+pip install "roomkit-providers[aicoustics]>=0.17.0"   # ai|coustics denoiser
 pip install "roomkit-providers[rnnoise]>=0.14.0"      # librnnoise for RNNoise, when the system has none
 pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ```
@@ -5162,15 +5162,19 @@ speaker tracks and timed words. See `roomkit-examples/python/voice/assistants/ra
 
 ## Voice Backends
 
-Backends handle audio transport between the framework and participants:
+Import SIP, RTP, WebTransport, Twilio Media Streams and Buzz huddles from
+`roomkit_providers.voice` in version 0.17.0 or later. Pass the backend to
+the same RoomKit channel as before.
 
 | Backend | Class | Extra | Use Case |
 |---------|-------|-------|----------|
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Development/testing |
 | FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit[fastrtc]` | Browser-based voice |
-| RTP | `RTPVoiceBackend` | `roomkit[rtp]` | VoIP integration |
-| SIP | `SIPVoiceBackend` | `roomkit[sip]` | Telephony |
-| WebTransport | `WebTransportBackend` | `roomkit[webtransport]` | Low-latency web |
+| RTP | `RTPVoiceBackend` | `roomkit-providers[rtp]` | VoIP integration |
+| SIP | `SIPVoiceBackend` | `roomkit-providers[sip]` | Telephony |
+| WebTransport | `WebTransportBackend` | `roomkit-providers[webtransport]` | Low-latency web |
+| Twilio Media Streams | `TwilioWebSocketBackend` | `roomkit-providers` | Telephony |
+| Buzz huddles | `BuzzHuddleBackend` | `roomkit-providers[buzz]` | Group calls |
 | Mock | `MockVoiceBackend` | built-in | Testing |
 
 ```python
@@ -5627,7 +5631,7 @@ from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
 denoiser = RNNoiseDenoiserProvider()
 
 # ai|coustics Quail with AIC_SDK_LICENSE in the environment
-# pip install "roomkit-providers[aicoustics]>=0.14.0"
+# pip install "roomkit-providers[aicoustics]>=0.17.0"
 from roomkit_providers.pipeline.denoiser import AICousticsDenoiserProvider
 
 denoiser = AICousticsDenoiserProvider()
@@ -6325,14 +6329,17 @@ Key filters: `YOLODetectorFilter(model="yolo26n.pt", confidence=0.5, classes=Non
 
 ## Video Backends
 
+Import `SIPVideoBackend` and `RTPVideoBackend` from `roomkit_providers.voice`.
+Each provides audio and video on one call.
+
 `VideoBackend` ABC: `connect()`, `accept()`, `disconnect()`, `send_video()`, `send_video_sync()`, `request_keyframe()`, `set_video_passthrough()`; callbacks `on_video_received`, `on_session_ready`, `on_client_disconnected`; `capabilities` flags: `SIMULCAST`, `SVC`, `SCREEN_SHARE`, `RECORDING`, `BANDWIDTH_ESTIMATION`.
 
 | Backend | Class | Extra |
 |---------|-------|-------|
 | WebSocket | `WebSocketVideoBackend` | fastapi only |
 | WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit[fastrtc]` |
-| RTP | `RTPVideoBackend` (combined A/V) | `roomkit[rtp]` |
-| SIP | `SIPVideoBackend` (combined A/V) | `roomkit[sip]` |
+| RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
+| SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
 | Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit[local-video]` |
 | Screen | `ScreenCaptureBackend(monitor=1, region=None, fps=5, scale=1.0, diff_threshold=0.0)` | `roomkit[screen-capture]` |
 | Mock | `MockVideoBackend` | built-in |
@@ -7760,7 +7767,12 @@ cause = await agent.run()        # blocks until the owner, a signal, or idleness
 
 Runnable example: `roomkit-examples/python/messaging/buzz_agent.py`.
 
-Buzz huddles (live voice calls in ephemeral channels) are handled by the voice subsystem, not this transport: `BuzzHuddleBackend` (`roomkit.voice.backends`) is a `VoiceBackend` carrying huddle Opus audio for a `RealtimeVoiceChannel`, and `BuzzHuddleWatcher` owns the announcement-to-call lifecycle, watching the parent channel for kind-48100 announcements (`KIND_HUDDLE_STARTED` / `huddle_announcement_parser` in `roomkit.sources`) and bridging each huddle. See `roomkit-examples/python/voice/assistants/buzz_voice_agent.py`.
+For live Buzz calls, import `BuzzHuddleBackend`, `BuzzHuddleWatcher`,
+`KIND_HUDDLE_STARTED` and `huddle_announcement_parser` from
+`roomkit_providers.voice`. The watcher subscribes to event kind 48100
+through the Buzz relay and bridges the huddle audio to a `RealtimeVoiceChannel`.
+Install `roomkit-providers[buzz]>=0.17.0` and see
+`roomkit-examples/python/voice/assistants/buzz_voice_agent.py`.
 
 ## Microsoft Teams
 
@@ -9584,8 +9596,8 @@ from roomkit.voice.tts import (
     SherpaOnnxTTSProvider,
 )
 from roomkit_providers.local_audio import LocalAudioBackend, LocalMicSource
-from roomkit.voice.backends import (
-    FastRTCVoiceBackend,
+from roomkit.voice.backends import FastRTCVoiceBackend
+from roomkit_providers.voice import (
     RTPVoiceBackend,
     SIPVoiceBackend,
 )

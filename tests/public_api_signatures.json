@@ -7809,7 +7809,7 @@
     "__call__": ["def", "session", "channel_id", "*", "metadata=None"]
   },
   "roomkit.voice.pipeline.AICousticsDenoiserConfig": {
-    "__init__": ["def", "model='quail-vf-2.0-l-16khz'", "model_dir='./models'", "license_key=''", "enhancement_level=0.8", "num_channels=1", "sample_rate=16000"]
+    "__init__": ["def", "model='quail-vf-2.3-l-16khz'", "model_dir='./models'", "license_key=''", "enhancement_level=0.8", "num_channels=1", "sample_rate=16000"]
   },
   "roomkit.voice.pipeline.AICousticsDenoiserProvider": {
     "__init__": ["def", "config=None"],

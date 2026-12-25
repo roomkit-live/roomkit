@@ -76,14 +76,17 @@ Key filters: `YOLODetectorFilter(model="yolo26n.pt", confidence=0.5, classes=Non
 
 ## Video Backends
 
+Import `SIPVideoBackend` and `RTPVideoBackend` from `roomkit_providers.voice`.
+Each provides audio and video on one call.
+
 `VideoBackend` ABC: `connect()`, `accept()`, `disconnect()`, `send_video()`, `send_video_sync()`, `request_keyframe()`, `set_video_passthrough()`; callbacks `on_video_received`, `on_session_ready`, `on_client_disconnected`; `capabilities` flags: `SIMULCAST`, `SVC`, `SCREEN_SHARE`, `RECORDING`, `BANDWIDTH_ESTIMATION`.
 
 | Backend | Class | Extra |
 |---------|-------|-------|
 | WebSocket | `WebSocketVideoBackend` | fastapi only |
 | WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit[fastrtc]` |
-| RTP | `RTPVideoBackend` (combined A/V) | `roomkit[rtp]` |
-| SIP | `SIPVideoBackend` (combined A/V) | `roomkit[sip]` |
+| RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
+| SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
 | Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit[local-video]` |
 | Screen | `ScreenCaptureBackend(monitor=1, region=None, fps=5, scale=1.0, diff_threshold=0.0)` | `roomkit[screen-capture]` |
 | Mock | `MockVideoBackend` | built-in |

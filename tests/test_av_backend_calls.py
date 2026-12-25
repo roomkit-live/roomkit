@@ -21,7 +21,7 @@ from roomkit.video.backends.base import VideoBackend
 from roomkit.voice.realtime.mock import MockRealtimeProvider
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider
-from tests.test_sip_video_backend import (
+from tests.sip_fakes import (
     _FakeCall,
     _make_sdp_offer,
     _mock_aiosipua,
@@ -34,17 +34,17 @@ ROOM = "room-1"
 
 def _sip_backend() -> Any:
     with (
-        patch("roomkit.voice.backends.sip.import_aiosipua", return_value=_mock_aiosipua()),
+        patch("roomkit_providers.voice._sip.import_aiosipua", return_value=_mock_aiosipua()),
         patch(
-            "roomkit.voice.backends.sip.import_rtp_bridge",
+            "roomkit_providers.voice._sip.import_rtp_bridge",
             return_value=_mock_rtp_bridge(None),
         ),
         patch(
-            "roomkit.video.backends.sip._import_video_bridge",
+            "roomkit_providers.voice._sip_video._import_video_bridge",
             return_value=_mock_video_bridge(),
         ),
     ):
-        from roomkit.video.backends.sip import SIPVideoBackend
+        from roomkit_providers.voice import SIPVideoBackend
 
         return SIPVideoBackend(
             local_sip_addr=("127.0.0.1", 5060),

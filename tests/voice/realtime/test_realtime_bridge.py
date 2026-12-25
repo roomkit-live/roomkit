@@ -12,13 +12,13 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
+from roomkit.core.task_utils import log_task_exception
 from roomkit.video.avatar import MockAvatarProvider
 from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
 from roomkit.video.video_frame import VideoFrame
 from roomkit.voice.audio_frame import AudioFrame
-from roomkit.voice.backends._sip_types import log_fire_and_forget_exception
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import bridge as bridge_module
@@ -2003,7 +2003,7 @@ class _AnsweringBackend(MockVoiceBackend):
         assert self._on_call is not None
         self._sessions[session.id] = session
         task = asyncio.get_running_loop().create_task(self._on_call(session))
-        task.add_done_callback(log_fire_and_forget_exception)
+        task.add_done_callback(log_task_exception)
         return task
 
     def drop(self, session: VoiceSession) -> None:

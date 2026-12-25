@@ -16,8 +16,8 @@ except ImportError as exc:
     }:
         raise
     raise ImportError(
-        "This stage requires roomkit-providers>=0.14.0. "
-        "Run python -m pip install --upgrade 'roomkit-providers>=0.14.0'."
+        "This stage requires roomkit-providers[aicoustics]>=0.17.0. "
+        "Run python -m pip install --upgrade 'roomkit-providers[aicoustics]>=0.17.0'."
     ) from exc
 
 __all__ = ["AICousticsDenoiserConfig", "AICousticsDenoiserProvider"]

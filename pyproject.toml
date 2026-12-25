@@ -97,7 +97,7 @@ fastrtc = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
-aicoustics = ["roomkit-providers[aicoustics]>=0.14.0"]
+aicoustics = ["roomkit-providers[aicoustics]>=0.17.0"]
 # Keep the recorder safe when RNNoise brings in PyAV through pyrnnoise.
 rnnoise = ["roomkit-providers[rnnoise]>=0.14.0", "av!=19.1.0"]
 webrtc-aec = ["roomkit-providers[webrtc-aec]>=0.14.0"]
@@ -111,10 +111,10 @@ video = ["av>=12.0.0,!=19.1.0", "numpy>=1.26"]
 video-overlay = ["Pillow>=10.3"]
 yolo = ["ultralytics>=8.3"]
 mediapipe = ["mediapipe>=0.10"]
-rtp = ["aiortp>=0.7.0"]
-sip = ["aiosipua[rtp]>=0.7.1", "aiortp>=0.7.0"]
-webtransport = ["aioquic>=1.0"]
-twilio = ["twilio>=9.0", "roomkit-providers>=0.6.0"]
+rtp = ["roomkit-providers[rtp]>=0.17.0"]
+sip = ["roomkit-providers[sip]>=0.17.0"]
+webtransport = ["roomkit-providers[webtransport]>=0.17.0"]
+twilio = ["twilio>=9.0", "roomkit-providers>=0.17.0"]
 phonenumbers = ["phonenumbers>=8.13"]
 pynacl = ["pynacl>=1.5"]
 # The same pin as `openai` above, so the two resolve together. The realtime
@@ -149,7 +149,7 @@ discord = ["roomkit-providers>=0.6.0"]
 # Only Buzz voice huddles still require buzzkit. Keep its wheel out of the
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
 # build it. Install explicitly with `pip install roomkit[buzz]`.
-buzz = ["roomkit-providers>=0.6.0", "buzzkit>=0.3.2", "soxr>=0.4"]
+buzz = ["roomkit-providers[buzz]>=0.17.0"]
 # LiveKit SFU (ConferenceBackend). `livekit` is the realtime SDK — a compiled
 # wheel carrying LiveKit's Rust client — and `livekit-api` the server API. It
 # ships prebuilt `py3-none` wheels for Linux, macOS and Windows, so `dev` pulls
@@ -176,7 +176,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.16.0",
+    "roomkit-providers>=0.17.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -200,7 +200,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.16.0",
+    "roomkit-providers>=0.17.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -368,10 +368,7 @@ exclude = ["src/roomkit/webrtc/"]
 allowed-unresolved-imports = [
     "aec_audio_processing.**",
     "aic_sdk.**",
-    "aioquic.**",
     "aiortc.**",
-    "aiortp.**",
-    "aiosipua.**",
     "anam.**",
     "av.**",
     "cv2.**",

@@ -475,8 +475,8 @@ from roomkit.voice.tts import (
     SherpaOnnxTTSProvider,
 )
 from roomkit_providers.local_audio import LocalAudioBackend, LocalMicSource
-from roomkit.voice.backends import (
-    FastRTCVoiceBackend,
+from roomkit.voice.backends import FastRTCVoiceBackend
+from roomkit_providers.voice import (
     RTPVoiceBackend,
     SIPVoiceBackend,
 )

@@ -183,7 +183,7 @@ from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
 denoiser = RNNoiseDenoiserProvider()
 
 # ai|coustics Quail with AIC_SDK_LICENSE in the environment
-# pip install "roomkit-providers[aicoustics]>=0.14.0"
+# pip install "roomkit-providers[aicoustics]>=0.17.0"
 from roomkit_providers.pipeline.denoiser import AICousticsDenoiserProvider
 
 denoiser = AICousticsDenoiserProvider()

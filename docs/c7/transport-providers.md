@@ -408,7 +408,12 @@ cause = await agent.run()        # blocks until the owner, a signal, or idleness
 
 Runnable example: `roomkit-examples/python/messaging/buzz_agent.py`.
 
-Buzz huddles (live voice calls in ephemeral channels) are handled by the voice subsystem, not this transport: `BuzzHuddleBackend` (`roomkit.voice.backends`) is a `VoiceBackend` carrying huddle Opus audio for a `RealtimeVoiceChannel`, and `BuzzHuddleWatcher` owns the announcement-to-call lifecycle, watching the parent channel for kind-48100 announcements (`KIND_HUDDLE_STARTED` / `huddle_announcement_parser` in `roomkit.sources`) and bridging each huddle. See `roomkit-examples/python/voice/assistants/buzz_voice_agent.py`.
+For live Buzz calls, import `BuzzHuddleBackend`, `BuzzHuddleWatcher`,
+`KIND_HUDDLE_STARTED` and `huddle_announcement_parser` from
+`roomkit_providers.voice`. The watcher subscribes to event kind 48100
+through the Buzz relay and bridges the huddle audio to a `RealtimeVoiceChannel`.
+Install `roomkit-providers[buzz]>=0.17.0` and see
+`roomkit-examples/python/voice/assistants/buzz_voice_agent.py`.
 
 ## Microsoft Teams
 

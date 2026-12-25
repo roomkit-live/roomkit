@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 
 if TYPE_CHECKING:
     from roomkit.video.backends.fastrtc import FastRTCVideoBackend, mount_fastrtc_av
@@ -57,7 +58,7 @@ def get_screen_capture_backend() -> type:
 def get_rtp_video_backend() -> type:
     """Get RTPVideoBackend class (requires aiortp).
 
-    Install with: ``pip install roomkit[rtp]``
+    Install with: ``pip install roomkit-providers[rtp]``
     """
     from roomkit.video.backends.rtp import RTPVideoBackend
 
@@ -67,7 +68,7 @@ def get_rtp_video_backend() -> type:
 def get_sip_video_backend() -> type:
     """Get SIPVideoBackend class (requires aiosipua[rtp]).
 
-    Install with: ``pip install roomkit[sip]``
+    Install with: ``pip install roomkit-providers[sip]``
     """
     from roomkit.video.backends.sip import SIPVideoBackend
 
@@ -92,3 +93,12 @@ def get_websocket_video_backend() -> type:
     from roomkit.video.backends.websocket import WebSocketVideoBackend
 
     return WebSocketVideoBackend
+
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "SIPVideoBackend": "roomkit_providers.voice.SIPVideoBackend",
+        "RTPVideoBackend": "roomkit_providers.voice.RTPVideoBackend",
+    },
+)

@@ -13,12 +13,11 @@ from roomkit._provider_migration import deprecate_provider_exports as _deprecate
 from roomkit.voice.backends.mock import MockVoiceBackend, MockVoiceCall
 
 if TYPE_CHECKING:
-    from roomkit.voice.backends._sip_types import PT_G722, PT_PCMA, PT_PCMU
     from roomkit.voice.backends.buzz_huddle import BuzzHuddleBackend, BuzzHuddleWatcher
     from roomkit.voice.backends.fastrtc import FastRTCVoiceBackend, mount_fastrtc_voice
     from roomkit.voice.backends.local import LocalAudioBackend
     from roomkit.voice.backends.rtp import RTPVoiceBackend
-    from roomkit.voice.backends.sip import SIPVoiceBackend
+    from roomkit.voice.backends.sip import PT_G722, PT_PCMA, PT_PCMU, SIPVoiceBackend
     from roomkit.voice.backends.twilio_ws import TwilioWebSocketBackend
     from roomkit.voice.backends.webtransport import WebTransportBackend
 else:
@@ -29,9 +28,9 @@ else:
             "BuzzHuddleWatcher": "roomkit.voice.backends.buzz_huddle",
             "FastRTCVoiceBackend": "roomkit.voice.backends.fastrtc",
             "LocalAudioBackend": "roomkit.voice.backends.local",
-            "PT_G722": "roomkit.voice.backends._sip_types",
-            "PT_PCMA": "roomkit.voice.backends._sip_types",
-            "PT_PCMU": "roomkit.voice.backends._sip_types",
+            "PT_G722": "roomkit.voice.backends.sip",
+            "PT_PCMA": "roomkit.voice.backends.sip",
+            "PT_PCMU": "roomkit.voice.backends.sip",
             "RTPVoiceBackend": "roomkit.voice.backends.rtp",
             "SIPVoiceBackend": "roomkit.voice.backends.sip",
             "TwilioWebSocketBackend": "roomkit.voice.backends.twilio_ws",
@@ -58,5 +57,17 @@ __all__ = [
 ]
 
 _deprecate_provider_exports(
-    globals(), {"LocalAudioBackend": "roomkit_providers.local_audio.LocalAudioBackend"}
+    globals(),
+    {
+        "SIPVoiceBackend": "roomkit_providers.voice.SIPVoiceBackend",
+        "RTPVoiceBackend": "roomkit_providers.voice.RTPVoiceBackend",
+        "BuzzHuddleBackend": "roomkit_providers.voice.BuzzHuddleBackend",
+        "BuzzHuddleWatcher": "roomkit_providers.voice.BuzzHuddleWatcher",
+        "WebTransportBackend": "roomkit_providers.voice.WebTransportBackend",
+        "TwilioWebSocketBackend": "roomkit_providers.voice.TwilioWebSocketBackend",
+        "PT_G722": "roomkit_providers.voice.PT_G722",
+        "PT_PCMA": "roomkit_providers.voice.PT_PCMA",
+        "PT_PCMU": "roomkit_providers.voice.PT_PCMU",
+        "LocalAudioBackend": "roomkit_providers.local_audio.LocalAudioBackend",
+    },
 )
