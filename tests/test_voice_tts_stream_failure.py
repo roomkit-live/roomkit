@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from roomkit_providers.voice import FastRTCVoiceBackend
 
 from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
 from roomkit.models.channel import ChannelBinding
@@ -17,7 +18,6 @@ from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.room import Room
 from roomkit.voice.backends.base import PlaybackErrors
-from roomkit.voice.backends.fastrtc import FastRTCVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceSession
 from roomkit.voice.tts.base import TTSProvider
 

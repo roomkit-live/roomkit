@@ -76,9 +76,9 @@ def get_sip_video_backend() -> type:
 
 
 def get_fastrtc_video_backend() -> type:
-    """Get FastRTCVideoBackend class (requires fastrtc).
+    """Get FastRTCVideoBackend class (requires the fastrtc extra).
 
-    Install with: ``pip install roomkit[fastrtc]``
+    Install with: ``pip install "roomkit-providers[fastrtc]>=0.19.0"``
     """
     from roomkit.video.backends.fastrtc import FastRTCVideoBackend
 
@@ -98,6 +98,8 @@ def get_websocket_video_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        "FastRTCVideoBackend": "roomkit_providers.voice.FastRTCVideoBackend",
+        "mount_fastrtc_av": "roomkit_providers.voice.mount_fastrtc_av",
         "SIPVideoBackend": "roomkit_providers.voice.SIPVideoBackend",
         "RTPVideoBackend": "roomkit_providers.voice.RTPVideoBackend",
     },

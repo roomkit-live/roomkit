@@ -5459,11 +5459,12 @@
     "stop": ["async def"]
   },
   "roomkit.sources.WhatsAppPersonalSourceProvider": {
-    "__init__": ["def", "device", "channel_id='whatsapp-personal'", "*", "groups=False", "live_only=False", "self_chat=False", "own_group_messages=False", "group_media=False", "private_media=False"],
+    "__init__": ["def", "device", "channel_id='whatsapp-personal'", "*", "groups=False", "live_only=False", "self_chat=False", "own_group_messages=False", "group_media=False", "private_media=False", "delivery_receipts=False", "offline_grace=0"],
     "download_group_media": ["async def", "message"],
     "download_private_media": ["async def", "message"],
     "healthcheck": ["async def"],
     "last_typing_route": ["property"],
+    "mark_read": ["async def", "message"],
     "name": ["property"],
     "react_to_group": ["async def", "message", "emoji"],
     "react_to_private": ["async def", "message", "emoji"],

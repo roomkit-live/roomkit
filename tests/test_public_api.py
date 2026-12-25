@@ -266,8 +266,19 @@ def test_help_on_a_lazy_package_does_not_import_a_name_whose_extra_is_missing(
 
 def _set_aside_fastapi(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "fastapi", None)
+    import roomkit_providers.voice as transports
+
+    for name in ("FastRTCRealtimeTransport", "mount_fastrtc_realtime"):
+        monkeypatch.delitem(vars(transports), name, raising=False)
     for module in list(sys.modules):
-        if module.startswith(("roomkit.webrtc", "roomkit.voice.realtime.fastrtc")):
+        if module.startswith(
+            (
+                "roomkit.webrtc",
+                "roomkit.voice.realtime.fastrtc",
+                "roomkit_providers.webrtc",
+                "roomkit_providers.voice._fastrtc_transport",
+            )
+        ):
             monkeypatch.delitem(sys.modules, module)
 
 

@@ -1,32 +1,27 @@
-"""Vendored, gradio-free WebRTC transport extracted from fastrtc 0.0.34.
+"""Compatibility imports for browser calls. Install roomkit-providers[fastrtc]."""
 
-See ``LICENSE`` (MIT). Only the headless transport is kept:
-``Stream.mount()``, the WebRTC/WebSocket offer handlers, the ``StreamHandler``
-base classes and the audio utilities. The Gradio UI builder, the ``gr.WebRTC``
-component, the STT/TTS/VAD batteries and ``fastphone`` tunnelling were dropped —
-roomkit brings its own STT/TTS/VAD. This is why roomkit ships realtime WebRTC
-without depending on gradio (and its transitive CVE/footprint surface).
-"""
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit._provider_migration import require_voice_transport as _require_voice_transport
 
-from .stream import Stream, UIArgs
-from .tracks import (
-    AsyncAudioVideoStreamHandler,
-    AsyncStreamHandler,
-    AudioEmitType,
-    AudioVideoStreamHandler,
-    StreamHandler,
-    VideoEmitType,
-    VideoStreamHandler,
-)
-from .utils import (
-    AdditionalOutputs,
-    CloseStream,
-    WebRTCData,
-    WebRTCError,
-    current_context,
-    get_current_context,
-)
-from .websocket import WebSocketHandler
+with _require_voice_transport("fastrtc"):
+    from roomkit_providers.webrtc import (
+        AdditionalOutputs,
+        AsyncAudioVideoStreamHandler,
+        AsyncStreamHandler,
+        AudioEmitType,
+        AudioVideoStreamHandler,
+        CloseStream,
+        Stream,
+        StreamHandler,
+        UIArgs,
+        VideoEmitType,
+        VideoStreamHandler,
+        WebRTCData,
+        WebRTCError,
+        WebSocketHandler,
+        current_context,
+        get_current_context,
+    )
 
 __all__ = [
     "Stream",
@@ -46,3 +41,8 @@ __all__ = [
     "get_current_context",
     "WebSocketHandler",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {name: "roomkit_providers.webrtc." + name for name in __all__},
+)

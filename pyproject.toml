@@ -78,25 +78,8 @@ fluxions = ["roomkit-providers>=0.13.0"]
 pocket-tts = ["roomkit-providers[pocket-tts]>=0.13.0"]
 # Gradium Phonon runs inside the provider wheel. Cache the weights separately.
 phonon = ["roomkit-providers>=0.12.0"]
-# WebRTC realtime transport. Vendored gradio-free under roomkit.webrtc
-# (src/roomkit/webrtc/), so this pulls the transport's own runtime deps instead
-# of the upstream fastrtc package — which forced gradio<6 (CVEs) and pillow<12.
-fastrtc = [
-    "aiortc>=1.6",
-    # cryptography 51.0.0 (OpenSSL 4.1 wheels) stalls aiortc's DTLS handshake:
-    # no peer connection ever connects (RMK-2348). Lift once upstream fixes it.
-    "cryptography<51",
-    # PyAV 19.1.0's AAC encoder never returns on silence then sound at 16 kHz mono.
-    "av>=12.0.0,!=19.1.0",
-    "librosa>=0.10",
-    # Numba (via librosa) does not yet support NumPy 2.5.
-    "numpy>=1.26,<2.5",
-    "anyio>=4.0",
-    # roomkit.webrtc mounts its signalling routes on a FastAPI app, and the
-    # examples serve it with uvicorn.
-    "fastapi>=0.115",
-    "uvicorn>=0.30",
-]
+# Keep the recorder guard even when the transport brings in PyAV indirectly.
+fastrtc = ["roomkit-providers[fastrtc]>=0.19.0", "av!=19.1.0"]
 aicoustics = ["roomkit-providers[aicoustics]>=0.17.0"]
 # Keep the recorder safe when RNNoise brings in PyAV through pyrnnoise.
 rnnoise = ["roomkit-providers[rnnoise]>=0.14.0", "av!=19.1.0"]
@@ -176,7 +159,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.17.0",
+    "roomkit-providers>=0.19.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -200,7 +183,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.17.0",
+    "roomkit-providers>=0.19.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -355,11 +338,6 @@ filterwarnings = [
 [tool.ty.environment]
 python-version = "3.12"
 
-[tool.ty.src]
-# Vendored WebRTC transport is kept close to upstream fastrtc 0.0.34, not
-# restyled to roomkit conventions — excluded from type checking like ruff.
-exclude = ["src/roomkit/webrtc/"]
-
 [tool.ty.analysis]
 # Optional dependencies not installed in the dev environment. Only these may
 # stay unresolved: an import of roomkit's own modules, or of a dependency the
@@ -415,7 +393,6 @@ include = [
 # captured at setup time instead.
 include = [
     "src/roomkit/voice/realtime/bridge.py",
-    "src/roomkit/voice/realtime/fastrtc_transport.py",
 ]
 [tool.ty.overrides.rules]
 "deprecated" = "ignore"
@@ -433,11 +410,9 @@ conflicts = [
 target-version = "py312"
 line-length = 99
 src = ["src", "tests"]
-# Vendored, gradio-free WebRTC transport (see src/roomkit/webrtc/LICENSE) — kept
-# close to upstream fastrtc 0.0.34, not restyled to roomkit conventions.
 # Markdown examples are maintained for documentation readability rather than
 # rewritten as source files by Ruff's fenced-code formatter.
-extend-exclude = ["src/roomkit/webrtc/", "*.md"]
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "PT", "ASYNC"]
@@ -471,7 +446,6 @@ omit = [
     # Requires optional native deps not in CI
     "src/roomkit/video/avatar/musetalk.py",
     "src/roomkit/video/backends/local.py",
-    "src/roomkit/video/backends/fastrtc.py",
     "src/roomkit/knowledge/postgres.py",
 ]
 

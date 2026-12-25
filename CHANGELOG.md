@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Install `roomkit-providers[fastrtc]>=0.19.0` for browser calls. Import
+  the audio, video and realtime adapters from `roomkit_providers.voice`
+  and stream handlers from `roomkit_providers.webrtc`. The [previous
+  imports](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#browser-calls)
+  warn before removal.
+
 - Import SIP, RTP, WebTransport, Twilio Media Streams and Buzz huddle
   transports from [`roomkit_providers.voice`](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#voice-transports-and-video-calls)
   with `roomkit-providers>=0.17.0`. This includes the SIP realtime wrapper

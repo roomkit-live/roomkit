@@ -121,7 +121,7 @@ pip install roomkit[cerebras]          # + Cerebras chat, reasoning and tools
 pip install roomkit[gemini]            # + Google Gemini AI and TTS
 
 # Voice & video
-pip install roomkit[fastrtc]           # WebRTC audio
+pip install "roomkit-providers[fastrtc]>=0.19.0"           # WebRTC audio
 pip install roomkit-providers[sip]               # SIP voice + video
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
 pip install "roomkit-providers[local-audio]>=0.16.0"           # Local microphone and speakers
@@ -591,7 +591,7 @@ src/roomkit/
   orchestration/   Multi-agent routing, handoff, pipeline, conversation state
   providers/       Provider implementations (AI, SMS, Email, Teams, ...)
   voice/           Voice subsystem
-    backends/        Audio transports (FastRTC, RTP, SIP, Local)
+    backends/        Transport contracts, mocks and compatibility imports
     stt/             Speech-to-text providers
     tts/             Text-to-speech providers
     pipeline/        Audio processing stages (VAD, AEC, AGC, Denoiser, ...)

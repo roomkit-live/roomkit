@@ -136,7 +136,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: roomkit-live/roomkit-examples
-          ref: 7c4d9c5954223bde0d0773a7175a61f0e2521997
+          ref: 03306f4e0474c3735e87ea175ebb4c3010f494e8
           path: .ci-examples
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
@@ -183,21 +183,10 @@ jobs:
       - name: Install the package with the fastrtc extra only
         run: uv venv --python 3.13 && uv pip install ".[fastrtc]" pytest pytest-asyncio
 
-      # Imported outside pytest: the tests importorskip roomkit.webrtc, so a
-      # broken import would read as skipped.
-      - name: Import the WebRTC transport
-        run: .venv/bin/python -c "import roomkit.webrtc"
-
-      # The tests of roomkit.webrtc's users that need nothing beyond the extra
-      # (the TestClient ones need httpx2 and run in the integration job).
-      - name: Run the WebRTC transport tests
-        run: >-
-          .venv/bin/python -m pytest -v
-          tests/test_webrtc_websocket_g711.py
-          tests/test_fastrtc_playback.py
-          tests/test_fastrtc_realtime_transport.py
-          tests/test_fastrtc_audio_session.py
-          tests/voice/realtime/test_fastrtc_transport.py
+      - name: Check the installed WebRTC transport and SDK compatibility
+        run: |
+          .venv/bin/python -c "from roomkit_providers.webrtc import Stream"
+          .venv/bin/python -m pytest -v tests/voice/backends/test_fastrtc_migration.py tests/voice/backends/test_fastrtc_getters.py
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -223,7 +212,7 @@ jobs:
           PYTHONPATH: src
         run: >-
           uv run --isolated --frozen --no-default-groups
-          --with roomkit-providers==0.17.0 --with pytest --with pytest-asyncio
+          --with roomkit-providers==0.19.0 --with pytest --with pytest-asyncio
           python -m pytest -q tests/test_providers/test_chat_compat.py
 
       - name: Test managed llama.cpp, Mistral and Ollama with native clients
@@ -243,7 +232,7 @@ jobs:
         env:
           PYTHONPATH: src
         run: >-
-          uv run --frozen --extra dev --with roomkit-providers==0.17.0
+          uv run --frozen --extra dev --with roomkit-providers==0.19.0
           python -m pytest -q
           tests/test_providers/test_{elasticemail,sendgrid,email_compat}.py
           tests/test_providers/test_{sms_compat,sms_utils,twilio,twilio_whatsapp}.py
@@ -356,9 +345,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev --extra postgres --extra fastrtc --extra redis
 
-      # fastapi is a peer dep (WebRTC signaling). The project's fastrtc stack
-      # imports the httpx2 compatibility package explicitly, so both transient
-      # test dependencies must be present during collection.
+      # Keep FastAPI and httpx2 available to the integration tests.
       # A file's POSTGRES_DSN cases run only here: the Redis pass below unsets
       # the DSN and the `test` job has none, so a file left out of this list,
       # or of the shared scenarios' step below, runs them nowhere. The JUnit
@@ -378,16 +365,14 @@ jobs:
           tests/test_kit_close.py
           tests/test_kit_close_doors.py
           tests/test_inbound_connection_budget.py
-          tests/test_webrtc_offer_auth.py
-          tests/test_webrtc_rtc_configuration.py
+          tests/voice/backends/test_fastrtc_migration.py
           tests/test_store_binding_contract.py
           tests/test_voice_delivery_store.py
           tests/test_knowledge_postgres.py
           tests/delivery/test_redis_integration.py
           tests/test_turns_redis.py
           tests/test_pyav_decode_native.py
-          tests/test_fastrtc_audio_session.py
-          tests/test_fastrtc_playback.py
+          tests/video/test_av_channel_fastrtc.py
           tests/test_fastrtc_realtime_transport.py
 
       # Writers of one room racing on the server's row locks: deadlock and

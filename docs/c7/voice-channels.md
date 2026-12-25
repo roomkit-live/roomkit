@@ -291,7 +291,7 @@ the same RoomKit channel as before.
 | Backend | Class | Extra | Use Case |
 |---------|-------|-------|----------|
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Development/testing |
-| FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit[fastrtc]` | Browser-based voice |
+| FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit-providers[fastrtc]` | Browser-based voice |
 | RTP | `RTPVoiceBackend` | `roomkit-providers[rtp]` | VoIP integration |
 | SIP | `SIPVoiceBackend` | `roomkit-providers[sip]` | Telephony |
 | WebTransport | `WebTransportBackend` | `roomkit-providers[webtransport]` | Low-latency web |

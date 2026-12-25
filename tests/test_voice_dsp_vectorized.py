@@ -19,7 +19,7 @@ import struct
 import numpy as np
 import pytest
 
-from roomkit.voice.backends._mulaw import mulaw_to_pcm16, pcm16_to_mulaw
+from roomkit.voice._g711 import mulaw_to_pcm16, pcm16_to_mulaw
 from roomkit.voice.utils import rms_db
 
 _SEG_UEND = (0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF)

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
+from roomkit_providers.voice import FastRTCVideoBackend
 
 from roomkit import AudioVideoChannel, RoomKit
-from roomkit.video.backends.fastrtc import FastRTCVideoBackend
 from roomkit.voice.pipeline import AudioPipelineConfig
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider

@@ -52,7 +52,7 @@ pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 
 ```bash
 pip install "roomkit-providers[local-audio]>=0.16.0"  # Local mic/speaker (sounddevice + numpy)
-pip install roomkit[fastrtc]      # FastRTC WebRTC backend
+pip install "roomkit-providers[fastrtc]>=0.19.0"      # FastRTC WebRTC backend
 pip install roomkit-providers[rtp]          # RTP backend
 pip install roomkit-providers[sip]          # SIP backend
 pip install roomkit-providers[webtransport] # WebTransport backend

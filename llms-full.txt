@@ -108,7 +108,7 @@ pip install roomkit[mistral-voice] # Voxtral 3 TTS (Mistral)
 
 ```bash
 pip install "roomkit-providers[local-audio]>=0.16.0"  # Local mic/speaker (sounddevice + numpy)
-pip install roomkit[fastrtc]      # FastRTC WebRTC backend
+pip install "roomkit-providers[fastrtc]>=0.19.0"      # FastRTC WebRTC backend
 pip install roomkit-providers[rtp]          # RTP backend
 pip install roomkit-providers[sip]          # SIP backend
 pip install roomkit-providers[webtransport] # WebTransport backend
@@ -5169,7 +5169,7 @@ the same RoomKit channel as before.
 | Backend | Class | Extra | Use Case |
 |---------|-------|-------|----------|
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Development/testing |
-| FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit[fastrtc]` | Browser-based voice |
+| FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit-providers[fastrtc]` | Browser-based voice |
 | RTP | `RTPVoiceBackend` | `roomkit-providers[rtp]` | VoIP integration |
 | SIP | `SIPVoiceBackend` | `roomkit-providers[sip]` | Telephony |
 | WebTransport | `WebTransportBackend` | `roomkit-providers[webtransport]` | Low-latency web |
@@ -6038,7 +6038,7 @@ Transports handle the client-side audio (browser or device):
 | Transport | Class | Extra | Use Case |
 |-----------|-------|-------|----------|
 | WebSocket | `WebSocketRealtimeTransport` | `roomkit[websocket]` | Browser via WebSocket |
-| FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit[fastrtc]` | Browser via WebRTC |
+| FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit-providers[fastrtc]` | Browser via WebRTC |
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Local development |
 | Mock | `MockRealtimeTransport` | built-in | Testing |
 
@@ -6337,7 +6337,7 @@ Each provides audio and video on one call.
 | Backend | Class | Extra |
 |---------|-------|-------|
 | WebSocket | `WebSocketVideoBackend` | fastapi only |
-| WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit[fastrtc]` |
+| WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit-providers[fastrtc]` |
 | RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
 | SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
 | Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit[local-video]` |
@@ -6388,7 +6388,7 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Optional Extras
 
-`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `[fastrtc]`/`[rtp]`/`[sip]`/`[anam]` (transports / cloud avatar).
+`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`[anam]` (transports / cloud avatar).
 ---
 
 ConferenceChannel bridges an external SFU conference into a RoomKit room. The SFU carries all human-to-human media; RoomKit joins as a single bot participant for transcription, AI voice, recording, and speech-to-speech — it never proxies human media (RFC §12.10).
@@ -9596,7 +9596,7 @@ from roomkit.voice.tts import (
     SherpaOnnxTTSProvider,
 )
 from roomkit_providers.local_audio import LocalAudioBackend, LocalMicSource
-from roomkit.voice.backends import FastRTCVoiceBackend
+from roomkit_providers.voice import FastRTCVoiceBackend
 from roomkit_providers.voice import (
     RTPVoiceBackend,
     SIPVoiceBackend,

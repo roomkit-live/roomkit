@@ -84,7 +84,7 @@ Each provides audio and video on one call.
 | Backend | Class | Extra |
 |---------|-------|-------|
 | WebSocket | `WebSocketVideoBackend` | fastapi only |
-| WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit[fastrtc]` |
+| WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit-providers[fastrtc]` |
 | RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
 | SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
 | Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit[local-video]` |
@@ -135,4 +135,4 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Optional Extras
 
-`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `[fastrtc]`/`[rtp]`/`[sip]`/`[anam]` (transports / cloud avatar).
+`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`[anam]` (transports / cloud avatar).

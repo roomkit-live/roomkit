@@ -5015,15 +5015,10 @@ aicoustics = [
 ]
 all = [
     { name = "agent-client-protocol" },
-    { name = "aiortc" },
-    { name = "anyio" },
     { name = "asyncpg" },
     { name = "av" },
-    { name = "cryptography" },
     { name = "elevenlabs" },
-    { name = "fastapi" },
     { name = "google-genai" },
-    { name = "librosa" },
     { name = "mcp" },
     { name = "numpy" },
     { name = "openai" },
@@ -5035,11 +5030,10 @@ all = [
     { name = "referencing" },
     { name = "regress" },
     { name = "rich" },
-    { name = "roomkit-providers", extra = ["local-audio", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-providers", extra = ["fastrtc", "local-audio", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "tiktoken" },
     { name = "twilio" },
     { name = "typesafe-sdk" },
-    { name = "uvicorn" },
     { name = "websockets" },
 ]
 anam = [
@@ -5120,14 +5114,8 @@ elevenlabs = [
     { name = "roomkit-providers" },
 ]
 fastrtc = [
-    { name = "aiortc" },
-    { name = "anyio" },
     { name = "av" },
-    { name = "cryptography" },
-    { name = "fastapi" },
-    { name = "librosa" },
-    { name = "numpy" },
-    { name = "uvicorn" },
+    { name = "roomkit-providers", extra = ["fastrtc"] },
 ]
 fish-audio = [
     { name = "roomkit-providers" },
@@ -5341,35 +5329,25 @@ requires-dist = [
     { name = "agent-client-protocol", marker = "extra == 'acp'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'all'", specifier = ">=0.11.0,<0.13" },
     { name = "agent-client-protocol", marker = "extra == 'dev'", specifier = ">=0.11.0,<0.13" },
-    { name = "aiortc", marker = "extra == 'all'", specifier = ">=1.6" },
-    { name = "aiortc", marker = "extra == 'fastrtc'", specifier = ">=1.6" },
     { name = "anam", marker = "extra == 'anam'", specifier = ">=0.1" },
-    { name = "anyio", marker = "extra == 'all'", specifier = ">=4.0" },
-    { name = "anyio", marker = "extra == 'fastrtc'", specifier = ">=4.0" },
     { name = "asyncpg", marker = "extra == 'all'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'dev'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.29" },
     { name = "av", marker = "extra == 'all'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'all'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "av", marker = "extra == 'anam'", specifier = ">=12.0.0,!=19.1.0" },
-    { name = "av", marker = "extra == 'fastrtc'", specifier = ">=12.0.0,!=19.1.0" },
+    { name = "av", marker = "extra == 'fastrtc'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'rnnoise'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'video'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.7" },
-    { name = "cryptography", marker = "extra == 'all'", specifier = "<51" },
-    { name = "cryptography", marker = "extra == 'fastrtc'", specifier = "<51" },
     { name = "elevenlabs", marker = "extra == 'all'", specifier = ">=2.40,<2.72" },
     { name = "elevenlabs", marker = "extra == 'dev'", specifier = ">=2.40,<2.72" },
     { name = "elevenlabs", marker = "extra == 'providers'", specifier = ">=2.40,<2.72" },
     { name = "elevenlabs", marker = "extra == 'realtime-elevenlabs'", specifier = ">=2.40,<2.72" },
-    { name = "fastapi", marker = "extra == 'all'", specifier = ">=0.115" },
-    { name = "fastapi", marker = "extra == 'fastrtc'", specifier = ">=0.115" },
     { name = "google-genai", marker = "extra == 'all'", specifier = ">=3.2,<4" },
     { name = "google-genai", marker = "extra == 'dev'", specifier = ">=3.2,<4" },
     { name = "google-genai", marker = "extra == 'realtime-gemini'", specifier = ">=3.2,<4" },
     { name = "httpx2", specifier = ">=2.17,<3" },
-    { name = "librosa", marker = "extra == 'all'", specifier = ">=0.10" },
-    { name = "librosa", marker = "extra == 'fastrtc'", specifier = ">=0.10" },
     { name = "livekit", marker = "extra == 'dev'", specifier = ">=1.1" },
     { name = "livekit", marker = "extra == 'livekit'", specifier = ">=1.1" },
     { name = "livekit-api", marker = "extra == 'dev'", specifier = ">=1.2" },
@@ -5387,9 +5365,7 @@ requires-dist = [
     { name = "mss", marker = "extra == 'screen-capture'", specifier = ">=9.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.19" },
     { name = "numpy", marker = "extra == 'all'", specifier = ">=1.26" },
-    { name = "numpy", marker = "extra == 'all'", specifier = ">=1.26,<2.5" },
     { name = "numpy", marker = "extra == 'anam'", specifier = ">=1.26" },
-    { name = "numpy", marker = "extra == 'fastrtc'", specifier = ">=1.26,<2.5" },
     { name = "numpy", marker = "extra == 'video'", specifier = ">=1.26" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=3,<4" },
     { name = "openai", marker = "extra == 'dev'", specifier = ">=3,<4" },
@@ -5434,6 +5410,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.9.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure-speech'", specifier = ">=0.13.0" },
@@ -5443,8 +5420,9 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", marker = "extra == 'elevenlabs'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fish-audio'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fluxions'", specifier = ">=0.13.0" },
@@ -5466,6 +5444,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.12.0" },
     { name = "roomkit-providers", marker = "extra == 'rime'", specifier = ">=0.13.0" },
@@ -5479,6 +5458,8 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["buzz"], marker = "extra == 'buzz'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", extras = ["fastrtc"], marker = "extra == 'all'", specifier = ">=0.19.0" },
+    { name = "roomkit-providers", extras = ["fastrtc"], marker = "extra == 'fastrtc'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", extras = ["local-audio"], marker = "extra == 'all'", specifier = ">=0.16.0" },
     { name = "roomkit-providers", extras = ["local-audio"], marker = "extra == 'local-audio'", specifier = ">=0.16.0" },
     { name = "roomkit-providers", extras = ["neutts"], marker = "extra == 'neutts'", specifier = ">=0.13.0" },
@@ -5516,8 +5497,6 @@ requires-dist = [
     { name = "typesafe-sdk", marker = "extra == 'providers'", specifier = ">=0.7.2,<0.8" },
     { name = "typesafe-sdk", marker = "extra == 'typesafe'", specifier = ">=0.7.2,<0.8" },
     { name = "ultralytics", marker = "extra == 'yolo'", specifier = ">=8.3" },
-    { name = "uvicorn", marker = "extra == 'all'", specifier = ">=0.30" },
-    { name = "uvicorn", marker = "extra == 'fastrtc'", specifier = ">=0.30" },
     { name = "websockets", marker = "extra == 'all'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'dev'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'providers'", specifier = ">=14.2" },
@@ -5534,7 +5513,7 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.17.0"
+version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -5542,11 +5521,11 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e8/28/0846ec7ef8b576ff89fd528c4c2bf89fc34f119ab77f65069e9379ff70aa/roomkit_providers-0.17.0.tar.gz", hash = "sha256:61369504b310c6b4951d13e42f2aacaf3696048aa4a9b8fb3a67da843eb083bc", size = 4527067, upload-time = "2026-12-25T18:11:54.213Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/dd/7248ca289d7d5610502c5f3e31808eff8a9a3f8da957bd118a0e51bd63c0/roomkit_providers-0.19.0.tar.gz", hash = "sha256:62b9ce64fdcedaf848f6079d3e79582089b3d553848db6d88c90c0b2f87b602f", size = 4571664, upload-time = "2026-12-25T21:25:35.666Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/15/b8adb7b276679b71bafb27bad6f29f383d4ec7eb9aa90dd1c09e44fc8b68/roomkit_providers-0.17.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:1823f06cee6e0a5e982bd0338b0c852559622eb2a197d38c3a7a27ceaf8aacdc", size = 74312891, upload-time = "2026-12-25T18:11:44.705Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/08/6e0124f54e9aaa03e546e9fdddab51540f106efb86ce33936911e4c5f86b/roomkit_providers-0.17.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:9fc40cedc8b60b1ffdafc46a73d6db79b93e210f1e8d8a2ef838150a78cda939", size = 49036903, upload-time = "2026-12-25T18:11:47.939Z" },
-    { url = "https://files.pythonhosted.org/packages/3e/ac/7523f00dc4cd207b132aa88c863dd2b87ee131cc20bec1ec0d08023dda1f/roomkit_providers-0.17.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:6ac8f7b9c043defbe16a6b86f4a38e745702030f02e47838b311460a53d31568", size = 52873228, upload-time = "2026-12-25T18:11:51.323Z" },
+    { url = "https://files.pythonhosted.org/packages/62/8d/a97597101ffe5a5a317b72ae7f947633447f337416304ff9ccbe52648155/roomkit_providers-0.19.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:41c6e8fbf8b3248c12dc108bb7cc8f29763389037e3a6dbc6c23ed664de335fb", size = 74371297, upload-time = "2026-12-25T21:25:26.731Z" },
+    { url = "https://files.pythonhosted.org/packages/db/97/7ce715eaf1e5ea4675960261145c008a55aef42db711675fdf17b70b8cdb/roomkit_providers-0.19.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:c09c4801d27809120a7e7c3b65930291e0a1149c834604aa9bae4b637087b7a0", size = 49103288, upload-time = "2026-12-25T21:25:30.242Z" },
+    { url = "https://files.pythonhosted.org/packages/18/43/7ecdc888e4a4ae7099deea40a8ca0438f53491bb556140e5d2415f639b13/roomkit_providers-0.19.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c36d6c837a1e7ee8f363ce875600031e5caf4472ec56fce7e3ffc0615cb8d6a2", size = 52944911, upload-time = "2026-12-25T21:25:33.068Z" },
 ]
 
 [package.optional-dependencies]
@@ -5556,6 +5535,16 @@ aicoustics = [
 buzz = [
     { name = "buzzkit" },
     { name = "soxr" },
+]
+fastrtc = [
+    { name = "aiortc" },
+    { name = "anyio" },
+    { name = "av" },
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "librosa" },
+    { name = "numpy" },
+    { name = "uvicorn" },
 ]
 local-audio = [
     { name = "sounddevice" },

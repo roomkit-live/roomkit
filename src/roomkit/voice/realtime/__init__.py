@@ -108,5 +108,10 @@ __all__ = [
 
 
 _deprecate_provider_exports(
-    globals(), {"SIPRealtimeTransport": "roomkit_providers.voice.SIPRealtimeTransport"}
+    globals(),
+    {
+        "FastRTCRealtimeTransport": "roomkit_providers.voice.FastRTCRealtimeTransport",
+        "mount_fastrtc_realtime": "roomkit_providers.voice.mount_fastrtc_realtime",
+        "SIPRealtimeTransport": "roomkit_providers.voice.SIPRealtimeTransport",
+    },
 )

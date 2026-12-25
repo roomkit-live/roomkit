@@ -486,14 +486,14 @@ def get_sip_backend() -> type:
 
 
 def get_fastrtc_backend() -> type:
-    """Get FastRTCVoiceBackend class (requires fastrtc, numpy)."""
+    """Get FastRTCVoiceBackend class (requires the fastrtc extra)."""
     from roomkit.voice.backends.fastrtc import FastRTCVoiceBackend
 
     return FastRTCVoiceBackend
 
 
 def get_mount_fastrtc_voice() -> Any:
-    """Get mount_fastrtc_voice function (requires fastrtc, numpy)."""
+    """Get mount_fastrtc_voice function (requires the fastrtc extra)."""
     from roomkit.voice.backends.fastrtc import mount_fastrtc_voice
 
     return mount_fastrtc_voice
@@ -779,7 +779,7 @@ def get_local_audio_transport() -> type:
 
 
 def get_fastrtc_realtime_transport() -> type:
-    """Get FastRTCRealtimeTransport class (requires fastrtc, numpy)."""
+    """Get FastRTCRealtimeTransport class (requires the fastrtc extra)."""
     from roomkit.voice.realtime.fastrtc_transport import FastRTCRealtimeTransport
 
     return FastRTCRealtimeTransport
@@ -828,7 +828,7 @@ def get_speex_aec_provider() -> type:
 
 
 def get_mount_fastrtc_realtime() -> Any:
-    """Get mount_fastrtc_realtime function (requires fastrtc, numpy)."""
+    """Get mount_fastrtc_realtime function (requires the fastrtc extra)."""
     from roomkit.voice.realtime.fastrtc_transport import mount_fastrtc_realtime
 
     return mount_fastrtc_realtime

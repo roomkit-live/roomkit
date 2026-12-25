@@ -80,9 +80,13 @@ def require_voice_transport(extra: str = "") -> Generator[None]:
     try:
         yield
     except ImportError as exc:
-        if exc.name not in {"roomkit_providers", "roomkit_providers.voice"}:
+        modules = {"roomkit_providers", "roomkit_providers.voice"}
+        if extra == "fastrtc":
+            modules.add("roomkit_providers.webrtc")
+        if exc.name not in modules:
             raise
-        package = "roomkit-providers" + (f"[{extra}]" if extra else "") + ">=0.17.0"
+        minimum = "0.19.0" if extra == "fastrtc" else "0.17.0"
+        package = "roomkit-providers" + (f"[{extra}]" if extra else "") + f">={minimum}"
         raise ImportError(
             f"This transport requires {package}. Run python -m pip install --upgrade '{package}'."
         ) from exc

@@ -59,6 +59,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "FastRTCVoiceBackend": "roomkit_providers.voice.FastRTCVoiceBackend",
+        "mount_fastrtc_voice": "roomkit_providers.voice.mount_fastrtc_voice",
         "SIPVoiceBackend": "roomkit_providers.voice.SIPVoiceBackend",
         "RTPVoiceBackend": "roomkit_providers.voice.RTPVoiceBackend",
         "BuzzHuddleBackend": "roomkit_providers.voice.BuzzHuddleBackend",

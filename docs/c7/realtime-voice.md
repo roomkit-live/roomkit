@@ -138,7 +138,7 @@ Transports handle the client-side audio (browser or device):
 | Transport | Class | Extra | Use Case |
 |-----------|-------|-------|----------|
 | WebSocket | `WebSocketRealtimeTransport` | `roomkit[websocket]` | Browser via WebSocket |
-| FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit[fastrtc]` | Browser via WebRTC |
+| FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit-providers[fastrtc]` | Browser via WebRTC |
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Local development |
 | Mock | `MockRealtimeTransport` | built-in | Testing |
 
