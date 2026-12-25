@@ -159,7 +159,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.19.0",
+    "roomkit-providers>=0.20.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -183,7 +183,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.19.0",
+    "roomkit-providers>=0.20.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

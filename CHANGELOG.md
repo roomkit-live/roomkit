@@ -170,6 +170,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Provider migration
 
+- Use [native realtime speech clients](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#realtime-speech)
+  from `roomkit-providers>=0.20.0` for Gemini Live, OpenAI Realtime and
+  GPT-Live. Pass a configuration object to each provider. The old package
+  imports warn and retain the Python clients for applications that still
+  need their behavior, such as client-side VAD on Gemini.
+
 - Import the native SQL stores, PostgreSQL advisory locks and knowledge source,
   four Redis backends and telemetry integrations from `roomkit-providers>=0.7.0`.
   The SDK telemetry extras install the new providers. Previous telemetry names

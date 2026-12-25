@@ -42,6 +42,11 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "OpenAILiveProvider": "roomkit_providers.realtime.openai_live.OpenAILiveProvider",
+        "HostedReasoning": "roomkit_providers.realtime.openai_live.HostedReasoning",
+        "IntegratorReasoning": "roomkit_providers.realtime.openai_live.IntegratorReasoning",
+        "LiveDelegationPolicy": "roomkit_providers.realtime.openai_live.LiveDelegationPolicy",
+        "OpenAIRealtimeProvider": "roomkit_providers.realtime.openai.OpenAIRealtimeProvider",
         "OpenAIAIProvider": "roomkit_providers.llm.openai.OpenAI",
         "OpenAIConfig": "roomkit_providers.llm.openai.OpenAIConfig",
         "OpenAIImageConfig": "roomkit_providers.image.openai.OpenAIImageConfig",

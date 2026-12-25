@@ -31,6 +31,7 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "GeminiLiveProvider": "roomkit_providers.realtime.gemini.GeminiLiveProvider",
         "GeminiAIProvider": "roomkit_providers.llm.gemini.Gemini",
         "GeminiConfig": "roomkit_providers.llm.gemini.GeminiConfig",
         "GeminiImageConfig": "roomkit_providers.image.gemini.GeminiImageConfig",

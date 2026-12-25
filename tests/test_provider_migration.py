@@ -15,6 +15,37 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        (
+            "roomkit.providers.gemini",
+            "GeminiLiveProvider",
+            "realtime.gemini",
+            "GeminiLiveProvider",
+        ),
+        (
+            "roomkit.providers.openai",
+            "OpenAIRealtimeProvider",
+            "realtime.openai",
+            "OpenAIRealtimeProvider",
+        ),
+        (
+            "roomkit.providers.openai",
+            "OpenAILiveProvider",
+            "realtime.openai_live",
+            "OpenAILiveProvider",
+        ),
+        ("roomkit.providers.openai", "HostedReasoning", "realtime.openai_live", "HostedReasoning"),
+        (
+            "roomkit.providers.openai",
+            "IntegratorReasoning",
+            "realtime.openai_live",
+            "IntegratorReasoning",
+        ),
+        (
+            "roomkit.providers.openai",
+            "LiveDelegationPolicy",
+            "realtime.openai_live",
+            "LiveDelegationPolicy",
+        ),
         ("roomkit", "OpenAIClassifier", "classifiers.openai", "OpenAIClassifier"),
         ("roomkit.voice.tts", "Qwen3TTSConfig", "tts.qwen3", "Qwen3TTSConfig"),
         ("roomkit.voice.tts", "Qwen3TTSProvider", "tts.qwen3", "Qwen3TTSProvider"),
@@ -334,6 +365,10 @@ def test_migrated_export_names_the_replacement(
     else:
         assert callable(exported)
     message = str(caught[0].message)
+    if module.startswith("realtime.") and old.endswith("Provider"):
+        config = old.removesuffix("Provider") + "Config"
+        assert "roomkit-providers>=0.20.0" in message
+        assert f"{config}(api_key=...)" in message
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
     if module.startswith("tts.") or old.startswith(

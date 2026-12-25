@@ -70,8 +70,7 @@ pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ### Realtime Voice (Speech-to-Speech)
 
 ```bash
-pip install roomkit[realtime-openai]   # OpenAI Realtime API
-pip install roomkit[realtime-gemini]   # Google Gemini Live API
+pip install "roomkit-providers>=0.20.0"    # OpenAI Realtime, GPT-Live and Gemini Live
 ```
 
 ### Messaging Providers

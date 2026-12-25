@@ -126,8 +126,7 @@ pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ### Realtime Voice (Speech-to-Speech)
 
 ```bash
-pip install roomkit[realtime-openai]   # OpenAI Realtime API
-pip install roomkit[realtime-gemini]   # Google Gemini Live API
+pip install "roomkit-providers>=0.20.0"    # OpenAI Realtime, GPT-Live and Gemini Live
 ```
 
 ### Messaging Providers
@@ -5906,18 +5905,19 @@ RealtimeVoiceChannel connects to speech-to-speech AI models that handle audio di
 
 ```python
 from roomkit import ChannelCategory, RealtimeVoiceChannel, RoomKit
+from roomkit.voice.backends import MockVoiceBackend
 
 kit = RoomKit()
 
 # Gemini Live example
-from roomkit.providers.gemini import GeminiLiveProvider
+from roomkit_providers.realtime.gemini import GeminiLiveConfig, GeminiLiveProvider
 
 realtime = RealtimeVoiceChannel(
     "realtime-voice",
     provider=GeminiLiveProvider(
-        api_key="...",
-        model="gemini-3.8-live",
+        GeminiLiveConfig(api_key="...", model="gemini-3.8-live")
     ),
+    transport=MockVoiceBackend(),
     system_prompt="You are a helpful voice assistant. Keep responses brief.",
 )
 kit.register_channel(realtime)
@@ -5938,9 +5938,9 @@ on the provider to observe its boundaries.
 
 | Provider | Class | Extra | Description |
 |----------|-------|-------|-------------|
-| Google Gemini Live | `GeminiLiveProvider` | `roomkit[realtime-gemini]` | Gemini 2.0 speech-to-speech |
-| OpenAI Realtime | `OpenAIRealtimeProvider` | `roomkit[realtime-openai]` | GPT Realtime audio (reasoning-capable) |
-| OpenAI GPT-Live | `OpenAILiveProvider` | `roomkit[realtime-openai]` | Full-duplex speech-to-speech; reasoning and tools delegated to a backend model, hosted or integrator-side |
+| Google Gemini Live | `GeminiLiveProvider` | `roomkit-providers>=0.20.0` | Gemini Live speech-to-speech |
+| OpenAI Realtime | `OpenAIRealtimeProvider` | `roomkit-providers>=0.20.0` | GPT Realtime audio (reasoning-capable) |
+| OpenAI GPT-Live | `OpenAILiveProvider` | `roomkit-providers>=0.20.0` | Full-duplex speech-to-speech; reasoning and tools delegated to a backend model, hosted or integrator-side |
 | xAI Grok | `XAIRealtimeProvider` | — | Grok speech-to-speech |
 | Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit[realtime-deepgram]` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
@@ -5949,17 +5949,20 @@ on the provider to observe its boundaries.
 
 ```python
 # OpenAI Realtime
-from roomkit.providers.openai import OpenAIRealtimeProvider
+from roomkit_providers.realtime.openai import OpenAIRealtimeConfig, OpenAIRealtimeProvider
 
-provider = OpenAIRealtimeProvider(api_key="sk-...")  # defaults to gpt-realtime-2.1
+# Use 24000 Hz PCM for both input and output on the channel.
+provider = OpenAIRealtimeProvider(OpenAIRealtimeConfig(api_key="sk-..."))
 
 # OpenAI GPT-Live (full-duplex; the model listens and speaks at once)
-from roomkit.providers.openai import HostedReasoning, OpenAILiveProvider
+from roomkit_providers.realtime.openai_live import HostedReasoning, OpenAILiveConfig, OpenAILiveProvider
 
 provider = OpenAILiveProvider(
-    api_key="sk-...",
-    model="gpt-live-1.2",  # defaults to gpt-live-1.1
-    delegation=HostedReasoning(model="gpt-5.6-terra"),  # backend runs at OpenAI
+    OpenAILiveConfig(
+        api_key="sk-...",
+        model="gpt-live-1.2",
+        delegation=HostedReasoning(model="gpt-5.6-terra"),
+    )
 )
 # channel.start_session(..., metadata={"provider_config": {"speech_eagerness": "low"}})
 # gives callers longer to finish. Changing low/medium/high restarts the session.
@@ -9601,8 +9604,8 @@ from roomkit_providers.voice import (
     RTPVoiceBackend,
     SIPVoiceBackend,
 )
-from roomkit.providers.gemini import GeminiLiveProvider
-from roomkit.providers.openai import OpenAIRealtimeProvider
+from roomkit_providers.realtime.gemini import GeminiLiveConfig, GeminiLiveProvider
+from roomkit_providers.realtime.openai import OpenAIRealtimeConfig, OpenAIRealtimeProvider
 from roomkit.providers.xai import XAIRealtimeProvider
 from roomkit.voice.realtime import WebSocketRealtimeTransport
 from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider

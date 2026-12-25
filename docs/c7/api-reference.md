@@ -480,8 +480,8 @@ from roomkit_providers.voice import (
     RTPVoiceBackend,
     SIPVoiceBackend,
 )
-from roomkit.providers.gemini import GeminiLiveProvider
-from roomkit.providers.openai import OpenAIRealtimeProvider
+from roomkit_providers.realtime.gemini import GeminiLiveConfig, GeminiLiveProvider
+from roomkit_providers.realtime.openai import OpenAIRealtimeConfig, OpenAIRealtimeProvider
 from roomkit.providers.xai import XAIRealtimeProvider
 from roomkit.voice.realtime import WebSocketRealtimeTransport
 from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
