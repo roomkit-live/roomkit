@@ -1,0 +1,75 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/duplex-keeps-only-played-words",
+  "title": "Only the played prefix survives an interruption",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-091"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.played_prefix",
+      "text": "10, 11, 12.",
+      "marks": [
+        {
+          "prefix": "10",
+          "end_ms": 4480
+        },
+        {
+          "prefix": "10, 11",
+          "end_ms": 4960
+        },
+        {
+          "prefix": "10, 11, 12.",
+          "end_ms": 5440
+        }
+      ],
+      "played_ms": [
+        0,
+        4480,
+        4959,
+        4960,
+        5500
+      ],
+      "expect": {
+        "result": {
+          "accepted": [
+            true,
+            true,
+            true
+          ],
+          "heard": [
+            "",
+            "10",
+            "10",
+            "10, 11",
+            "10, 11, 12."
+          ]
+        }
+      }
+    },
+    {
+      "call": "stt.played_prefix",
+      "text": "Next",
+      "marks": [],
+      "played_ms": [
+        1000
+      ],
+      "expect": {
+        "result": {
+          "accepted": [],
+          "heard": [
+            ""
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

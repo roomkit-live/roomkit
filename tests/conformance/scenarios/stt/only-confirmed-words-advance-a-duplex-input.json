@@ -1,0 +1,57 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/only-confirmed-words-advance-a-duplex-input",
+  "title": "Only confirmed words advance a duplex text input",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-088"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.committed_deltas",
+      "hypotheses": [
+        {
+          "text": "Fly to Rome"
+        },
+        {
+          "text": "Fly to Rome"
+        },
+        {
+          "text": "Fly to Rome",
+          "stable_prefix": "Fly to "
+        },
+        {
+          "text": "Fly to Milan",
+          "stable_prefix": "Fly to "
+        },
+        {
+          "text": "Fly to Milan",
+          "stable_prefix": "Fly to Milan"
+        },
+        {
+          "text": "Fly to Milan!",
+          "is_final": true
+        }
+      ],
+      "expect": {
+        "result": {
+          "deltas": [
+            "",
+            "",
+            "Fly to ",
+            "",
+            "Milan",
+            "!"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/duplex-rejects-inconsistent-marks",
+  "title": "An invalid playback mark cannot change the heard prefix",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-091"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.played_prefix",
+      "text": "Café ☕ !",
+      "marks": [
+        {
+          "prefix": "",
+          "end_ms": 1
+        },
+        {
+          "prefix": "Café",
+          "end_ms": 0
+        },
+        {
+          "prefix": "Café",
+          "end_ms": 300
+        },
+        {
+          "prefix": "Cafe",
+          "end_ms": 310
+        },
+        {
+          "prefix": "Caf",
+          "end_ms": 400
+        },
+        {
+          "prefix": "Café ☕",
+          "end_ms": 290
+        },
+        {
+          "prefix": "Café ☕",
+          "end_ms": 500
+        },
+        {
+          "prefix": "Café ☕ !",
+          "end_ms": 500
+        }
+      ],
+      "played_ms": [
+        0,
+        299,
+        300,
+        450,
+        500
+      ],
+      "expect": {
+        "result": {
+          "accepted": [
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            true,
+            true
+          ],
+          "heard": [
+            "",
+            "",
+            "Café",
+            "Café",
+            "Café ☕ !"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

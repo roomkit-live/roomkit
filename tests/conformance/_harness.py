@@ -139,7 +139,12 @@ from tests.conformance._strategies import (
     kit_orchestration,
     strategies,
 )
-from tests.conformance._stt_provider import transcribe_stream
+from tests.conformance._stt_provider import (
+    committed_deltas,
+    duplex_turn,
+    played_prefix,
+    transcribe_stream,
+)
 from tests.conformance._subscriptions import SUBSCRIPTION_CALLS
 from tests.conformance._task_runner import task_runner_options
 from tests.conformance._tasks import TASK_CALLS
@@ -1199,6 +1204,9 @@ class Harness:
         calls = CALLS | STORE_CALLS | TASK_CALLS | MEMBER_CALLS | INPUT_CALLS | STRATEGY_CALLS
         calls |= VERIFICATION_CALLS | ROUTING_CALLS | HANDOFF_CALLS | DISCUSSION_CALLS
         calls |= CONFERENCE_CALLS | REALTIME_CALLS
+        calls["stt.duplex_turn"] = duplex_turn
+        calls["stt.played_prefix"] = played_prefix
+        calls["stt.committed_deltas"] = committed_deltas
         calls["stt.transcribe_stream"] = transcribe_stream
         calls |= ADDRESSING_CALLS
         calls |= MCP_HOST_CALLS
