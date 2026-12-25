@@ -125,7 +125,7 @@ are fixed at setup. Temperature, client endpointing, preserved context and
 automatic reconnect are unavailable. `full_duplex` is false because Prism
 exposes turn boundaries and native tools. The microphone/speaker example
 `roomkit-examples/python/realtime/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
-`roomkit[rime,local-audio] roomkit-providers[webrtc-aec]`. The backend resamples its playback
+`roomkit[rime] roomkit-providers[local-audio,webrtc-aec]>=0.16.0`. The backend resamples its playback
 reference from 24 to 16 kHz. Add the `console` extra and set `CONSOLE=1` to
 enable the voice dashboard; it closes with the session. Without AEC the
 example mutes capture during playback;
@@ -139,7 +139,7 @@ Transports handle the client-side audio (browser or device):
 |-----------|-------|-------|----------|
 | WebSocket | `WebSocketRealtimeTransport` | `roomkit[websocket]` | Browser via WebSocket |
 | FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit[fastrtc]` | Browser via WebRTC |
-| Local mic/speaker | `LocalAudioBackend` | `roomkit[local-audio]` | Local development |
+| Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Local development |
 | Mock | `MockRealtimeTransport` | built-in | Testing |
 
 The WebSocket transport does not listen itself: the application serves the

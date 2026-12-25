@@ -124,6 +124,7 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 pip install roomkit[fastrtc]           # WebRTC audio
 pip install roomkit[sip]               # SIP voice + video
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
+pip install "roomkit-providers[local-audio]>=0.16.0"           # Local microphone and speakers
 pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"       # Local speech, VAD, denoising, speaker ID and wake phrases
 pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
@@ -613,7 +614,7 @@ A name is public when the `__all__` of `roomkit` or of one of its packages
 ```python
 from roomkit import RoomKit, TextContent
 from roomkit.voice.stt import STTProvider
-from roomkit.voice.backends import LocalAudioBackend
+from roomkit.voice.backends import MockVoiceBackend
 ```
 
 A module path, such as `roomkit.models.event` or `roomkit.voice.stt.base`,

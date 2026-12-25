@@ -57,7 +57,7 @@ class ScenarioVoiceBackend(MockVoiceBackend):
     captured chunk playing out at its own duration after the one before.
 
     ``mute_mic_during_playback`` makes the caller's side half-duplex, as
-    :class:`~roomkit.voice.backends.local.LocalAudioBackend` is by default:
+    :class:`~roomkit_providers.local_audio.LocalAudioBackend` is by default:
     :meth:`play` drops the frames that fall while the bot is speaking, so the
     channel receives no audio at all for that time. Off by default. A
     continuous STT stream meets exactly that silence on a local mic, which a

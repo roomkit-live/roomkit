@@ -34,7 +34,6 @@ from roomkit.voice.capture import (
     CaptureFrameCallback,
     CaptureMark,
     CaptureSubscription,
-    LocalMicSource,
     MockCaptureSource,
 )
 from roomkit.voice.ending import SessionEnding, SessionEndReason
@@ -156,6 +155,7 @@ from roomkit.voice.wake import (
 
 if TYPE_CHECKING:
     from roomkit.voice.auth import AuthCallback, auth_context
+    from roomkit.voice.capture.local import LocalMicSource
     from roomkit.voice.pipeline.aec.speex import SpeexAECProvider
     from roomkit.voice.pipeline.denoiser.rnnoise import RNNoiseDenoiserProvider
     from roomkit.voice.pipeline.denoiser.sherpa_onnx import (
@@ -170,6 +170,7 @@ else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "LocalMicSource": "roomkit.voice.capture.local",
             "RNNoiseDenoiserProvider": "roomkit.voice.pipeline.denoiser.rnnoise",
             "SherpaOnnxDenoiserConfig": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
             "SherpaOnnxDenoiserProvider": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
@@ -843,6 +844,7 @@ def get_webtransport_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        "LocalMicSource": "roomkit_providers.local_audio.LocalMicSource",
         "RNNoiseDenoiserProvider": "roomkit_providers.pipeline.denoiser.RNNoiseDenoiserProvider",
         "SherpaOnnxDenoiserConfig": "roomkit_providers.pipeline.denoiser.SherpaOnnxDenoiserConfig",
         "SherpaOnnxDenoiserProvider": (

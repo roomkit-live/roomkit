@@ -288,7 +288,7 @@ Backends handle audio transport between the framework and participants:
 
 | Backend | Class | Extra | Use Case |
 |---------|-------|-------|----------|
-| Local mic/speaker | `LocalAudioBackend` | `roomkit[local-audio]` | Development/testing |
+| Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Development/testing |
 | FastRTC (WebRTC) | `FastRTCVoiceBackend` | `roomkit[fastrtc]` | Browser-based voice |
 | RTP | `RTPVoiceBackend` | `roomkit[rtp]` | VoIP integration |
 | SIP | `SIPVoiceBackend` | `roomkit[sip]` | Telephony |
@@ -296,7 +296,7 @@ Backends handle audio transport between the framework and participants:
 | Mock | `MockVoiceBackend` | built-in | Testing |
 
 ```python
-from roomkit.voice.backends import LocalAudioBackend
+from roomkit_providers.local_audio import LocalAudioBackend
 
 backend = LocalAudioBackend(input_sample_rate=16000, channels=1)
 ```
@@ -329,12 +329,11 @@ running, and the session becomes one subscriber among several.
 
 | Source | Class | Extra | Use Case |
 |--------|-------|-------|----------|
-| Local microphone | `LocalMicSource` | `roomkit[local-audio]` | Wake word, always-on capture |
+| Local microphone | `LocalMicSource` | `roomkit-providers[local-audio]>=0.16.0` | Wake word, always-on capture |
 | Mock | `MockCaptureSource` | built-in | Testing |
 
 ```python
-from roomkit.voice.capture import LocalMicSource
-from roomkit.voice.backends import LocalAudioBackend
+from roomkit_providers.local_audio import LocalAudioBackend, LocalMicSource
 
 mic = LocalMicSource(sample_rate=24000, backlog_seconds=10)
 mic.start()                                        # the device opens once
@@ -366,7 +365,8 @@ duration of a call — which it should, since source frames are pre-AEC.
 the audio from the phrase on:
 
 ```python
-from roomkit.voice import LocalMicSource, WakeWordListener
+from roomkit.voice import WakeWordListener
+from roomkit_providers.local_audio import LocalMicSource
 from roomkit_providers.pipeline.wake import SherpaOnnxWakeWordDetector
 
 mic = LocalMicSource(sample_rate=24000)
@@ -389,7 +389,7 @@ after the call. For another engine or language, subclass `WakeWordDetector`:
 ### Local playback suppression
 
 Set `AudioPipelineConfig(denoiser=PlaybackDenoiserProvider(reference))`
-to suppress local music. Install `roomkit[local-audio]`. For each 20 ms
+to suppress local music. Install `roomkit-providers[local-audio]>=0.16.0`. For each 20 ms
 16 kHz mono PCM16LE frame, `reference(frame, stream)` returns the paired
 stereo frame or `None`. The host owns the authorized playback tap and excludes
 the assistant output already handled by AEC. Signal delay is 60 ms, including
@@ -416,7 +416,7 @@ ducks other apps during a call (RFC §12.13). roomkit decides when; a
 
 ```python
 from roomkit.voice import AudioFocus, AudioFocusConfig
-from roomkit.voice.backends import LocalAudioBackend
+from roomkit_providers.local_audio import LocalAudioBackend
 
 focus = AudioFocus(MyDucking(), AudioFocusConfig(level_db=-15.0, fade_ms=300))
 backend = LocalAudioBackend(audio_focus=focus)     # each session holds it

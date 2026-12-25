@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.voice.backends.mock import MockVoiceBackend, MockVoiceCall
 
 if TYPE_CHECKING:
@@ -55,3 +56,7 @@ __all__ = [
     "WebTransportBackend",
     "mount_fastrtc_voice",
 ]
+
+_deprecate_provider_exports(
+    globals(), {"LocalAudioBackend": "roomkit_providers.local_audio.LocalAudioBackend"}
+)

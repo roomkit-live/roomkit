@@ -50,6 +50,8 @@ class WakeWordListener:
 
     Example::
 
+        from roomkit_providers.local_audio import LocalMicSource
+
         mic = LocalMicSource()
         mic.start()
         listener = WakeWordListener(mic, detector)

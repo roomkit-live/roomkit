@@ -89,6 +89,8 @@ class AudioFocus:
 
     Example::
 
+        from roomkit_providers.local_audio import LocalAudioBackend
+
         focus = AudioFocus(provider, AudioFocusConfig(level_db=-20))
         backend = LocalAudioBackend(audio_focus=focus)
         ...

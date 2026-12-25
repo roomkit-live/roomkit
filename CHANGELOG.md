@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Install `roomkit-providers[local-audio]>=0.16.0` and import `LocalAudioBackend`
+  and `LocalMicSource` from `roomkit_providers.local_audio`. The device options
+  are unchanged. The old imports warn before removal. The `roomkit[local-audio]`
+  extra installs the same provider.
+
 - Import the Sherpa speaker and wake word providers and their configurations
   from `roomkit_providers.pipeline.diarization` and `roomkit_providers.pipeline.wake`.
   Install `roomkit-providers[sherpa-pipeline]>=0.15.0`. The previous imports
