@@ -14,13 +14,13 @@ All stages are optional except VAD (required for speech detection). Stages in br
 ## Pipeline Configuration
 
 Keep `AudioPipelineConfig`, generic stages and mocks in `roomkit`. With
-`roomkit-providers>=0.14.0`, import each external stage and its configuration
+`roomkit-providers>=0.15.0`, import each external stage and its configuration
 from the same package under `roomkit_providers.pipeline`. The previous
 imports warn and will be removed in a future release. Install only the
 engines you use. For TEN-VAD and DPDFNet, prepare the local files once.
 
 ```bash
-python -m pip install "roomkit-providers[sherpa-pipeline]>=0.14.0"
+python -m pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"
 python -m roomkit.local_models download ten-vad dpdfnet2
 ```
 
@@ -227,7 +227,21 @@ format before creating native state and keep model history isolated per stream.
 
 ### Diarization
 
-Identifies different speakers in multi-speaker audio.
+To identify enrolled voices, configure a VAD and a Sherpa speaker embedding
+model. Use one provider per room and a 16 kHz mono PCM16 sample per speaker.
+
+```python
+from roomkit_providers.pipeline.diarization import (
+    SherpaOnnxDiarizationConfig,
+    SherpaOnnxDiarizationProvider,
+)
+
+diarizer = SherpaOnnxDiarizationProvider(SherpaOnnxDiarizationConfig(model="speaker.onnx"))
+diarizer.enroll_speaker("Alice", diarizer.extract_embedding(pcm, 16000))
+```
+
+An unmatched voice yields a result with `speaker_id=None`. For a test
+without a model, use the SDK mock.
 
 ```python
 from roomkit.voice.pipeline.diarization import MockDiarizationProvider

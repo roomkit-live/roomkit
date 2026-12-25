@@ -58,6 +58,20 @@ else:
 from roomkit.voice.pipeline import AudioPipeline, EnergyVADProvider, SimpleAGCProvider
 from roomkit.voice.pipeline.aec import AECProvider, MockAECProvider
 from roomkit.voice.pipeline.turn import MockTurnDetector
+from roomkit.voice.pipeline.diarization import DiarizationProvider, MockDiarizationProvider
+from roomkit.voice.wake import WakeWordDetector, WakeWordListener
+import roomkit.voice
+for package, name in [
+    (roomkit.voice.pipeline.diarization, "SherpaOnnxDiarizationProvider"),
+    (roomkit.voice.wake, "SherpaOnnxWakeWordDetector"),
+    (roomkit.voice, "SherpaOnnxWakeWordConfig"),
+]:
+    try:
+        getattr(package, name)
+    except ImportError as exc:
+        assert "roomkit-providers[sherpa-pipeline]>=0.15.0" in str(exc), exc
+    else:
+        raise AssertionError(f"{name} accepted without providers")
 try:
     from roomkit.voice.pipeline import SherpaOnnxVADProvider
 except ImportError as exc:
@@ -100,3 +114,33 @@ def test_native_gain_follows_the_pipeline_stream_lifecycle() -> None:
         assert "agc" not in bypass.metadata
     finally:
         native.close()
+
+
+@pytest.mark.parametrize(
+    ("stage", "names", "packages"),
+    [
+        (
+            "diarization",
+            ("SherpaOnnxDiarizationConfig", "SherpaOnnxDiarizationProvider"),
+            ("roomkit.voice.pipeline.diarization",),
+        ),
+        (
+            "wake",
+            ("SherpaOnnxWakeWordConfig", "SherpaOnnxWakeWordDetector"),
+            ("roomkit.voice.wake", "roomkit.voice"),
+        ),
+    ],
+)
+def test_sherpa_voice_aliases_warn_at_the_call_site(
+    stage: str, names: tuple[str, ...], packages: tuple[str, ...]
+) -> None:
+    replacement = f"roomkit_providers.pipeline.{stage}"
+    provider = importlib.import_module(replacement)
+    for name in names:
+        for path in (*packages, f"{packages[0]}.sherpa_onnx"):
+            previous = importlib.import_module(path)
+            with pytest.warns(FutureWarning) as caught:
+                assert getattr(previous, name) is getattr(provider, name)
+            assert len(caught) == 1
+            assert Path(caught[0].filename) == Path(__file__)
+            assert f"from {replacement} import {name}" in str(caught[0].message)

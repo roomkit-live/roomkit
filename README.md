@@ -124,7 +124,7 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 pip install roomkit[fastrtc]           # WebRTC audio
 pip install roomkit[sip]               # SIP voice + video
 pip install roomkit[elevenlabs]        # ElevenLabs TTS
-pip install "roomkit-providers[sherpa-pipeline]>=0.14.0"       # Local STT/TTS/VAD/Denoiser (ONNX)
+pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"       # Local speech, VAD, denoising, speaker ID and wake phrases
 pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
 pip install roomkit[realtime-gemini]   # Gemini Live (speech-to-speech)
 pip install roomkit[realtime-openai]   # OpenAI Realtime (speech-to-speech)

@@ -362,7 +362,7 @@ def _make_sherpa_diarization():
     )
     fakes = {"sherpa_onnx": mod}
     with patch.dict(sys.modules, fakes):
-        diar_mod = load_private_copy("roomkit.voice.pipeline.diarization.sherpa_onnx", fakes)
+        diar_mod = load_private_copy("roomkit_providers.pipeline.diarization.sherpa_onnx", fakes)
         return diar_mod.SherpaOnnxDiarizationProvider(
             diar_mod.SherpaOnnxDiarizationConfig(model="/fake.onnx", min_speech_ms=500)
         )

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Import the Sherpa speaker and wake word providers and their configurations
+  from `roomkit_providers.pipeline.diarization` and `roomkit_providers.pipeline.wake`.
+  Install `roomkit-providers[sherpa-pipeline]>=0.15.0`. The previous imports
+  warn before removal. Keep importing `WakeWordListener` from `roomkit.voice`.
+
 - Move vendor-specific audio stages to `roomkit-providers>=0.14.0`.
   Import the stage and its configuration from `roomkit_providers.pipeline`
   under `aec`, `denoiser`, `vad` or `turn`. The previous imports warn

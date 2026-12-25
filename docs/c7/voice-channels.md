@@ -366,7 +366,8 @@ duration of a call — which it should, since source frames are pre-AEC.
 the audio from the phrase on:
 
 ```python
-from roomkit.voice import LocalMicSource, SherpaOnnxWakeWordDetector, WakeWordListener
+from roomkit.voice import LocalMicSource, WakeWordListener
+from roomkit_providers.pipeline.wake import SherpaOnnxWakeWordDetector
 
 mic = LocalMicSource(sample_rate=24000)
 mic.start()
@@ -380,7 +381,7 @@ session = await channel.start_session(
 ```
 
 `kroko_fr` takes any French phrase of two words or more, with no training. It
-needs `roomkit-providers[sherpa-pipeline]` and `python -m roomkit.local_models download
+needs `roomkit-providers[sherpa-pipeline]>=0.15.0` and `python -m roomkit.local_models download
 zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.

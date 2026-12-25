@@ -148,8 +148,6 @@ from roomkit.voice.voices import (
     filter_voices,
 )
 from roomkit.voice.wake import (
-    SherpaOnnxWakeWordConfig,
-    SherpaOnnxWakeWordDetector,
     WakeWord,
     WakeWordDetection,
     WakeWordDetector,
@@ -167,6 +165,7 @@ if TYPE_CHECKING:
     from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
     from roomkit.voice.pipeline.mixer.numpy import NumpyMixerProvider
     from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig, SherpaOnnxVADProvider
+    from roomkit.voice.wake.sherpa_onnx import SherpaOnnxWakeWordConfig, SherpaOnnxWakeWordDetector
 else:
     __getattr__ = lazy_exports(
         __name__,
@@ -176,6 +175,8 @@ else:
             "SherpaOnnxDenoiserProvider": "roomkit.voice.pipeline.denoiser.sherpa_onnx",
             "SherpaOnnxVADConfig": "roomkit.voice.pipeline.vad.sherpa_onnx",
             "SherpaOnnxVADProvider": "roomkit.voice.pipeline.vad.sherpa_onnx",
+            "SherpaOnnxWakeWordConfig": "roomkit.voice.wake.sherpa_onnx",
+            "SherpaOnnxWakeWordDetector": "roomkit.voice.wake.sherpa_onnx",
             "SpeexAECProvider": "roomkit.voice.pipeline.aec.speex",
             "WebRTCNoiseSuppressorProvider": "roomkit.voice.pipeline.denoiser.webrtc",
             "AuthCallback": "roomkit.voice.auth",
@@ -849,6 +850,8 @@ _deprecate_provider_exports(
         ),
         "SherpaOnnxVADConfig": "roomkit_providers.pipeline.vad.SherpaOnnxVADConfig",
         "SherpaOnnxVADProvider": "roomkit_providers.pipeline.vad.SherpaOnnxVADProvider",
+        "SherpaOnnxWakeWordConfig": "roomkit_providers.pipeline.wake.SherpaOnnxWakeWordConfig",
+        "SherpaOnnxWakeWordDetector": "roomkit_providers.pipeline.wake.SherpaOnnxWakeWordDetector",
         "SpeexAECProvider": "roomkit_providers.pipeline.aec.SpeexAECProvider",
         "WebRTCNoiseSuppressorProvider": (
             "roomkit_providers.pipeline.denoiser.WebRTCNoiseSuppressorProvider"

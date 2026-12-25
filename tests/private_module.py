@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from collections.abc import Mapping
 from types import ModuleType
 from unittest.mock import patch
 
 
-def load_private_copy(name: str, fakes: dict[str, object]) -> ModuleType:
+def load_private_copy(name: str, fakes: Mapping[str, object]) -> ModuleType:
     """A fresh copy of module *name*, run with *fakes* in ``sys.modules``.
 
     The copy is registered under *name* only while it runs, as an import

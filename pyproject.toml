@@ -67,7 +67,7 @@ polargrid = ["roomkit-providers>=0.6.0"]
 typesafe = ["roomkit-providers>=0.6.0", "typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["roomkit-providers>=0.9.0"]
 # Recognition, synthesis and pipeline stages use the same 2.0.4 C ABI.
-sherpa-onnx = ["roomkit-providers[sherpa-pipeline]>=0.14.0"]
+sherpa-onnx = ["roomkit-providers[sherpa-pipeline]>=0.15.0"]
 elevenlabs = ["roomkit-providers>=0.13.0"]
 qwen-tts = ["roomkit-providers[qwen-tts]>=0.13.0"]
 # Kept for existing install commands. Qwen3-ASR is an offline Sherpa model.
@@ -176,7 +176,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.14.0",
+    "roomkit-providers>=0.15.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -200,7 +200,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.14.0",
+    "roomkit-providers>=0.15.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
