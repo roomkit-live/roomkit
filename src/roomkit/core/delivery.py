@@ -6,6 +6,7 @@ import asyncio
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
+from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from roomkit.channels.base import hosts_realtime_model
@@ -138,6 +139,7 @@ class _QueuedRequest:
     context: DeliveryContext
     channel_id: str
     result: asyncio.Future[DeliveryOutcome]
+    arrival: int
     turn: asyncio.Future[None] = field(default_factory=lambda: _loop_future())
     """Set when the drain passes to this request's caller, its request at the
     head of the queue: it delivers the batch it heads in its own task, as it
@@ -192,17 +194,20 @@ class Queued(DeliveryStrategy):
         self.buffer = buffer
         self.playback_timeout = playback_timeout
         self.separator = separator
+        self._arrivals = count()
         self._queue: list[_QueuedRequest] = []
         self._delivering = False
 
     async def deliver(self, ctx: DeliveryContext) -> DeliveryOutcome:
+        # Store reads during target validation can finish out of order.
+        arrival = next(self._arrivals)
         channel_id, refusal = await prepare_delivery(ctx)
         if refusal is not None:
             return refusal
         assert channel_id is not None
         if self._delivering and _holds_a_room_lock(ctx.kit.lock_manager):
             return await _deliver_to_channel(ctx, channel_id)
-        request = _QueuedRequest(ctx, channel_id, _loop_future())
+        request = _QueuedRequest(ctx, channel_id, _loop_future(), arrival=arrival)
         self._queue.append(request)
         if self._delivering and not await self._wait_for_turn(request):
             return request.result.result()
@@ -278,9 +283,12 @@ class Queued(DeliveryStrategy):
             else:
                 remainder.append(pending)
         self._queue = remainder
+        # Only order the text. The caller draining the batch still owns its
+        # cancellation and the followers must keep their own outcomes.
+        ordered = sorted(batch, key=lambda request: request.arrival)
         ctx = replace(
             first.context,
-            content=self.separator.join(item.context.content for item in batch),
+            content=self.separator.join(item.context.content for item in ordered),
             _wait_for_turn=False,
         )
         try:

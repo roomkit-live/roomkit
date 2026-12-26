@@ -203,6 +203,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Queued` joins messages in the order they reached the strategy, even when
+  the store returns their channel bindings in a different order.
 - DTMF digits from signalling and audio reach the hook in order per call,
   even when the first room lookup is slower than the next.
 - The warning after three identical tool rounds reaches the model when the

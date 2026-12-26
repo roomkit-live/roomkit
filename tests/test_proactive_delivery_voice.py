@@ -49,6 +49,40 @@ async def test_exact_session_does_not_inject_other_sessions(strategy) -> None:
         assert not result.turn_complete
 
 
+async def test_queued_injection_preserves_order_when_binding_reads_finish_out_of_order() -> None:
+    async with voice_room(1) as (kit, channel, provider, sessions):
+        strategy = Queued(buffer=0.05)
+        session_id = sessions[0].id
+        first_read = asyncio.Event()
+        draining = asyncio.Event()
+        list_bindings = kit.store.list_bindings
+
+        async def read_bindings(room_id):
+            if not first_read.is_set():
+                first_read.set()
+                await draining.wait()
+            return await list_bindings(room_id)
+
+        async def wait_idle(*args, **kwargs):
+            draining.set()
+
+        async def deliver(text):
+            return await kit.deliver(
+                "r", text, channel_id="voice", session_id=session_id, strategy=strategy
+            )
+
+        with (
+            patch.object(kit.store, "list_bindings", side_effect=read_bindings),
+            patch.object(channel, "wait_idle", side_effect=wait_idle),
+        ):
+            async with asyncio.timeout(3), asyncio.TaskGroup() as calls:
+                first = calls.create_task(deliver("first"))
+                await first_read.wait()
+                second = calls.create_task(deliver("second"))
+        assert first.result().status == second.result().status == "sent"
+        assert provider.injected_texts == [(session_id, "first\n\nsecond", "user")]
+
+
 async def test_explicit_channel_requires_unambiguous_session() -> None:
     async with voice_room() as (kit, _, provider, _):
         result = await kit.deliver("r", "external result", channel_id="voice")

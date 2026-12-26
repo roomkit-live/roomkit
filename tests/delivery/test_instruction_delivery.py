@@ -118,7 +118,7 @@ async def test_queued_never_merges_an_instruction_with_a_message() -> None:
             instruction=instruction,
             runtime_record=runtime_record,
         )
-        return _QueuedRequest(ctx, "phone", loop.create_future())
+        return _QueuedRequest(ctx, "phone", loop.create_future(), arrival=0)
 
     assert not request(instruction=True).compatible(request(instruction=False))
     assert request(instruction=True).compatible(request(instruction=True))
