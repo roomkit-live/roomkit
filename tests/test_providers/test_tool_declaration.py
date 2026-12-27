@@ -16,6 +16,7 @@ import httpx2
 import pytest
 from google.genai import types as genai_types
 from pydantic import ValidationError
+from roomkit_providers.realtime._compat.deepgram.settings import format_functions
 from roomkit_providers.realtime._compat.gemini.realtime_config import _live_tools
 from roomkit_providers.realtime._compat.openai.live_events import format_backend_tools
 
@@ -26,7 +27,6 @@ from roomkit.providers.ai.tool_declaration import (
     declared_parameters,
 )
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.deepgram.settings import format_functions
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.schema import function_declaration
 from roomkit.providers.openai import OpenAIAIProvider

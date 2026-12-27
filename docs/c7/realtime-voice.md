@@ -43,7 +43,8 @@ on the provider to observe its boundaries.
 | OpenAI Realtime | `OpenAIRealtimeProvider` | `roomkit-providers>=0.21.0` | GPT Realtime audio (reasoning-capable) |
 | OpenAI GPT-Live | `OpenAILiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex speech-to-speech; reasoning and tools delegated to a backend model, hosted or integrator-side |
 | xAI Grok | `XAIRealtimeProvider` | `roomkit-providers>=0.21.0` | Grok speech-to-speech |
-| Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit[realtime-deepgram]` | Nova listen + LLM think + Aura speak, each chosen separately |
+| ElevenLabs Agents | `ElevenLabsRealtimeProvider` | `roomkit-providers>=0.22.0` | Dashboard agent with 16 kHz mono PCM in both directions |
+| Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit-providers>=0.22.0` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
 | Qwen Audio Live | `QwenLiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
 | Rime Prism | `RimeRealtimeProvider` | `roomkit[rime]` | English speech-to-speech, native turn detection and function tools |

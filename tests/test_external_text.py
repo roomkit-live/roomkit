@@ -20,6 +20,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
+from roomkit_providers.realtime._compat.deepgram.realtime import prompt_addition
 from roomkit_providers.realtime._compat.gemini.realtime_input import _sanitize_gemini_text
 from roomkit_providers.realtime._compat.openai.live_append import BYTES, chunk_framed_text
 
@@ -111,7 +112,6 @@ from roomkit.orchestration.strategies.supervisor.results import (
 from roomkit.orchestration.strategies.supervisor.supervised import _dispatch_prompt, _review_brief
 from roomkit.providers.ai.base import AIImagePart, AIMessage, AITextPart
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.deepgram.realtime import prompt_addition
 from roomkit.skills import SkillRegistry
 from roomkit.speaking.thinker import thinker_input
 from roomkit.speaking.thought import Thought, thought_note

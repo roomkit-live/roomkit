@@ -10,6 +10,14 @@ from typing import Any
 
 
 def _connection_note(name: str) -> str:
+    if name in {"DeepgramAgentProvider", "ElevenLabsRealtimeProvider"}:
+        config = name.removesuffix("Provider") + "Config"
+        arguments = (
+            "api_key=..., agent_id=..." if name == "ElevenLabsRealtimeProvider" else "api_key=..."
+        )
+        return (
+            f" Install roomkit-providers>=0.22.0 and pass {config}({arguments}) to the provider."
+        )
     if name in {
         "GeminiLiveProvider",
         "OpenAIRealtimeProvider",
@@ -104,7 +112,7 @@ def require_voice_transport(extra: str = "") -> Generator[None]:
 
 
 @contextmanager
-def require_realtime_client() -> Generator[None]:
+def require_realtime_client(minimum: str = "0.21.0") -> Generator[None]:
     """Only intercept a missing compatibility package or an outdated wheel."""
     try:
         yield
@@ -113,9 +121,11 @@ def require_realtime_client() -> Generator[None]:
             "roomkit_providers",
             "roomkit_providers.realtime",
             "roomkit_providers.realtime._compat",
+            "roomkit_providers.realtime._compat.deepgram",
+            "roomkit_providers.realtime._compat.elevenlabs",
         }:
             raise
         raise ImportError(
-            "Realtime speech requires roomkit-providers>=0.21.0. "
-            "Run python -m pip install --upgrade 'roomkit-providers>=0.21.0'."
+            f"Realtime speech requires roomkit-providers>={minimum}. "
+            f"Run python -m pip install --upgrade 'roomkit-providers>={minimum}'."
         ) from exc

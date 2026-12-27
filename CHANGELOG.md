@@ -170,6 +170,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Provider migration
 
+- Deepgram Voice Agent and ElevenLabs Agents now live in
+  `roomkit-providers>=0.22.0`. Import the configuration and provider together
+  from `roomkit_providers.realtime.deepgram` or
+  `roomkit_providers.realtime.elevenlabs`. The original imports still load
+  the previous clients with their optional dependencies and issue a
+  `FutureWarning`. Configure ElevenLabs for 16 kHz input and output.
+
 - Use [native realtime speech clients](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#realtime-speech)
   from `roomkit-providers>=0.21.0` for Gemini Live, OpenAI Realtime,
   GPT-Live, Qwen Audio Live and xAI Grok. Pass a configuration object to

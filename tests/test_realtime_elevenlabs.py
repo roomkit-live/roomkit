@@ -10,12 +10,12 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
-
-from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
-from roomkit.providers.elevenlabs.realtime import (
+from roomkit_providers.realtime._compat.elevenlabs.realtime import (
     ElevenLabsRealtimeProvider,
     _AsyncBridgeAudioInterface,
 )
+
+from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from tests.conference.test_conference_realtime import until
 
@@ -357,7 +357,9 @@ class TestConnectReadiness:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _install_fake_sdk(monkeypatch)
-        monkeypatch.setattr("roomkit.providers.elevenlabs.realtime._CONNECT_TIMEOUT", 0.01)
+        monkeypatch.setattr(
+            "roomkit_providers.realtime._compat.elevenlabs.realtime._CONNECT_TIMEOUT", 0.01
+        )
 
         with pytest.raises(TimeoutError, match="was not ready"):
             await provider.connect(session)
@@ -373,7 +375,9 @@ class TestConnectReadiness:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _install_fake_sdk(monkeypatch)
-        monkeypatch.setattr("roomkit.providers.elevenlabs.realtime._PENDING_AUDIO_LIMIT", 3)
+        monkeypatch.setattr(
+            "roomkit_providers.realtime._compat.elevenlabs.realtime._PENDING_AUDIO_LIMIT", 3
+        )
 
         connect_task = asyncio.create_task(provider.connect(session))
         while not _FakeAsyncConversation.instances:

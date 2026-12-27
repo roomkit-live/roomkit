@@ -127,6 +127,7 @@ pip install roomkit[elevenlabs]        # ElevenLabs TTS
 pip install "roomkit-providers[local-audio]>=0.16.0"           # Local microphone and speakers
 pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"       # Local speech, VAD, denoising, speaker ID and wake phrases
 pip install roomkit[vui]               # Vui Nano TTS (Python 3.12, CUDA)
+pip install "roomkit-providers>=0.22.0"    # Deepgram Voice Agent and ElevenLabs Agents
 pip install "roomkit-providers>=0.21.0"                   # Gemini Live, OpenAI Realtime, GPT-Live, Qwen Audio Live and xAI Grok
 
 # Messaging

@@ -108,8 +108,8 @@ realtime-openai = ["roomkit-providers>=0.21.0", "openai>=3,<4", "websockets>=14.
 realtime-gemini = ["roomkit-providers>=0.21.0", "google-genai>=3.2,<4"]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
-realtime-elevenlabs = ["elevenlabs>=2.40,<2.72"]
-realtime-deepgram = ["websockets>=14.2"]
+realtime-elevenlabs = ["roomkit-providers>=0.22.0", "elevenlabs>=2.40,<2.72"]
+realtime-deepgram = ["roomkit-providers>=0.22.0", "websockets>=14.2"]
 websocket = ["websockets>=14.2"]
 # Empty: SSESource reads the stream with httpx2, a base dependency. Kept so an
 # install line naming it still resolves.
@@ -160,7 +160,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.21.0",
+    "roomkit-providers>=0.22.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -184,7 +184,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.21.0",
+    "roomkit-providers>=0.22.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

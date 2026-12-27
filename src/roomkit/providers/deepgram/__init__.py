@@ -1,10 +1,15 @@
-"""Deepgram Voice Agent provider (speech-to-speech).
+"""Compatibility imports for the original DeepgramAgent client."""
 
-For transcription alone, use `roomkit_providers.stt.deepgram`. The Voice
-Agent implements the separate realtime speech-to-speech protocol.
-"""
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit._provider_migration import require_realtime_client as _require_realtime_client
 
-from roomkit.providers.deepgram.config import DeepgramAgentConfig
-from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
+with _require_realtime_client("0.22.0"):
+    from roomkit.providers.deepgram.config import DeepgramAgentConfig
+    from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
 
 __all__ = ["DeepgramAgentConfig", "DeepgramAgentProvider"]
+
+_deprecate_provider_exports(
+    globals(),
+    {name: f"roomkit_providers.realtime.deepgram.{name}" for name in __all__},
+)

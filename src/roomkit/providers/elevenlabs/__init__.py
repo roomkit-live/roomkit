@@ -1,17 +1,15 @@
-"""ElevenLabs Conversational AI provider."""
+"""Compatibility imports for the original ElevenLabsRealtime client."""
 
-from __future__ import annotations
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit._provider_migration import require_realtime_client as _require_realtime_client
 
-from typing import TYPE_CHECKING
-
-from roomkit._lazy import lazy_exports
-from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
-
-if TYPE_CHECKING:
+with _require_realtime_client("0.22.0"):
+    from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
     from roomkit.providers.elevenlabs.realtime import ElevenLabsRealtimeProvider
-else:
-    __getattr__ = lazy_exports(
-        __name__, {"ElevenLabsRealtimeProvider": "roomkit.providers.elevenlabs.realtime"}
-    )
 
 __all__ = ["ElevenLabsRealtimeConfig", "ElevenLabsRealtimeProvider"]
+
+_deprecate_provider_exports(
+    globals(),
+    {name: f"roomkit_providers.realtime.elevenlabs.{name}" for name in __all__},
+)

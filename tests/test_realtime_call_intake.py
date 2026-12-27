@@ -12,9 +12,10 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock
 
+from roomkit_providers.realtime._compat.elevenlabs import sdk_patch
+
 from roomkit import ConferenceRealtimeConfig, HookExecution, HookTrigger, RoomKit
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
-from roomkit.providers.elevenlabs import sdk_patch
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.realtime import ElevenLabsRealtimeProvider
 from roomkit.providers.openai.live_config import HostedReasoning

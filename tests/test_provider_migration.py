@@ -16,6 +16,30 @@ import pytest
     ("package", "old", "module", "new"),
     [
         (
+            "roomkit.providers.deepgram",
+            "DeepgramAgentConfig",
+            "realtime.deepgram",
+            "DeepgramAgentConfig",
+        ),
+        (
+            "roomkit.providers.deepgram",
+            "DeepgramAgentProvider",
+            "realtime.deepgram",
+            "DeepgramAgentProvider",
+        ),
+        (
+            "roomkit.providers.elevenlabs",
+            "ElevenLabsRealtimeConfig",
+            "realtime.elevenlabs",
+            "ElevenLabsRealtimeConfig",
+        ),
+        (
+            "roomkit.providers.elevenlabs",
+            "ElevenLabsRealtimeProvider",
+            "realtime.elevenlabs",
+            "ElevenLabsRealtimeProvider",
+        ),
+        (
             "roomkit.providers.gemini",
             "GeminiLiveProvider",
             "realtime.gemini",
@@ -371,12 +395,16 @@ def test_migrated_export_names_the_replacement(
     message = str(caught[0].message)
     if module.startswith("realtime.") and old.endswith("Provider"):
         config = old.removesuffix("Provider") + "Config"
-        assert "roomkit-providers>=0.21.0" in message
-        assert f"{config}(api_key=...)" in message
+        minimum = "0.22.0" if module in {"realtime.elevenlabs", "realtime.deepgram"} else "0.21.0"
+        assert f"roomkit-providers>={minimum}" in message
+        arguments = (
+            "api_key=..., agent_id=..." if module == "realtime.elevenlabs" else "api_key=..."
+        )
+        assert f"{config}({arguments})" in message
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
     if module.startswith("tts.") or old.startswith(
-        ("AzureMAISTT", "MetaSTT", "Deepgram", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")
+        ("AzureMAISTT", "MetaSTT", "DeepgramSTT", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")
     ):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):
@@ -588,3 +616,36 @@ def test_speech_failure_aliases(vendor: str, name: str) -> None:
     for path in ("roomkit.voice.tts", f"roomkit.voice.tts.{vendor}"):
         with pytest.warns(FutureWarning, match="from roomkit.providers.ai import ProviderError"):
             assert getattr(importlib.import_module(path), name) is ProviderError
+
+
+@pytest.mark.parametrize("vendor", ["deepgram", "elevenlabs"])
+@pytest.mark.parametrize("installed", [False, True])
+def test_voice_agents_explain_missing_or_old_package(vendor: str, installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import importlib
+import sys
+from types import ModuleType
+
+if sys.argv[2] == "True":
+    name = "roomkit_providers.realtime._compat"
+    sys.modules[name] = ModuleType(name)
+    sys.modules[name].__path__ = []
+else:
+    sys.modules["roomkit_providers"] = None
+from roomkit.voice.realtime import MockRealtimeProvider
+try:
+    importlib.import_module("roomkit.providers." + sys.argv[1])
+except ImportError as exc:
+    assert "roomkit-providers>=0.22.0" in str(exc), exc
+else:
+    raise AssertionError("loaded a hosted agent without its provider package")
+""",
+            vendor,
+            str(installed),
+        ],
+        check=True,
+    )

@@ -70,6 +70,7 @@ pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ### Realtime Voice (Speech-to-Speech)
 
 ```bash
+pip install "roomkit-providers>=0.22.0"    # Deepgram Voice Agent and ElevenLabs Agents
 pip install "roomkit-providers>=0.21.0"    # OpenAI Realtime, GPT-Live, Gemini Live, Qwen Audio Live and xAI Grok
 ```
 

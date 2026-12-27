@@ -30,6 +30,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import SecretStr
+from roomkit_providers.realtime._compat.deepgram.settings import build_settings, patch_think
 
 from roomkit import ConferenceChannel, ConferenceRealtimeConfig, RoomKit
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
@@ -41,7 +42,6 @@ from roomkit.providers.anam.config import AnamConfig
 from roomkit.providers.anam.realtime import AnamRealtimeProvider
 from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
-from roomkit.providers.deepgram.settings import build_settings, patch_think
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.realtime import ElevenLabsRealtimeProvider
 from roomkit.providers.openai.live_config import HostedReasoning
