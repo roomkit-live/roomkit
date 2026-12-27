@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, SecretStr
 
+from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
@@ -88,21 +90,11 @@ class XAIImageConfig(BaseModel):
     connect_timeout: float = 5.0
 
 
-class XAIRealtimeConfig(BaseModel):
-    """Configuration for the xAI Grok Realtime provider.
+if TYPE_CHECKING:
+    from roomkit.providers.xai.realtime import XAIRealtimeConfig as XAIRealtimeConfig
+else:
+    __getattr__ = lazy_exports(__name__, {"XAIRealtimeConfig": "roomkit.providers.xai.realtime"})
 
-    Attributes:
-        api_key: xAI API key (or set ``XAI_API_KEY`` env var).
-        model: Model identifier for the realtime session.
-        base_url: WebSocket base URL for the xAI Realtime API.
-        voice: Default voice — ``eve``, ``ara``, ``rex``, ``sal``, ``leo``.
-        transcription_model: Model used for input audio transcription.
-    """
-
-    model_config = KEEP_SECRETS_OUT_OF_ERRORS
-
-    api_key: SecretStr
-    model: str = "grok-2-audio"
-    base_url: str = "wss://api.x.ai/v1/realtime"
-    voice: str = "eve"
-    transcription_model: str = "grok-2-audio"
+_deprecate_provider_exports(
+    globals(), {"XAIRealtimeConfig": "roomkit_providers.realtime.xai.XAIRealtimeConfig"}
+)

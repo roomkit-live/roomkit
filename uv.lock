@@ -5233,10 +5233,16 @@ realtime-elevenlabs = [
 ]
 realtime-gemini = [
     { name = "google-genai" },
+    { name = "roomkit-providers" },
 ]
 realtime-openai = [
     { name = "openai" },
+    { name = "roomkit-providers" },
     { name = "tiktoken" },
+    { name = "websockets" },
+]
+realtime-qwen = [
+    { name = "roomkit-providers" },
     { name = "websockets" },
 ]
 redis = [
@@ -5314,6 +5320,7 @@ whatsapp-personal = [
 ]
 xai = [
     { name = "roomkit-providers" },
+    { name = "websockets" },
 ]
 yolo = [
     { name = "ultralytics" },
@@ -5410,7 +5417,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.9.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.17.0" },
-    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.20.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure-speech'", specifier = ">=0.13.0" },
@@ -5420,9 +5427,9 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.17.0" },
-    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.20.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.20.0" },
+    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'elevenlabs'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fish-audio'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fluxions'", specifier = ">=0.13.0" },
@@ -5444,9 +5451,12 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.17.0" },
-    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.20.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.12.0" },
+    { name = "roomkit-providers", marker = "extra == 'realtime-gemini'", specifier = ">=0.21.0" },
+    { name = "roomkit-providers", marker = "extra == 'realtime-openai'", specifier = ">=0.21.0" },
+    { name = "roomkit-providers", marker = "extra == 'realtime-qwen'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'rime'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'sources'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.6.0" },
@@ -5455,7 +5465,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'typesafe'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'vllm'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'whatsapp-personal'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.6.0" },
+    { name = "roomkit-providers", marker = "extra == 'xai'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["buzz"], marker = "extra == 'buzz'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["fastrtc"], marker = "extra == 'all'", specifier = ">=0.19.0" },
@@ -5502,18 +5512,20 @@ requires-dist = [
     { name = "websockets", marker = "extra == 'providers'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'realtime-deepgram'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'realtime-openai'", specifier = ">=14.2" },
+    { name = "websockets", marker = "extra == 'realtime-qwen'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'rime'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'sources'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'websocket'", specifier = ">=14.2" },
+    { name = "websockets", marker = "extra == 'xai'", specifier = ">=14.2" },
 ]
-provides-extras = ["acp", "aicoustics", "all", "anam", "anthropic", "azure", "azure-speech", "buzz", "cerebras", "console", "deepgram", "deepseek", "dev", "discord", "docs", "elevenlabs", "fastrtc", "fish-audio", "fluxions", "gemini", "gradium", "httpx", "kimi", "litellm", "livekit", "llamacpp", "local-audio", "local-video", "mcp", "mediapipe", "meta", "meta-stt", "minimax", "mistral", "mistral-voice", "neutts", "ollama", "openai", "openrouter", "opentelemetry", "phonenumbers", "phonon", "pocket-tts", "polargrid", "postgres", "providers", "pynacl", "pyroscope", "qwen-ai", "qwen-asr", "qwen-tts", "realtime-deepgram", "realtime-elevenlabs", "realtime-gemini", "realtime-openai", "redis", "rime", "rnnoise", "rtp", "screen-capture", "screen-input", "sherpa-onnx", "sip", "smart-turn", "sources", "sse", "teams", "telegram", "twilio", "typesafe", "video", "video-overlay", "vllm", "vui", "webrtc-aec", "websocket", "webtransport", "whatsapp-personal", "xai", "yolo"]
+provides-extras = ["acp", "aicoustics", "all", "anam", "anthropic", "azure", "azure-speech", "buzz", "cerebras", "console", "deepgram", "deepseek", "dev", "discord", "docs", "elevenlabs", "fastrtc", "fish-audio", "fluxions", "gemini", "gradium", "httpx", "kimi", "litellm", "livekit", "llamacpp", "local-audio", "local-video", "mcp", "mediapipe", "meta", "meta-stt", "minimax", "mistral", "mistral-voice", "neutts", "ollama", "openai", "openrouter", "opentelemetry", "phonenumbers", "phonon", "pocket-tts", "polargrid", "postgres", "providers", "pynacl", "pyroscope", "qwen-ai", "qwen-asr", "qwen-tts", "realtime-deepgram", "realtime-elevenlabs", "realtime-gemini", "realtime-openai", "realtime-qwen", "redis", "rime", "rnnoise", "rtp", "screen-capture", "screen-input", "sherpa-onnx", "sip", "smart-turn", "sources", "sse", "teams", "telegram", "twilio", "typesafe", "video", "video-overlay", "vllm", "vui", "webrtc-aec", "websocket", "webtransport", "whatsapp-personal", "xai", "yolo"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.20.0"
+version = "0.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -5521,11 +5533,11 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/dd/1dead2c02a8cd2fd7c993a1ca4c9bc48e7b42443012475be952e4c9fbf59/roomkit_providers-0.20.0.tar.gz", hash = "sha256:07f58e4051d54062702475f12b0abed2f24bf6248eb47c8f8d558c5efbe87415", size = 4592594, upload-time = "2026-12-25T23:40:58.198Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/58/64e25549460f7e0ad56238cfadf38d0de052addb46bb1533dae6d29a9645/roomkit_providers-0.21.0.tar.gz", hash = "sha256:51e79129b47a957e513adacd5a9df24d9d3e282bef257bbb0a1c3f0050ef58c5", size = 4735545, upload-time = "2026-12-27T14:01:29.412Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/07/92/96c2b07f1a6147f92ebf3c15edeb9baba015ae697dcff971f762be086afb/roomkit_providers-0.20.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:8e55c72c3e6d8cb41e6d3f2b2cee1fd87f8fab6f788b63231376bed85a571a3d", size = 76706734, upload-time = "2026-12-25T23:40:49.644Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/24/5868230ef0d9f3d6a7c38189b832a84b490cce658ca626d708de6846efee/roomkit_providers-0.20.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:8d38d75e9b69aa585a9f7aab1c2c1b3464aa28cf80fa642ecc13236520f9e29f", size = 51516964, upload-time = "2026-12-25T23:40:52.94Z" },
-    { url = "https://files.pythonhosted.org/packages/a0/83/2fa1cc7a0bbaa886f742fec1f1a9409432e361feadd21aaa3a7f07cb4710/roomkit_providers-0.20.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c435a88b5c18150aba2a720187cf7288e462e16651805ab0a0d36b50bc608b59", size = 55409504, upload-time = "2026-12-25T23:40:55.775Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/69/260cb06bfed25a19eb005377a5e240cd365b339b39e53624a47a67bf5314/roomkit_providers-0.21.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:3f31fa0d855eb610f8f6c6e49fb2ff50f048443fb4d2954ace2e1b552d367a9e", size = 77033367, upload-time = "2026-12-27T14:01:33.138Z" },
+    { url = "https://files.pythonhosted.org/packages/40/c6/5b77487ed303eab128d2858bbc396d8d447a841b1df640d879d91c9766f5/roomkit_providers-0.21.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:807b60285e2d1927af925365599d7e5cdc6c40c6c3311e140015fe2da6079818", size = 51862617, upload-time = "2026-12-27T14:01:37.78Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/6d/5812b96d3beecb74baa24f804829bef7ea23ed2aabf97e2a70822a65d5e5/roomkit_providers-0.21.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:a4a8e4ea3eb8646c2d5211793def3a5d9d725e3dd4e2f71dd9a75acddc6bce6b", size = 55738138, upload-time = "2026-12-27T14:01:26.793Z" },
 ]
 
 [package.optional-dependencies]

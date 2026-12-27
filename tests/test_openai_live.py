@@ -19,30 +19,30 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-
-from roomkit.channels._realtime_host_hooks import broadcast_text
-from roomkit.channels._realtime_tool_recovery import recovered_result_text
-from roomkit.models.context import RoomContext
-from roomkit.models.room import Room
-from roomkit.providers.ai.base import AIImagePart, AITextPart
-from roomkit.providers.openai import live, live_append, live_events
-from roomkit.providers.openai.live import (
-    HostedReasoning,
-    IntegratorReasoning,
-    OpenAILiveProvider,
-)
-from roomkit.providers.openai.live_append import (
+from roomkit_providers.realtime._compat.openai import live, live_append, live_events
+from roomkit_providers.realtime._compat.openai.live_append import (
     BYTES,
     chunk_text,
     estimated_tokens,
     token_count,
     tokenizer,
 )
-from roomkit.providers.openai.live_events import (
+from roomkit_providers.realtime._compat.openai.live_events import (
     MAX_APPEND_TOKENS,
     build_audio_format,
     format_backend_tools,
     history_items,
+)
+
+from roomkit.channels._realtime_host_hooks import broadcast_text
+from roomkit.channels._realtime_tool_recovery import recovered_result_text
+from roomkit.models.context import RoomContext
+from roomkit.models.room import Room
+from roomkit.providers.ai.base import AIImagePart, AITextPart
+from roomkit.providers.openai.live import (
+    HostedReasoning,
+    IntegratorReasoning,
+    OpenAILiveProvider,
 )
 from roomkit.providers.openai.live_policy import LiveDelegationPolicy
 from roomkit.tasks.handback import result_text

@@ -12,8 +12,8 @@ import time
 from typing import Any
 
 import pytest
+from roomkit_providers.realtime._compat.gemini import realtime_connection
 
-from roomkit.providers.gemini import realtime_connection
 from roomkit.providers.gemini.realtime import GeminiLiveProvider, _GeminiSessionState
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from tests.test_gemini_realtime_failfast import _NoBackOff

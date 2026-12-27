@@ -49,7 +49,7 @@ openrouter = ["roomkit-providers>=0.6.0"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
 litellm = ["roomkit-providers>=0.6.0"]
-xai = ["roomkit-providers>=0.6.0"]
+xai = ["roomkit-providers>=0.21.0", "websockets>=14.2"]
 meta = ["roomkit-providers>=0.6.0"]
 deepseek = ["roomkit-providers>=0.6.0"]
 minimax = ["roomkit-providers>=0.6.0"]
@@ -102,9 +102,10 @@ phonenumbers = ["phonenumbers>=8.13"]
 pynacl = ["pynacl>=1.5"]
 # The same pin as `openai` above, so the two resolve together. The realtime
 # providers speak the wire over websockets and import nothing from the SDK.
-realtime-openai = ["openai>=3,<4", "websockets>=14.2", "tiktoken>=0.7"]
+realtime-qwen = ["roomkit-providers>=0.21.0", "websockets>=14.2"]
+realtime-openai = ["roomkit-providers>=0.21.0", "openai>=3,<4", "websockets>=14.2", "tiktoken>=0.7"]
 # Only the realtime session still uses the Google SDK.
-realtime-gemini = ["google-genai>=3.2,<4"]
+realtime-gemini = ["roomkit-providers>=0.21.0", "google-genai>=3.2,<4"]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
 realtime-elevenlabs = ["elevenlabs>=2.40,<2.72"]
@@ -159,7 +160,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.20.0",
+    "roomkit-providers>=0.21.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -183,7 +184,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.20.0",
+    "roomkit-providers>=0.21.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

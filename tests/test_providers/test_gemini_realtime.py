@@ -245,7 +245,8 @@ class TestGeminiLiveProvider:
         tools = [{"name": "get_weather", "description": "Get weather", "parameters": None}]
         # The cleaner is bound at import time in realtime_config: patch it there.
         with patch(
-            "roomkit.providers.gemini.realtime_config.clean_gemini_schema", return_value=None
+            "roomkit_providers.realtime._compat.gemini.realtime_config.clean_gemini_schema",
+            return_value=None,
         ):
             config = provider._build_config(tools=tools)
         assert config.tools is not None

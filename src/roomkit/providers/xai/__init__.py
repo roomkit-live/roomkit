@@ -7,13 +7,19 @@ from typing import TYPE_CHECKING
 from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.providers.xai.ai import XAIAIProvider
-from roomkit.providers.xai.config import XAIConfig, XAIImageConfig, XAIRealtimeConfig
+from roomkit.providers.xai.config import XAIConfig, XAIImageConfig
 from roomkit.providers.xai.image import XAIImageProvider
 
 if TYPE_CHECKING:
-    from roomkit.providers.xai.realtime import XAIRealtimeProvider
+    from roomkit.providers.xai.realtime import XAIRealtimeConfig, XAIRealtimeProvider
 else:
-    __getattr__ = lazy_exports(__name__, {"XAIRealtimeProvider": "roomkit.providers.xai.realtime"})
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "XAIRealtimeConfig": "roomkit.providers.xai.realtime",
+            "XAIRealtimeProvider": "roomkit.providers.xai.realtime",
+        },
+    )
 
 __all__ = [
     "XAIAIProvider",
@@ -27,6 +33,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "XAIRealtimeConfig": "roomkit_providers.realtime.xai.XAIRealtimeConfig",
+        "XAIRealtimeProvider": "roomkit_providers.realtime.xai.XAIRealtimeProvider",
         "XAIAIProvider": "roomkit_providers.llm.xai.XAI",
         "XAIConfig": "roomkit_providers.llm.xai.XAIConfig",
         "XAIImageConfig": "roomkit_providers.image.xai.XAIImageConfig",

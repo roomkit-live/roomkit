@@ -110,6 +110,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "QwenLiveConfig": "roomkit_providers.realtime.qwen.QwenLiveConfig",
+        "QwenLiveProvider": "roomkit_providers.realtime.qwen.QwenLiveProvider",
         "FastRTCRealtimeTransport": "roomkit_providers.voice.FastRTCRealtimeTransport",
         "mount_fastrtc_realtime": "roomkit_providers.voice.mount_fastrtc_realtime",
         "SIPRealtimeTransport": "roomkit_providers.voice.SIPRealtimeTransport",

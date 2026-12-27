@@ -47,6 +47,16 @@ def _public_classes_with_several_bases() -> dict[str, str]:
                 and len(obj.__bases__) > 1
             ):
                 found[f"{module.__name__}.{name}"] = module.__name__
+    # The old public imports are still subclassed by applications. These
+    # classes now live outside the SDK and resolve through module __getattr__.
+    for path in (
+        "roomkit.providers.gemini.realtime.GeminiLiveProvider",
+        "roomkit.providers.openai.live.OpenAILiveProvider",
+    ):
+        module_name, _, class_name = path.rpartition(".")
+        cls = getattr(importlib.import_module(module_name), class_name)
+        assert inspect.isclass(cls)
+        found[path] = module_name
     return found
 
 

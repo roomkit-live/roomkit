@@ -39,13 +39,13 @@ on the provider to observe its boundaries.
 
 | Provider | Class | Extra | Description |
 |----------|-------|-------|-------------|
-| Google Gemini Live | `GeminiLiveProvider` | `roomkit-providers>=0.20.0` | Gemini Live speech-to-speech |
-| OpenAI Realtime | `OpenAIRealtimeProvider` | `roomkit-providers>=0.20.0` | GPT Realtime audio (reasoning-capable) |
-| OpenAI GPT-Live | `OpenAILiveProvider` | `roomkit-providers>=0.20.0` | Full-duplex speech-to-speech; reasoning and tools delegated to a backend model, hosted or integrator-side |
-| xAI Grok | `XAIRealtimeProvider` | — | Grok speech-to-speech |
+| Google Gemini Live | `GeminiLiveProvider` | `roomkit-providers>=0.21.0` | Gemini Live speech-to-speech |
+| OpenAI Realtime | `OpenAIRealtimeProvider` | `roomkit-providers>=0.21.0` | GPT Realtime audio (reasoning-capable) |
+| OpenAI GPT-Live | `OpenAILiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex speech-to-speech; reasoning and tools delegated to a backend model, hosted or integrator-side |
+| xAI Grok | `XAIRealtimeProvider` | `roomkit-providers>=0.21.0` | Grok speech-to-speech |
 | Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit[realtime-deepgram]` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
-| Qwen Audio Live | `QwenLiveProvider` | `roomkit[websocket]` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
+| Qwen Audio Live | `QwenLiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
 | Rime Prism | `RimeRealtimeProvider` | `roomkit[rime]` | English speech-to-speech, native turn detection and function tools |
 
 ```python
@@ -76,7 +76,7 @@ provider = OpenAILiveProvider(
 # backend_tools=["Music: find and play anything"] replaces the list.
 
 # xAI Grok
-from roomkit.providers.xai import XAIRealtimeConfig, XAIRealtimeProvider
+from roomkit_providers.realtime.xai import XAIRealtimeConfig, XAIRealtimeProvider
 
 provider = XAIRealtimeProvider(XAIRealtimeConfig(api_key="..."))
 ```
@@ -94,7 +94,7 @@ See [the WebRTC camera demo](https://github.com/roomkit-live/roomkit-examples/bl
 ### Qwen Audio Live
 
 Use `QwenLiveProvider(QwenLiveConfig(api_key=key, backend_model="qwen4-max", frontend_tools=True))`
-from `roomkit.voice.realtime` with a `RealtimeVoiceChannel`. The service is
+from `roomkit_providers.realtime.qwen` with a `RealtimeVoiceChannel`. The service is
 `qwen-audio-3.1-live`; its duplex frontend is `qwen-audio-4.0-realtime-preview`.
 Send mono PCM16 at 16 kHz and play 24 kHz output. Start with
 `roomkit-examples/python/realtime/realtime_voice_local_qwen.py` and a regional `DASHSCOPE_API_KEY`.

@@ -16,6 +16,8 @@ import httpx2
 import pytest
 from google.genai import types as genai_types
 from pydantic import ValidationError
+from roomkit_providers.realtime._compat.gemini.realtime_config import _live_tools
+from roomkit_providers.realtime._compat.openai.live_events import format_backend_tools
 
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, ProviderError
 from roomkit.providers.ai.tool_declaration import (
@@ -25,12 +27,10 @@ from roomkit.providers.ai.tool_declaration import (
 )
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.deepgram.settings import format_functions
-from roomkit.providers.gemini.realtime_config import _live_tools
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.schema import function_declaration
 from roomkit.providers.openai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
-from roomkit.providers.openai.live_events import format_backend_tools
 from roomkit.providers.polargrid import PolarGridConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.tools.mcp import _definition

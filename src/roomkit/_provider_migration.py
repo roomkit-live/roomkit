@@ -10,10 +10,16 @@ from typing import Any
 
 
 def _connection_note(name: str) -> str:
-    if name in {"GeminiLiveProvider", "OpenAIRealtimeProvider", "OpenAILiveProvider"}:
+    if name in {
+        "GeminiLiveProvider",
+        "OpenAIRealtimeProvider",
+        "OpenAILiveProvider",
+        "XAIRealtimeProvider",
+        "QwenLiveProvider",
+    }:
         config = name.removesuffix("Provider") + "Config"
         return (
-            f" Install roomkit-providers>=0.20.0 and pass {config}(api_key=...) to the provider."
+            f" Install roomkit-providers>=0.21.0 and pass {config}(api_key=...) to the provider."
         )
     if name == "Qwen3ASRConfig":
         return ' Select with SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8").'
@@ -94,4 +100,22 @@ def require_voice_transport(extra: str = "") -> Generator[None]:
         package = "roomkit-providers" + (f"[{extra}]" if extra else "") + f">={minimum}"
         raise ImportError(
             f"This transport requires {package}. Run python -m pip install --upgrade '{package}'."
+        ) from exc
+
+
+@contextmanager
+def require_realtime_client() -> Generator[None]:
+    """Only intercept a missing compatibility package or an outdated wheel."""
+    try:
+        yield
+    except ModuleNotFoundError as exc:
+        if exc.name not in {
+            "roomkit_providers",
+            "roomkit_providers.realtime",
+            "roomkit_providers.realtime._compat",
+        }:
+            raise
+        raise ImportError(
+            "Realtime speech requires roomkit-providers>=0.21.0. "
+            "Run python -m pip install --upgrade 'roomkit-providers>=0.21.0'."
         ) from exc

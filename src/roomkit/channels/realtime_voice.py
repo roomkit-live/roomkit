@@ -116,6 +116,7 @@ from roomkit.models.enums import (
     HookTrigger,
 )
 from roomkit.models.event import EventSource, RoomEvent
+from roomkit.providers.ai import ProviderError
 from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.context import SpanToken, reset_span
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -129,7 +130,6 @@ from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.ending import SessionEnding
 from roomkit.voice.realtime.injection import VoiceInjectionResult
-from roomkit.voice.realtime.provider import _RealtimeSessionRejectedError
 from roomkit.voice.utils import pcm16_has_activity
 
 try:
@@ -1737,7 +1737,7 @@ class RealtimeVoiceChannel(
                     session.id,
                     (timing["provider_ready_at"] - timing["provider_connect_started_at"]) * 1000,
                 )
-            except _RealtimeSessionRejectedError:
+            except ProviderError:
                 # The caller reports the service's actionable message. Keep the
                 # handshake trace available for debugging without reporting it twice.
                 logger.debug("Provider refused realtime session %s", session.id, exc_info=True)

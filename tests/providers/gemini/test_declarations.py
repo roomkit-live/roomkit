@@ -8,11 +8,14 @@ import pytest
 
 types = pytest.importorskip("google.genai", reason="google-genai not installed").types
 
+from roomkit_providers.realtime._compat.gemini.realtime_config import (  # noqa: E402
+    build_live_config,
+)
+
 from roomkit.channels.ai import AIChannel  # noqa: E402
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, ProviderError  # noqa: E402
 from roomkit.providers.gemini.ai import GeminiAIProvider  # noqa: E402
 from roomkit.providers.gemini.config import GeminiConfig  # noqa: E402
-from roomkit.providers.gemini.realtime_config import build_live_config  # noqa: E402
 from roomkit.providers.gemini.schema import function_declaration  # noqa: E402
 
 

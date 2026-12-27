@@ -15,7 +15,8 @@ import pytest
 
 pytest.importorskip("google.genai", reason="google-genai not installed")
 
-from roomkit.providers.gemini import realtime_connection
+from roomkit_providers.realtime._compat.gemini import realtime_connection
+
 from roomkit.providers.gemini.realtime import _GeminiSessionState
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 
