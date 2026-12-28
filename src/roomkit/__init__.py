@@ -379,10 +379,6 @@ from roomkit.turns import (
 )
 from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline.filter import (
-    FaceTouchConfig,
-    FaceTouchFilter,
-    FaceTouchSensitivity,
-    FaceZone,
     MockFaceTouchFilter,
 )
 from roomkit.voice.pipeline.agc.simple import SimpleAGCProvider
@@ -454,11 +450,21 @@ if TYPE_CHECKING:
     )
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
+    from roomkit.video.pipeline.filter import (
+        FaceTouchConfig,
+        FaceTouchFilter,
+        FaceTouchSensitivity,
+        FaceZone,
+    )
     from roomkit.voice.pipeline.denoiser.webrtc import WebRTCNoiseSuppressorProvider
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "FaceTouchConfig": "roomkit.video.pipeline.filter",
+            "FaceTouchFilter": "roomkit.video.pipeline.filter",
+            "FaceTouchSensitivity": "roomkit.video.pipeline.filter",
+            "FaceZone": "roomkit.video.pipeline.filter",
             "WebRTCNoiseSuppressorProvider": "roomkit.voice.pipeline.denoiser.webrtc",
             "GeminiClassifier": "roomkit.classifiers",
             "JevClassifier": "roomkit.classifiers",
@@ -914,6 +920,10 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "FaceTouchConfig": "roomkit_providers.video.FaceTouchConfig",
+        "FaceTouchFilter": "roomkit_providers.video.FaceTouchFilter",
+        "FaceTouchSensitivity": "roomkit_providers.video.FaceTouchSensitivity",
+        "FaceZone": "roomkit_providers.video.FaceZone",
         "WebRTCNoiseSuppressorProvider": (
             "roomkit_providers.pipeline.denoiser.WebRTCNoiseSuppressorProvider"
         ),

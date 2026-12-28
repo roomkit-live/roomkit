@@ -15,6 +15,101 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        (
+            "roomkit.video.pipeline.filter.mediapipe_face_touch",
+            "FaceTouchConfig",
+            "video",
+            "FaceTouchConfig",
+        ),
+        (
+            "roomkit.video.pipeline.filter.mediapipe_face_touch",
+            "FaceTouchFilter",
+            "video",
+            "FaceTouchFilter",
+        ),
+        (
+            "roomkit.video.pipeline.filter.mediapipe_face_touch",
+            "FaceTouchSensitivity",
+            "video",
+            "FaceTouchSensitivity",
+        ),
+        ("roomkit.video.pipeline.filter.mediapipe_face_touch", "FaceZone", "video", "FaceZone"),
+        (
+            "roomkit.video.pipeline.filter.yolo",
+            "YOLODetectorFilter",
+            "video",
+            "YOLODetectorFilter",
+        ),
+        (
+            "roomkit.video.pipeline.filter.censor",
+            "CensorVideoFilter",
+            "video",
+            "CensorVideoFilter",
+        ),
+        ("roomkit.video.pipeline.filter.watermark", "WatermarkFilter", "video", "WatermarkFilter"),
+        (
+            "roomkit.video.pipeline.transform.effects",
+            "VideoEffectTransform",
+            "video",
+            "VideoEffectTransform",
+        ),
+        (
+            "roomkit.video.pipeline.overlay.image",
+            "ImageOverlayRenderer",
+            "video",
+            "ImageOverlayRenderer",
+        ),
+        (
+            "roomkit.video.pipeline.overlay.rich",
+            "RichOverlayRenderer",
+            "video",
+            "RichOverlayRenderer",
+        ),
+        (
+            "roomkit.video.pipeline.overlay.text",
+            "TextOverlayRenderer",
+            "video",
+            "TextOverlayRenderer",
+        ),
+        (
+            "roomkit.video.pipeline.overlay.subtitle",
+            "subtitle_overlay",
+            "video",
+            "subtitle_overlay",
+        ),
+        ("roomkit.video.pipeline.filter", "FaceTouchConfig", "video", "FaceTouchConfig"),
+        ("roomkit.video.pipeline.filter", "FaceTouchFilter", "video", "FaceTouchFilter"),
+        ("roomkit.video.pipeline.filter", "FaceTouchSensitivity", "video", "FaceTouchSensitivity"),
+        ("roomkit.video.pipeline.filter", "FaceZone", "video", "FaceZone"),
+        ("roomkit.video.pipeline.filter", "YOLODetectorFilter", "video", "YOLODetectorFilter"),
+        ("roomkit.video.pipeline.filter", "WatermarkFilter", "video", "WatermarkFilter"),
+        (
+            "roomkit.video.pipeline.overlay",
+            "ImageOverlayRenderer",
+            "video",
+            "ImageOverlayRenderer",
+        ),
+        ("roomkit.video.pipeline.overlay", "RichOverlayRenderer", "video", "RichOverlayRenderer"),
+        ("roomkit.video.pipeline.overlay", "TextOverlayRenderer", "video", "TextOverlayRenderer"),
+        ("roomkit.video.pipeline.overlay", "subtitle_overlay", "video", "subtitle_overlay"),
+        (
+            "roomkit.video.pipeline.transform",
+            "VideoEffectTransform",
+            "video",
+            "VideoEffectTransform",
+        ),
+        ("roomkit.video.pipeline", "FaceTouchConfig", "video", "FaceTouchConfig"),
+        ("roomkit.video.pipeline", "FaceTouchFilter", "video", "FaceTouchFilter"),
+        ("roomkit.video.pipeline", "FaceTouchSensitivity", "video", "FaceTouchSensitivity"),
+        ("roomkit.video.pipeline", "FaceZone", "video", "FaceZone"),
+        ("roomkit.video.pipeline", "YOLODetectorFilter", "video", "YOLODetectorFilter"),
+        ("roomkit.video.pipeline", "CensorVideoFilter", "video", "CensorVideoFilter"),
+        ("roomkit.video.pipeline", "WatermarkFilter", "video", "WatermarkFilter"),
+        ("roomkit.video.pipeline", "VideoEffectTransform", "video", "VideoEffectTransform"),
+        ("roomkit", "FaceTouchConfig", "video", "FaceTouchConfig"),
+        ("roomkit", "FaceTouchFilter", "video", "FaceTouchFilter"),
+        ("roomkit", "FaceTouchSensitivity", "video", "FaceTouchSensitivity"),
+        ("roomkit", "FaceZone", "video", "FaceZone"),
         ("roomkit.video.backends", "LocalVideoBackend", "video", "LocalVideoBackend"),
         ("roomkit.video.backends.local", "LocalVideoBackend", "video", "LocalVideoBackend"),
         ("roomkit.video.backends", "ScreenCaptureBackend", "video", "ScreenCaptureBackend"),
@@ -734,6 +829,49 @@ else:
     raise AssertionError("loaded a hosted agent without its provider package")
 """,
             vendor,
+            str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_video_stages_load_only_when_requested(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+from unittest.mock import Mock
+if sys.argv[1] == "True":
+    sys.modules["roomkit_providers.video"] = ModuleType("roomkit_providers.video")
+else:
+    sys.modules["roomkit_providers"] = None
+
+from roomkit import MockFaceTouchFilter
+from roomkit.video.pipeline import VideoPipelineConfig
+from roomkit.video.pipeline.overlay import MockOverlayRenderer, OverlayFilter, SubtitleManager
+
+layer = OverlayFilter([MockOverlayRenderer()])
+captions = SubtitleManager(Mock(), overlay_filter=layer)
+captions.set_text("Hello")
+VideoPipelineConfig(filters=[MockFaceTouchFilter(), layer])
+
+for package, name, extra in [
+    ("roomkit", "FaceTouchFilter", "[mediapipe]"),
+    ("roomkit.video.pipeline", "YOLODetectorFilter", "[yolo]"),
+    ("roomkit.video.pipeline", "CensorVideoFilter", ""),
+    ("roomkit.video.pipeline.overlay", "subtitle_overlay", "[local-video]"),
+]:
+    try:
+        __import__(package, fromlist=[name])
+    except ImportError as exc:
+        assert f"roomkit-providers{extra}>=0.26.0" in str(exc), exc
+    else:
+        raise AssertionError(f"loaded {name} without the updated provider")
+""",
             str(installed),
         ],
         check=True,

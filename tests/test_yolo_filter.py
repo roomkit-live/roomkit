@@ -7,12 +7,13 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from roomkit_providers.video._yolo import _load_ultralytics
 
 from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.engine import VideoPipeline
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
 from roomkit.video.pipeline.filter.censor import CensorVideoFilter
-from roomkit.video.pipeline.filter.yolo import YOLODetectorFilter, _load_ultralytics
+from roomkit.video.pipeline.filter.yolo import YOLODetectorFilter
 from roomkit.video.video_frame import VideoFrame
 
 # ---------------------------------------------------------------------------
@@ -454,7 +455,7 @@ class TestLazyImport:
         filt = YOLODetectorFilter()
         with (
             patch(
-                "roomkit.video.pipeline.filter.yolo._load_ultralytics",
+                "roomkit_providers.video._yolo._load_ultralytics",
                 side_effect=ImportError("ultralytics is required"),
             ),
             pytest.raises(ImportError, match="ultralytics is required"),

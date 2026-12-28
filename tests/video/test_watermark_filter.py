@@ -37,7 +37,7 @@ class TestWatermarkFilter:
         mock_np = _build_mock_numpy()
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.filter.watermark", fakes)
+            mod = load_private_copy("roomkit_providers.video._watermark", fakes)
             wm = mod.WatermarkFilter(text="TEST", position="top-left")
             assert wm.name == "watermark"
 
@@ -46,7 +46,7 @@ class TestWatermarkFilter:
         mock_np = _build_mock_numpy()
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.filter.watermark", fakes)
+            mod = load_private_copy("roomkit_providers.video._watermark", fakes)
             with pytest.raises(ValueError, match="position must be one of"):
                 mod.WatermarkFilter(position="invalid")
 
@@ -55,7 +55,7 @@ class TestWatermarkFilter:
         mock_np = _build_mock_numpy()
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.filter.watermark", fakes)
+            mod = load_private_copy("roomkit_providers.video._watermark", fakes)
             wm = mod.WatermarkFilter(text="Time: {timestamp}")
             # Use a mock frame with .sequence
             frame = SimpleNamespace(sequence=42, codec="raw_rgb24", is_raw=True)
@@ -68,7 +68,7 @@ class TestWatermarkFilter:
         mock_np = _build_mock_numpy()
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.filter.watermark", fakes)
+            mod = load_private_copy("roomkit_providers.video._watermark", fakes)
             wm = mod.WatermarkFilter(text="Frame {frame}")
             frame = SimpleNamespace(sequence=99, codec="raw_rgb24", is_raw=True)
             result = wm._resolve_text(frame)
@@ -79,7 +79,7 @@ class TestWatermarkFilter:
         mock_np = _build_mock_numpy()
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.filter.watermark", fakes)
+            mod = load_private_copy("roomkit_providers.video._watermark", fakes)
             wm = mod.WatermarkFilter()
             frame = SimpleNamespace(
                 data=b"\x00" * 100,

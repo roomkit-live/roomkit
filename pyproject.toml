@@ -85,15 +85,15 @@ aicoustics = ["roomkit-providers[aicoustics]>=0.17.0"]
 rnnoise = ["roomkit-providers[rnnoise]>=0.14.0", "av!=19.1.0"]
 webrtc-aec = ["roomkit-providers[webrtc-aec]>=0.14.0"]
 local-audio = ["roomkit-providers[local-audio]>=0.16.0"]
-local-video = ["roomkit-providers[local-video]>=0.25.0"]
+local-video = ["roomkit-providers[local-video]>=0.26.0"]
 screen-capture = ["roomkit-providers[screen-capture]>=0.25.0"]
 screen-input = ["pyautogui>=0.9"]
 # PyAV 19.1.0's AAC encoder never returns on silence then sound at 16 kHz mono.
 anam = ["roomkit-providers[anam]>=0.23.0", "av!=19.1.0"]
 video = ["roomkit-providers[video]>=0.24.0", "av!=19.1.0"]
-video-overlay = ["Pillow>=10.3"]
-yolo = ["ultralytics>=8.3"]
-mediapipe = ["mediapipe>=0.10"]
+video-overlay = ["roomkit-providers[video-overlay]>=0.26.0"]
+yolo = ["roomkit-providers[yolo]>=0.26.0"]
+mediapipe = ["roomkit-providers[mediapipe]>=0.26.0"]
 rtp = ["roomkit-providers[rtp]>=0.17.0"]
 sip = ["roomkit-providers[sip]>=0.17.0"]
 webtransport = ["roomkit-providers[webtransport]>=0.17.0"]
@@ -160,7 +160,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.25.0",
+    "roomkit-providers>=0.26.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -184,7 +184,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.25.0",
+    "roomkit-providers>=0.26.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

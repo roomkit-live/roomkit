@@ -57,7 +57,7 @@ def _make_renderer():
         "numpy": mock_np,
     }
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.video.pipeline.overlay.rich", fakes)
+        mod = load_private_copy("roomkit_providers.video._rich", fakes)
         renderer = mod.RichOverlayRenderer()
 
     return renderer, image_mod, draw_mod, mock_np
@@ -130,5 +130,5 @@ class TestImportError:
             patch.dict(sys.modules, missing),
             pytest.raises(ImportError, match="pip install roomkit"),
         ):
-            mod = load_private_copy("roomkit.video.pipeline.overlay.rich", missing)
+            mod = load_private_copy("roomkit_providers.video._rich", missing)
             mod.RichOverlayRenderer()

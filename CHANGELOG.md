@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Video filters, overlays and subtitles
+
+- Use `roomkit_providers.video` from 0.26.0 for the detector and face touch
+  types, censor filter, watermark, effects, renderers and `subtitle_overlay`.
+  Former provider imports warn and will be removed in a future release.
+- Keep `OverlayFilter`, `SubtitleManager`, the contracts and mocks in the SDK.
+  Passing a custom filter to `SubtitleManager` keeps the native package optional.
+- The provider samples cameras independently for face touch detection,
+  preserves metadata on YOLO frames and draws text in the requested RGB color.
+
 ### Webcam and screen capture
 
 - Import `LocalVideoBackend` and `ScreenCaptureBackend` from

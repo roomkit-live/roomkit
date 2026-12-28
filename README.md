@@ -440,20 +440,21 @@ Import webcam and screen sources, codecs and recorders from `roomkit_providers.v
 | Filters | Inspect or replace frames | YOLO object detection, Censor, Watermark |
 | Vision | Periodic frame analysis → AI context | OpenAI, Gemini |
 
+Install `roomkit-providers[local-video,yolo]>=0.26.0` for this example.
+Use `roomkit.video.pipeline.overlay` for overlay state and subtitle hooks.
+Import the renderers and `subtitle_overlay` from `roomkit_providers.video`.
+
 ```python
 from roomkit import VideoChannel
-from roomkit.video.pipeline import (
-    VideoPipelineConfig,
-    WatermarkFilter,
-    YOLODetectorFilter,
-)
+from roomkit.video.pipeline import VideoPipelineConfig
+from roomkit_providers.video import WatermarkFilter, YOLODetectorFilter
 
 video = VideoChannel(
     "video",
     backend=backend,
     pipeline=VideoPipelineConfig(
         filters=[
-            YOLODetectorFilter(model="yolo11n.pt", confidence=0.5),
+            YOLODetectorFilter(model="yolo26n.pt", confidence=0.5),
             WatermarkFilter(text="CONFIDENTIAL", position="bottom-right"),
         ],
         vision=gemini_vision,

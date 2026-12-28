@@ -88,10 +88,10 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | Symbol | Description |
 |--------|-------------|
 | `VideoDetectionEvent` | Detection event emitted by video pipeline filters |
-| `FaceTouchFilter` | Detects hand-to-face contact using MediaPipe landmarks |
-| `FaceTouchConfig` | Configuration for face touch detection |
-| `FaceTouchSensitivity` | Sensitivity presets controlling detection thresholds |
-| `FaceZone` | Face zones that can be monitored for touch detection |
+| `roomkit_providers.video.FaceTouchFilter` | Detects hand-to-face contact using MediaPipe landmarks |
+| `roomkit_providers.video.FaceTouchConfig` | Configuration for face touch detection |
+| `roomkit_providers.video.FaceTouchSensitivity` | Sensitivity presets controlling detection thresholds |
+| `roomkit_providers.video.FaceZone` | Face zones that can be monitored for touch detection |
 | `MockFaceTouchFilter` | Mock filter emitting pre-configured detection events at specific frames |
 
 ### Enums

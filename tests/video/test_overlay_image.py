@@ -53,7 +53,7 @@ def _make_renderer():
 
     fakes = {"cv2": mock_cv2, "numpy": mock_np}
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.video.pipeline.overlay.image", fakes)
+        mod = load_private_copy("roomkit_providers.video._image", fakes)
         renderer = mod.ImageOverlayRenderer()
 
     return renderer, mock_cv2, mock_np

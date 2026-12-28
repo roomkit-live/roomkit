@@ -154,7 +154,8 @@ def require_video_provider(extra: str, *, minimum: str = "0.24.0") -> Generator[
     except ImportError as exc:
         if exc.name not in {"roomkit_providers", "roomkit_providers.video"}:
             raise
+        package = f"roomkit-providers[{extra}]" if extra else "roomkit-providers"
         raise ImportError(
             f"Video adapters require roomkit-providers>={minimum}. "
-            f"Run python -m pip install --upgrade 'roomkit-providers[{extra}]>={minimum}'."
+            f"Run python -m pip install --upgrade '{package}>={minimum}'."
         ) from exc

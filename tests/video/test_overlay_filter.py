@@ -157,7 +157,9 @@ class TestOverlayManagement:
 
 class TestComputePosition:
     def test_all_nine_positions(self) -> None:
-        from roomkit.video.pipeline.overlay.base import OverlayPosition, compute_position
+        from roomkit_providers.video._render import compute_position
+
+        from roomkit.video.pipeline.overlay.base import OverlayPosition
 
         expected = {
             OverlayPosition.TOP_LEFT: (10, 10),
@@ -175,7 +177,9 @@ class TestComputePosition:
             assert (x, y) == (ex, ey), f"{pos}: got ({x},{y}), expected ({ex},{ey})"
 
     def test_custom_position(self) -> None:
-        from roomkit.video.pipeline.overlay.base import OverlayPosition, compute_position
+        from roomkit_providers.video._render import compute_position
+
+        from roomkit.video.pipeline.overlay.base import OverlayPosition
 
         x, y = compute_position(
             OverlayPosition.CUSTOM, 640, 480, 100, 30, custom_x=42, custom_y=99
@@ -183,7 +187,9 @@ class TestComputePosition:
         assert (x, y) == (42, 99)
 
     def test_clamps_to_zero(self) -> None:
-        from roomkit.video.pipeline.overlay.base import OverlayPosition, compute_position
+        from roomkit_providers.video._render import compute_position
+
+        from roomkit.video.pipeline.overlay.base import OverlayPosition
 
         x, y = compute_position(OverlayPosition.BOTTOM_RIGHT, 50, 50, 200, 200, padding=10)
         assert x >= 0

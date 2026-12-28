@@ -42,7 +42,7 @@ def _make_renderer():
 
     fakes = {"cv2": mock_cv2, "numpy": mock_np}
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.video.pipeline.overlay.text", fakes)
+        mod = load_private_copy("roomkit_providers.video._text", fakes)
         renderer = mod.TextOverlayRenderer()
 
     return renderer, mock_cv2, mock_np
@@ -88,7 +88,7 @@ class TestTextOverlayRenderer:
         renderer.clear_cache()
         assert len(renderer._cache) == 0
 
-    def test_the_style_reaches_opencv_in_its_channel_order(self) -> None:
+    def test_the_style_keeps_rgba_order_on_the_patch(self) -> None:
         renderer, cv2, np_mod = _make_renderer()
         canvas = MagicMock()
         canvas.shape = (480, 640, 3)
@@ -102,12 +102,12 @@ class TestTextOverlayRenderer:
 
         font_scale, color = cv2.putText.call_args.args[4:6]
         assert font_scale == 1.5
-        assert color == (0, 0, 255, 255), "RGB red is BGR (0, 0, 255) to OpenCV"
+        assert color == (255, 0, 0, 255)
 
 
 class TestOverlayPosition:
     def test_all_positions_valid(self) -> None:
-        from roomkit.video.pipeline.overlay.base import compute_position
+        from roomkit_providers.video._render import compute_position
 
         for pos in OverlayPosition:
             if pos == OverlayPosition.CUSTOM:
@@ -120,7 +120,7 @@ class TestOverlayPosition:
                 assert 0 <= y <= 480
 
     def test_bottom_center(self) -> None:
-        from roomkit.video.pipeline.overlay.base import compute_position
+        from roomkit_providers.video._render import compute_position
 
         x, y = compute_position(OverlayPosition.BOTTOM_CENTER, 640, 480, 100, 30, padding=10)
         assert x == (640 - 100) // 2

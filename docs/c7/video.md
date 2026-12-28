@@ -72,7 +72,9 @@ A session's recording is encrypted at rest (RFC §17.6) with `encryption=`, the 
 | Recorder (`VideoRecorder`) | Tap every frame to file | `PyAVVideoRecorder`, `OpenCVVideoRecorder`, mock |
 | Encoder (`VideoEncoderProvider`) | Outbound: raw → H.264 NALs (avatar path) | `PyAVVideoEncoder(width=512, height=512, fps=30, codec="libx264")` |
 
-Key filters: `YOLODetectorFilter(model="yolo26n.pt", confidence=0.5, classes=None, every_n_frames=1, draw_boxes=False)`; `CensorVideoFilter(blocked_labels, replacement="black", grace_frames=0)` blanks frames while vision reports a blocked label; `FaceTouchFilter` emits `face_touch` detections. Overlays (`roomkit.video.pipeline.overlay`): `TextOverlayRenderer`, `ImageOverlayRenderer`, `SubtitleManager`/`subtitle_overlay` for live subtitles.
+Import concrete filters, `VideoEffectTransform` and renderers from `roomkit_providers.video` (0.26.0 or later). `YOLODetectorFilter(model="yolo26n.pt", confidence=0.5, classes=None, every_n_frames=1, draw_boxes=False)` supplies object labels. Place `CensorVideoFilter(blocked_labels, replacement="black", grace_frames=0)` after it to blank matching frames. `FaceTouchFilter` emits `face_touch` events.
+
+Keep `Overlay`, `OverlayPosition`, `OverlayFilter`, `OverlayRenderer`, `MockOverlayRenderer` and `SubtitleManager` in `roomkit.video.pipeline.overlay`. Import `TextOverlayRenderer`, `ImageOverlayRenderer`, `RichOverlayRenderer` and `subtitle_overlay` from `roomkit_providers.video`. Use one overlay filter per room and pass `room_id=` to scope transcription hooks.
 
 ## Video Backends
 
@@ -135,4 +137,4 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Optional Extras
 
-`roomkit-providers[video]>=0.24.0` (PyAV stages: av, numpy) · `roomkit-providers[local-video]>=0.25.0` (webcam, OpenCV recorder) · `roomkit-providers[screen-capture]>=0.25.0` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
+`roomkit-providers[video]>=0.24.0` (PyAV stages: av, numpy) · `roomkit-providers[local-video]>=0.26.0` (webcam, OpenCV recorder, effects and text) · `roomkit-providers[screen-capture]>=0.25.0` (mss) · `[screen-input]` (pyautogui) · `roomkit-providers[yolo]` (Ultralytics) · `roomkit-providers[mediapipe]` · `roomkit-providers[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).

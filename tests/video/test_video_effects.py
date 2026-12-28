@@ -62,7 +62,7 @@ class TestVideoEffectTransform:
     def _reload_module(self, mock_cv2: MagicMock, mock_np: MagicMock) -> SimpleNamespace:
         fakes = {"cv2": mock_cv2, "numpy": mock_np}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.video.pipeline.transform.effects", fakes)
+            mod = load_private_copy("roomkit_providers.video._effects", fakes)
             return mod  # type: ignore[return-value]
 
     def test_constructor_valid_effects(self) -> None:

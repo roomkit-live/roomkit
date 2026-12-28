@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from roomkit_providers.video._mediapipe_face_touch import _SENSITIVITY_PARAMS
 
 from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline import (
@@ -11,7 +12,6 @@ from roomkit.video.pipeline import (
     VideoPipelineConfig,
 )
 from roomkit.video.pipeline.filter.mediapipe_face_touch import (
-    _SENSITIVITY_PARAMS,
     FaceTouchConfig,
     FaceTouchFilter,
     FaceTouchSensitivity,
@@ -96,11 +96,9 @@ class TestFaceTouchFilterConstruction:
 
     def test_reset_clears_state(self) -> None:
         f = FaceTouchFilter()
-        f._frame_count = 42
         f._logged_first = True
         f._sessions["test"] = object()  # type: ignore[assignment]
         f.reset()
-        assert f._frame_count == 0
         assert not f._logged_first
         assert len(f._sessions) == 0
 
@@ -118,7 +116,7 @@ class TestFaceTouchFilterConstruction:
         detected_frames = []
 
         def spy_detect(frame: VideoFrame, context: FilterContext) -> None:
-            detected_frames.append(f._frame_count)
+            detected_frames.append(frame.sequence + 1)
             # Don't actually run MediaPipe
             return
 
@@ -138,7 +136,7 @@ class TestFaceTouchFilterConstruction:
         detected_frames: list[int] = []
 
         def spy_detect(frame: VideoFrame, context: FilterContext) -> None:
-            detected_frames.append(f._frame_count)
+            detected_frames.append(frame.sequence + 1)
 
         f._detect = spy_detect  # type: ignore[assignment]
 
@@ -155,7 +153,7 @@ class TestFaceTouchFilterConstruction:
         detected_frames: list[int] = []
 
         def spy_detect(frame: VideoFrame, context: FilterContext) -> None:
-            detected_frames.append(f._frame_count)
+            detected_frames.append(frame.sequence + 1)
 
         f._detect = spy_detect  # type: ignore[assignment]
 
@@ -171,7 +169,7 @@ class TestFaceTouchFilterConstruction:
 
         for i in range(3):
             f.filter(_raw_frame(seq=i + 10), ctx)
-        assert detected_frames == [1]
+        assert detected_frames == [11]
 
 
 # ---------------------------------------------------------------------------
