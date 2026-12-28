@@ -19,7 +19,7 @@ def cv2(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     module = MagicMock()
     module.VideoCapture.return_value.get.return_value = 1
     module.cvtColor.return_value.tobytes.return_value = b"rgb"
-    monkeypatch.setattr("roomkit.video.backends.local._import_cv2", lambda: module)
+    monkeypatch.setattr("roomkit_providers.video._local._import_cv2", lambda: module)
     return module
 
 

@@ -1402,6 +1402,7 @@
     "VideoBackend",
     "VideoBridge",
     "VideoBridgeConfig",
+    "VideoCallbackTasks",
     "VideoCapability",
     "VideoChunk",
     "VideoDecoderProvider",

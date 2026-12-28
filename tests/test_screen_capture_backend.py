@@ -31,7 +31,7 @@ def _make_screenshot(rgb: bytes = RGB_BYTES, w: int = WIDTH, h: int = HEIGHT) ->
 
 def _mock_mss_module(screenshot: MagicMock | None = None) -> MagicMock:
     """Build a mock mss module."""
-    mock = MagicMock()
+    mock = MagicMock(spec=["mss"])
     sct = MagicMock()
     sct.monitors = [
         {"left": 0, "top": 0, "width": 3840, "height": 2160},  # 0 = all
@@ -74,7 +74,7 @@ def mock_mss():
 
 @pytest.fixture
 def backend(mock_mss):
-    with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+    with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
         from roomkit.video.backends.screen import ScreenCaptureBackend
 
         return ScreenCaptureBackend(monitor=1, fps=5)
@@ -103,7 +103,7 @@ class TestScreenCaptureBackendConfig:
         ],
     )
     def test_an_invalid_option_is_refused(self, mock_mss, options, message):
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             with pytest.raises(ValueError, match=message):
@@ -213,7 +213,7 @@ class TestScreenCaptureBackendCallbacks:
 
 class TestScreenCaptureBackendRegion:
     async def test_region_override(self, mock_mss):
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             backend = ScreenCaptureBackend(region=(100, 200, 800, 600), fps=5)
@@ -237,7 +237,7 @@ class TestScreenCaptureBackendRegion:
 class TestScreenCaptureBackendDiffSkipping:
     async def test_identical_frames_skipped(self, mock_mss):
         """With diff_threshold > 0, identical frames after the first are skipped."""
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             backend = ScreenCaptureBackend(fps=30, diff_threshold=0.01)
@@ -267,7 +267,7 @@ class TestScreenCaptureBackendDiffSkipping:
         sct = mock_mss.mss.return_value.__enter__.return_value
         sct.grab.side_effect = alternating_grab
 
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             backend = ScreenCaptureBackend(fps=30, diff_threshold=0.01)
@@ -281,7 +281,7 @@ class TestScreenCaptureBackendDiffSkipping:
 
     async def test_no_diff_threshold_delivers_all(self, mock_mss):
         """With diff_threshold=0 (default), all frames are delivered."""
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             backend = ScreenCaptureBackend(fps=30, diff_threshold=0.0)
@@ -298,7 +298,7 @@ class TestScreenCaptureBackendDiffSkipping:
 class TestScreenCaptureBackendMonitorValidation:
     async def test_invalid_monitor_index_delivers_no_frames(self, mock_mss):
         """Invalid monitor index logs error and delivers no frames."""
-        with patch("roomkit.video.backends.screen._import_mss", return_value=mock_mss):
+        with patch("roomkit_providers.video._screen._import_mss", return_value=mock_mss):
             from roomkit.video.backends.screen import ScreenCaptureBackend
 
             backend = ScreenCaptureBackend(monitor=99, fps=5)

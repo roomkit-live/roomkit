@@ -147,14 +147,14 @@ def require_realtime_client(minimum: str = "0.21.0") -> Generator[None]:
 
 
 @contextmanager
-def require_video_provider(extra: str) -> Generator[None]:
+def require_video_provider(extra: str, *, minimum: str = "0.24.0") -> Generator[None]:
     """Point video users at the matching extra when the adapter is missing."""
     try:
         yield
-    except ModuleNotFoundError as exc:
+    except ImportError as exc:
         if exc.name not in {"roomkit_providers", "roomkit_providers.video"}:
             raise
         raise ImportError(
-            "Video adapters require roomkit-providers>=0.24.0. "
-            f"Run python -m pip install --upgrade 'roomkit-providers[{extra}]>=0.24.0'."
+            f"Video adapters require roomkit-providers>={minimum}. "
+            f"Run python -m pip install --upgrade 'roomkit-providers[{extra}]>={minimum}'."
         ) from exc

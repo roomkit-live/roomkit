@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit.video._callback_tasks import VideoCallbackTasks
 from roomkit.video.ai_integration import setup_realtime_vision
 from roomkit.video.avatar import AvatarProvider, MockAvatarProvider, WebSocketAvatarProvider
 from roomkit.video.backends import (
@@ -83,6 +84,7 @@ __all__ = [
     "AudioVideoBackend",
     "CallVideoBackend",
     "VideoBackend",
+    "VideoCallbackTasks",
     "VideoCapability",
     "VideoChunk",
     "VideoFrame",
@@ -159,7 +161,7 @@ def make_text_frame(
 ) -> VideoFrame:
     """Generate a VideoFrame with centered text on a solid background.
 
-    Requires ``opencv-python-headless`` (``pip install roomkit[local-video]``).
+    Requires ``opencv-python-headless`` (``pip install "roomkit-providers[local-video]>=0.25.0"``).
     """
     from roomkit.video.utils import make_text_frame as _make
 
@@ -169,7 +171,7 @@ def make_text_frame(
 def get_local_video_backend() -> type:
     """Get LocalVideoBackend class (requires opencv-python-headless).
 
-    Install with: ``pip install roomkit[local-video]``
+    Install with: ``pip install "roomkit-providers[local-video]>=0.25.0"``
     """
     from roomkit.video.backends.local import LocalVideoBackend
 

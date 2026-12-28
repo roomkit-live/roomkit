@@ -17,7 +17,7 @@ from roomkit.video.video_frame import VideoFrame
 def cv2(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the optional OpenCV import even in a camera-equipped environment."""
     module = MagicMock(CAP_PROP_FRAME_WIDTH=3, CAP_PROP_FRAME_HEIGHT=4, CAP_PROP_FPS=5)
-    monkeypatch.setattr("roomkit.video.backends.local._import_cv2", lambda: module)
+    monkeypatch.setattr("roomkit_providers.video._local._import_cv2", lambda: module)
     return module
 
 

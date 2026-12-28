@@ -6274,7 +6274,7 @@ Real-time video channels with pluggable processing pipelines, vision AI, bridgin
 ```python
 from roomkit import RoomKit, VideoChannel
 from roomkit.video import MockVisionProvider, VideoPipelineConfig
-from roomkit.video.backends import LocalVideoBackend
+from roomkit_providers.video import LocalVideoBackend
 
 kit = RoomKit()
 video = VideoChannel(
@@ -6348,8 +6348,8 @@ Each provides audio and video on one call.
 | WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit-providers[fastrtc]` |
 | RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
 | SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
-| Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit[local-video]` |
-| Screen | `ScreenCaptureBackend(monitor=1, region=None, fps=5, scale=1.0, diff_threshold=0.0)` | `roomkit[screen-capture]` |
+| Webcam | `LocalVideoBackend(device=0, fps=30, width=640, height=480)` | `roomkit-providers[local-video]>=0.25.0` |
+| Screen | `ScreenCaptureBackend(monitor=1, region=None, fps=5, scale=1.0, diff_threshold=0.0)` | `roomkit-providers[screen-capture]>=0.25.0` |
 | Mock | `MockVideoBackend` | built-in |
 
 `WebSocketVideoBackend` mounts on FastAPI via `mount_websocket_video(app, backend, path=...)` and auto-creates sessions via `set_session_factory()`. Each backend has a `get_*` lazy loader in `roomkit.video` (e.g. `get_sip_video_backend()`).
@@ -6396,7 +6396,7 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Optional Extras
 
-`roomkit-providers[video]>=0.24.0` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
+`roomkit-providers[video]>=0.24.0` (PyAV stages: av, numpy) · `roomkit-providers[local-video]>=0.25.0` (webcam, OpenCV recorder) · `roomkit-providers[screen-capture]>=0.25.0` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
 ---
 
 ConferenceChannel bridges an external SFU conference into a RoomKit room. The SFU carries all human-to-human media; RoomKit joins as a single bot participant for transcription, AI voice, recording, and speech-to-speech — it never proxies human media (RFC §12.10).

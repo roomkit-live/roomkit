@@ -6240,6 +6240,11 @@
   "roomkit.video.VideoBridgeConfig": {
     "__init__": ["def", "enabled=True", "max_participants=10", "forwarding_strategy='forward'", "keyframe_interval_s=5.0", "keyframe_wait_s=1.0"]
   },
+  "roomkit.video.VideoCallbackTasks": {
+    "__init__": ["def"],
+    "drain": ["async def"],
+    "start": ["def", "notify"]
+  },
   "roomkit.video.VideoCapability": {
     "BANDWIDTH_ESTIMATION": ["member", "16"],
     "NONE": ["member", "0"],

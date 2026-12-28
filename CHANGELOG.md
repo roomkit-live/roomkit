@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Webcam and screen capture
+
+- Import `LocalVideoBackend` and `ScreenCaptureBackend` from
+  `roomkit_providers.video`. The `local-video` and `screen-capture` extras
+  install the corresponding providers starting at 0.25.0. Old class
+  imports warn and will be removed in a future release.
+- Screen capture keeps the session timeline on resume and reports a lost
+  monitor once. Scaling accepts fractional sizes and frame comparisons
+  sample all three color channels.
+- Backend authors can use `roomkit.video.VideoCallbackTasks` to wait for
+  disconnect callbacks at shutdown, including listeners that close RoomKit.
+
 ### Video codecs and recording
 
 - Install `roomkit-providers[video]>=0.24.0` for PyAV or

@@ -48,7 +48,7 @@ __all__ = [
 def get_screen_capture_backend() -> type:
     """Get ScreenCaptureBackend class (requires mss).
 
-    Install with: ``pip install roomkit[screen-capture]``
+    Install with: ``pip install "roomkit-providers[screen-capture]>=0.25.0"``
     """
     from roomkit.video.backends.screen import ScreenCaptureBackend
 
@@ -98,6 +98,8 @@ def get_websocket_video_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        "LocalVideoBackend": "roomkit_providers.video.LocalVideoBackend",
+        "ScreenCaptureBackend": "roomkit_providers.video.ScreenCaptureBackend",
         "FastRTCVideoBackend": "roomkit_providers.voice.FastRTCVideoBackend",
         "mount_fastrtc_av": "roomkit_providers.voice.mount_fastrtc_av",
         "SIPVideoBackend": "roomkit_providers.voice.SIPVideoBackend",

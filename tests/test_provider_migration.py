@@ -15,6 +15,10 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit.video.backends", "LocalVideoBackend", "video", "LocalVideoBackend"),
+        ("roomkit.video.backends.local", "LocalVideoBackend", "video", "LocalVideoBackend"),
+        ("roomkit.video.backends", "ScreenCaptureBackend", "video", "ScreenCaptureBackend"),
+        ("roomkit.video.backends.screen", "ScreenCaptureBackend", "video", "ScreenCaptureBackend"),
         ("roomkit.video.pipeline.encoder.pyav", "PyAVVideoEncoder", "video", "PyAVVideoEncoder"),
         ("roomkit.video.pipeline.encoder", "PyAVVideoEncoder", "video", "PyAVVideoEncoder"),
         ("roomkit.video.pipeline.decoder.pyav", "PyAVVideoDecoder", "video", "PyAVVideoDecoder"),

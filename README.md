@@ -428,7 +428,7 @@ Inbound:   Backend → [Decoder] → [Resizer] → [Transforms...] → [Filters.
 
 All stages are optional — configure only what you need.
 
-Import codecs and recorders from `roomkit_providers.video`. Install
+Import webcam and screen sources, codecs and recorders from `roomkit_providers.video`. Install
 `roomkit-providers[video]>=0.24.0` for PyAV or
 `roomkit-providers[local-video]>=0.24.0` for the OpenCV recorder.
 
@@ -467,8 +467,8 @@ video = VideoChannel(
 |---------|------|------------|
 | `SIPVideoBackend` | SIP A/V calls (VP9/H.264/VP8) | `roomkit-providers[sip]` |
 | `RTPVideoBackend` | Raw RTP video transport | `roomkit-providers[rtp]` |
-| `LocalVideoBackend` | Webcam capture (OpenCV) | `roomkit[local-video]` |
-| `ScreenCaptureBackend` | Screen capture (mss) | `roomkit[screen-capture]` |
+| `LocalVideoBackend` | Webcam capture (OpenCV) | `roomkit-providers[local-video]>=0.25.0` |
+| `ScreenCaptureBackend` | Screen capture (mss) | `roomkit-providers[screen-capture]>=0.25.0` |
 
 ### Talking avatars
 
