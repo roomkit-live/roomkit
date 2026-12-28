@@ -98,7 +98,7 @@ def _make_raw_frame(
 class TestOpenCVVideoRecorderInit:
     def test_name(self) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -113,7 +113,7 @@ class TestOpenCVVideoRecorderInit:
 
     def test_import_error_raised(self) -> None:
         """_import_cv2 should raise clear ImportError when cv2 is missing."""
-        from roomkit.video.recorder.opencv import _import_cv2
+        from roomkit_providers.video._opencv import _import_cv2
 
         with (
             patch.dict("sys.modules", {"cv2": None}),
@@ -129,7 +129,7 @@ class TestOpenCVVideoRecorderInit:
 class TestStartRecording:
     def test_start_returns_handle(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -144,7 +144,7 @@ class TestStartRecording:
     @pytest.mark.parametrize(("asked", "used"), [("auto", "mp4v"), ("XVID", "XVID")])
     def test_start_picks_the_codec(self, tmp_path: Any, asked: str, used: str) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -156,7 +156,7 @@ class TestStartRecording:
 
     def test_start_creates_lazy_writer(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -175,7 +175,7 @@ class TestStartRecording:
 class TestStopRecording:
     def test_stop_unknown_handle_returns_empty_result(self) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -187,7 +187,7 @@ class TestStopRecording:
 
     def test_stop_releases_writer(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -210,7 +210,7 @@ class TestStopRecording:
     def test_stop_with_no_writer(self, tmp_path: Any) -> None:
         """Stop when writer was never created (no frames written)."""
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -225,7 +225,7 @@ class TestStopRecording:
 
     def test_stop_returns_correct_format(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -243,7 +243,7 @@ class TestStopRecording:
 class TestTapFrame:
     def test_tap_frame_unknown_handle_does_nothing(self) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -254,7 +254,7 @@ class TestTapFrame:
 
     def test_tap_frame_creates_writer_on_first_frame(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -270,7 +270,7 @@ class TestTapFrame:
 
     def test_tap_frame_rgb_converts_and_writes(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -285,7 +285,7 @@ class TestTapFrame:
 
     def test_tap_frame_bgr_writes_directly(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -300,7 +300,7 @@ class TestTapFrame:
     def test_tap_frame_encoded_codec_skipped(self, tmp_path: Any) -> None:
         """Encoded frames (h264, vp8, etc.) cannot be written by VideoWriter."""
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -320,7 +320,7 @@ class TestTapFrame:
     def test_tap_frame_writer_open_fails(self, tmp_path: Any) -> None:
         """When VideoWriter.isOpened() returns False, writer is set to None."""
         fake_cv2 = _FakeCV2(writer_opens=False)
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -341,7 +341,7 @@ class TestTapFrame:
 class TestClose:
     def test_close_releases_all_writers(self, tmp_path: Any) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -368,7 +368,7 @@ class TestClose:
 
     def test_close_with_no_active_recordings(self) -> None:
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()
@@ -378,7 +378,7 @@ class TestClose:
     def test_close_with_lazy_writer_none(self, tmp_path: Any) -> None:
         """Close when a recording was started but no frame was written."""
         fake_cv2 = _FakeCV2()
-        with patch("roomkit.video.recorder.opencv._import_cv2", return_value=fake_cv2):
+        with patch("roomkit_providers.video._opencv._import_cv2", return_value=fake_cv2):
             from roomkit.video.recorder.opencv import OpenCVVideoRecorder
 
             recorder = OpenCVVideoRecorder()

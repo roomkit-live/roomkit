@@ -428,6 +428,10 @@ Inbound:   Backend → [Decoder] → [Resizer] → [Transforms...] → [Filters.
 
 All stages are optional — configure only what you need.
 
+Import codecs and recorders from `roomkit_providers.video`. Install
+`roomkit-providers[video]>=0.24.0` for PyAV or
+`roomkit-providers[local-video]>=0.24.0` for the OpenCV recorder.
+
 | Stage | Role | Implementations |
 |-------|------|-----------------|
 | Decoder | Encoded → raw pixels | PyAV (H.264, VP9, VP8) |

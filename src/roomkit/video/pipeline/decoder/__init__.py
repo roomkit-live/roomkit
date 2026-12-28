@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video.pipeline.decoder.base import VideoDecoderProvider
 from roomkit.video.pipeline.decoder.mock import MockVideoDecoderProvider
 
@@ -20,3 +21,11 @@ __all__ = [
     "PyAVVideoDecoder",
     "VideoDecoderProvider",
 ]
+
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "PyAVVideoDecoder": "roomkit_providers.video.PyAVVideoDecoder",
+    },
+)

@@ -363,7 +363,7 @@ class _CountedDecoding:
 @pytest.fixture
 def counted(monkeypatch: pytest.MonkeyPatch) -> _CountedDecoding:
     counted = _CountedDecoding()
-    monkeypatch.setattr("roomkit.recorder.pyav.import_av", lambda: counted)
+    monkeypatch.setattr("roomkit_providers.video._media.import_av", lambda: counted)
     return counted
 
 
@@ -1041,7 +1041,7 @@ class TestDeclaredAudioFormat:
 
 class TestComputePts:
     def test_monotonic_with_timestamp(self) -> None:
-        from roomkit.recorder._pyav_mux import compute_pts
+        from roomkit_providers.video._pyav_mux import compute_pts
 
         pts = compute_pts(1000.0, 1000.0, 24000, -1, 0)
         assert pts == 0
@@ -1050,14 +1050,14 @@ class TestComputePts:
 
     def test_monotonic_fallback(self) -> None:
         """Fallback PTS must also enforce monotonicity."""
-        from roomkit.recorder._pyav_mux import compute_pts
+        from roomkit_providers.video._pyav_mux import compute_pts
 
         # last_pts=5000, fallback_pts=3840 → must return 5001, not 3840
         pts = compute_pts(None, 0.0, 24000, 5000, 3840)
         assert pts == 5001
 
     def test_jitter_clamped(self) -> None:
-        from roomkit.recorder._pyav_mux import compute_pts
+        from roomkit_providers.video._pyav_mux import compute_pts
 
         # Timestamp jitter could produce a lower PTS than last_pts
         pts = compute_pts(1019.0, 1000.0, 24000, 480, 480)

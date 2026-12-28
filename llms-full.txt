@@ -6307,8 +6307,8 @@ Inbound frames are `VideoFrame` dataclasses: `data: bytes`, `codec="h264"`, `wid
 Inbound order: `[Decoder] -> [Resizer] -> [Transforms...] -> [Filters...] -> taps/bridge/vision`. All stages optional; decoder, resizer, and vision are singular, transforms and filters are chained lists. Vision runs async on its own throttled schedule; the rest is synchronous per-frame.
 
 ```python
-from roomkit.video.pipeline.decoder import PyAVVideoDecoder
-from roomkit.video.pipeline.resizer import PyAVVideoResizer
+from roomkit_providers.video import PyAVVideoDecoder
+from roomkit_providers.video import PyAVVideoResizer
 
 pipeline = VideoPipelineConfig(
     decoder=PyAVVideoDecoder(output_format="rgb24"),
@@ -6396,7 +6396,7 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Optional Extras
 
-`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
+`roomkit-providers[video]>=0.24.0` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
 ---
 
 ConferenceChannel bridges an external SFU conference into a RoomKit room. The SFU carries all human-to-human media; RoomKit joins as a single bot participant for transcription, AI voice, recording, and speech-to-speech — it never proxies human media (RFC §12.10).

@@ -11,9 +11,12 @@ import pytest
 av = pytest.importorskip("av", reason="av (PyAV) not installed")
 np = pytest.importorskip("numpy", reason="numpy not installed")
 
+from roomkit_providers.video._recorder import _pick_codec  # noqa: E402
+
+from roomkit.recorder.base import safe_filename  # noqa: E402
 from roomkit.video.base import VideoSession  # noqa: E402
-from roomkit.video.recorder.base import VideoRecordingConfig, safe_filename  # noqa: E402
-from roomkit.video.recorder.pyav import PyAVVideoRecorder, _pick_codec  # noqa: E402
+from roomkit.video.recorder.base import VideoRecordingConfig  # noqa: E402
+from roomkit.video.recorder.pyav import PyAVVideoRecorder  # noqa: E402
 from roomkit.video.video_frame import VideoFrame  # noqa: E402
 
 
@@ -125,7 +128,7 @@ class TestPyAVVideoRecorder:
         from types import SimpleNamespace
         from typing import Any
 
-        import roomkit.video.recorder.pyav as provider
+        import roomkit_providers.video._recorder as provider
 
         # Simulate a build listing NVENC on a machine without a usable device.
         monkeypatch.setattr(provider, "_pick_codec", lambda *_: "h264_nvenc")

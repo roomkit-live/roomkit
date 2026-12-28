@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Video codecs and recording
+
+- Install `roomkit-providers[video]>=0.24.0` for PyAV or
+  `roomkit-providers[local-video]>=0.24.0` for OpenCV. The SDK extras install
+  these packages too. The six former imports issue a removal warning.
+  [Update imports](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#video-codecs-and-recording)
+  while keeping session, frame and recording configuration types in RoomKit.
+- OpenCV recording paths include a recording ID. PyAV camera recordings
+  reject playlists to keep all media in one file.
+
 ### Realtime providers
 
 - Import Rime Prism and PersonaPlex from `roomkit_providers.realtime.rime`

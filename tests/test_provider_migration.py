@@ -15,6 +15,18 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit.video.pipeline.encoder.pyav", "PyAVVideoEncoder", "video", "PyAVVideoEncoder"),
+        ("roomkit.video.pipeline.encoder", "PyAVVideoEncoder", "video", "PyAVVideoEncoder"),
+        ("roomkit.video.pipeline.decoder.pyav", "PyAVVideoDecoder", "video", "PyAVVideoDecoder"),
+        ("roomkit.video.pipeline.decoder", "PyAVVideoDecoder", "video", "PyAVVideoDecoder"),
+        ("roomkit.video.pipeline.resizer.pyav", "PyAVVideoResizer", "video", "PyAVVideoResizer"),
+        ("roomkit.video.pipeline.resizer", "PyAVVideoResizer", "video", "PyAVVideoResizer"),
+        ("roomkit.video.recorder.pyav", "PyAVVideoRecorder", "video", "PyAVVideoRecorder"),
+        ("roomkit.video.recorder", "PyAVVideoRecorder", "video", "PyAVVideoRecorder"),
+        ("roomkit.video.recorder.opencv", "OpenCVVideoRecorder", "video", "OpenCVVideoRecorder"),
+        ("roomkit.video.recorder", "OpenCVVideoRecorder", "video", "OpenCVVideoRecorder"),
+        ("roomkit.recorder.pyav", "PyAVMediaRecorder", "video", "PyAVMediaRecorder"),
+        ("roomkit.recorder", "PyAVMediaRecorder", "video", "PyAVMediaRecorder"),
         (
             "roomkit.voice.realtime.rime",
             "RimeRealtimeConfig",
@@ -464,8 +476,20 @@ def test_migrated_export_names_the_replacement(
         assert f"{config}({arguments})" in message
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
-    if module.startswith("tts.") or old.startswith(
-        ("AzureMAISTT", "MetaSTT", "DeepgramSTT", "GradiumSTT", "Qwen3ASR", "RimeSTT", "Voxtral")
+    if (
+        module == "video"
+        or module.startswith("tts.")
+        or old.startswith(
+            (
+                "AzureMAISTT",
+                "MetaSTT",
+                "DeepgramSTT",
+                "GradiumSTT",
+                "Qwen3ASR",
+                "RimeSTT",
+                "Voxtral",
+            )
+        )
     ):
         assert exported is getattr(importlib.import_module(f"roomkit_providers.{module}"), new)
     elif old.startswith("SQLite"):

@@ -11,6 +11,10 @@ from typing import Any
 
 import pytest
 
+# The modules themselves, only to inject faults into what they wrap.
+from roomkit_providers.video import _opencv as opencv_recorder
+from roomkit_providers.video import _recorder as pyav_recorder
+
 from roomkit import (
     RoomKit,
     VideoChannel,
@@ -25,10 +29,6 @@ from roomkit.video.recorder import (
     VideoRecorder,
     VideoRecordingConfig,
 )
-
-# The modules themselves, only to inject faults into what they wrap.
-from roomkit.video.recorder import opencv as opencv_recorder
-from roomkit.video.recorder import pyav as pyav_recorder
 from roomkit.voice.pipeline import RecordingEncryption
 
 

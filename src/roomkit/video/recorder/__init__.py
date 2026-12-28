@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video.recorder.base import (
     VideoRecorder,
     VideoRecordingConfig,
@@ -51,3 +52,12 @@ __all__ = [
     "get_opencv_recorder",
     "get_pyav_recorder",
 ]
+
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "PyAVVideoRecorder": "roomkit_providers.video.PyAVVideoRecorder",
+        "OpenCVVideoRecorder": "roomkit_providers.video.OpenCVVideoRecorder",
+    },
+)
