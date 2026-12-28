@@ -5037,6 +5037,7 @@ all = [
     { name = "websockets" },
 ]
 anam = [
+    { name = "av" },
     { name = "roomkit-providers", extra = ["anam"] },
 ]
 anthropic = [
@@ -5341,6 +5342,7 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.29" },
     { name = "av", marker = "extra == 'all'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'all'", specifier = ">=12.0.0,!=19.1.0" },
+    { name = "av", marker = "extra == 'anam'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'fastrtc'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'rnnoise'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'video'", specifier = ">=12.0.0,!=19.1.0" },
