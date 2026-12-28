@@ -11,8 +11,8 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+import roomkit_providers.anam.avatar as anam_avatar
 
-import roomkit.providers.anam.avatar as anam_avatar
 from roomkit.providers.anam.avatar import AnamAvatarProvider
 from roomkit.providers.anam.config import AnamConfig
 from tests.private_module import load_private_copy
@@ -189,7 +189,7 @@ class TestAnamAvatarProvider:
         mock_anam = _build_mock_anam()
         fakes = {"anam": mock_anam}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.providers.anam.avatar", fakes)
+            mod = load_private_copy("roomkit_providers.anam.avatar", fakes)
 
             provider = mod.AnamAvatarProvider(self._make_config())
             assert provider.name == "anam-cloud"
@@ -201,7 +201,7 @@ class TestAnamAvatarProvider:
         mock_anam = _build_mock_anam()
         fakes = {"anam": mock_anam}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.providers.anam.avatar", fakes)
+            mod = load_private_copy("roomkit_providers.anam.avatar", fakes)
 
             provider = mod.AnamAvatarProvider(self._make_config(), video_fps=30)
             assert provider.fps == 30
@@ -210,7 +210,7 @@ class TestAnamAvatarProvider:
         mock_anam = _build_mock_anam()
         fakes = {"anam": mock_anam}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.providers.anam.avatar", fakes)
+            mod = load_private_copy("roomkit_providers.anam.avatar", fakes)
 
             provider = mod.AnamAvatarProvider(self._make_config())
             cb = MagicMock()
@@ -442,7 +442,7 @@ class TestAnamAvatarProvider:
         await provider.start(b"")
         sessions.fail_close = True
 
-        with caplog.at_level("WARNING", logger="roomkit.providers.anam"):
+        with caplog.at_level("WARNING", logger="roomkit_providers.anam"):
             await provider.stop()
             await provider.stop()
 
@@ -533,7 +533,7 @@ class TestAnamAvatarProvider:
         mock_anam = _build_mock_anam()
         fakes = {"anam": mock_anam}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.providers.anam.avatar", fakes)
+            mod = load_private_copy("roomkit_providers.anam.avatar", fakes)
 
             provider = mod.AnamAvatarProvider(self._make_config())
             result = provider.feed_audio(b"\x00" * 100)

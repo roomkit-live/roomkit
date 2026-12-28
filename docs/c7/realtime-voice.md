@@ -47,7 +47,9 @@ on the provider to observe its boundaries.
 | Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit-providers>=0.22.0` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
 | Qwen Audio Live | `QwenLiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
-| Rime Prism | `RimeRealtimeProvider` | `roomkit[rime]` | English speech-to-speech, native turn detection and function tools |
+| PersonaPlex | `PersonaPlexRealtimeProvider` | `roomkit-providers>=0.23.0` | Self-hosted speech with native Opus |
+| Anam | `AnamRealtimeProvider` | `roomkit-providers[anam]>=0.23.0` | WebRTC audio and avatar video |
+| Rime Prism | `RimeRealtimeProvider` | `roomkit-providers>=0.23.0` | English speech-to-speech, native turn detection and function tools |
 
 ```python
 # OpenAI Realtime
@@ -105,7 +107,7 @@ Instructions, assistant lines and silent injections return `not_sent`.
 ### Rime Prism
 
 ```python
-from roomkit.voice.realtime import RimeRealtimeConfig, RimeRealtimeProvider
+from roomkit_providers.realtime.rime import RimeRealtimeConfig, RimeRealtimeProvider
 
 provider = RimeRealtimeProvider(RimeRealtimeConfig(api_key="...", voice_id="astra"))
 realtime = RealtimeVoiceChannel(
@@ -130,7 +132,7 @@ are fixed at setup. Temperature, client endpointing, preserved context and
 automatic reconnect are unavailable. `full_duplex` is false because Prism
 exposes turn boundaries and native tools. The microphone/speaker example
 `roomkit-examples/python/realtime/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
-`roomkit[rime] roomkit-providers[local-audio,webrtc-aec]>=0.16.0`. The backend resamples its playback
+`roomkit-providers[local-audio,webrtc-aec]>=0.23.0`. The backend resamples its playback
 reference from 24 to 16 kHz. Add the `console` extra and set `CONSOLE=1` to
 enable the voice dashboard; it closes with the session. Without AEC the
 example mutes capture during playback;

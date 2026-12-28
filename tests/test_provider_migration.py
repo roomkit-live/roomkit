@@ -16,6 +16,60 @@ import pytest
     ("package", "old", "module", "new"),
     [
         (
+            "roomkit.voice.realtime.rime",
+            "RimeRealtimeConfig",
+            "realtime.rime",
+            "RimeRealtimeConfig",
+        ),
+        ("roomkit.voice.realtime", "RimeRealtimeConfig", "realtime.rime", "RimeRealtimeConfig"),
+        (
+            "roomkit.voice.realtime.rime",
+            "RimeRealtimeProvider",
+            "realtime.rime",
+            "RimeRealtimeProvider",
+        ),
+        (
+            "roomkit.voice.realtime",
+            "RimeRealtimeProvider",
+            "realtime.rime",
+            "RimeRealtimeProvider",
+        ),
+        (
+            "roomkit.providers.personaplex.config",
+            "PersonaPlexConfig",
+            "realtime.personaplex",
+            "PersonaPlexConfig",
+        ),
+        (
+            "roomkit.providers.personaplex",
+            "PersonaPlexConfig",
+            "realtime.personaplex",
+            "PersonaPlexConfig",
+        ),
+        (
+            "roomkit.providers.personaplex.realtime",
+            "PersonaPlexRealtimeProvider",
+            "realtime.personaplex",
+            "PersonaPlexRealtimeProvider",
+        ),
+        (
+            "roomkit.providers.personaplex",
+            "PersonaPlexRealtimeProvider",
+            "realtime.personaplex",
+            "PersonaPlexRealtimeProvider",
+        ),
+        ("roomkit.providers.anam.config", "AnamConfig", "anam", "AnamConfig"),
+        ("roomkit.providers.anam", "AnamConfig", "anam", "AnamConfig"),
+        ("roomkit.providers.anam.avatar", "AnamAvatarProvider", "anam", "AnamAvatarProvider"),
+        ("roomkit.providers.anam", "AnamAvatarProvider", "anam", "AnamAvatarProvider"),
+        (
+            "roomkit.providers.anam.realtime",
+            "AnamRealtimeProvider",
+            "anam",
+            "AnamRealtimeProvider",
+        ),
+        ("roomkit.providers.anam", "AnamRealtimeProvider", "anam", "AnamRealtimeProvider"),
+        (
             "roomkit.providers.deepgram",
             "DeepgramAgentConfig",
             "realtime.deepgram",
@@ -393,9 +447,16 @@ def test_migrated_export_names_the_replacement(
     else:
         assert callable(exported)
     message = str(caught[0].message)
-    if module.startswith("realtime.") and old.endswith("Provider"):
+    if module == "anam":
+        assert "roomkit-providers[anam]>=0.23.0" in message
+    if old == "PersonaPlexRealtimeProvider":
+        assert "roomkit-providers>=0.23.0" in message
+        assert "PersonaPlexConfig(server_url=...)" in message
+    elif module.startswith("realtime.") and old.endswith("Provider"):
         config = old.removesuffix("Provider") + "Config"
         minimum = "0.22.0" if module in {"realtime.elevenlabs", "realtime.deepgram"} else "0.21.0"
+        if module == "realtime.rime":
+            minimum = "0.23.0"
         assert f"roomkit-providers>={minimum}" in message
         arguments = (
             "api_key=..., agent_id=..." if module == "realtime.elevenlabs" else "api_key=..."

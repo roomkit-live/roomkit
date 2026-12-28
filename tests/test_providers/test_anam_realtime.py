@@ -35,7 +35,7 @@ def _load_provider():
         "av": fake_av,
         "numpy": fake_np,
     }
-    mod = load_private_copy("roomkit.providers.anam.realtime", mods)
+    mod = load_private_copy("roomkit_providers.anam.realtime", mods)
     # Reset the lazy-loaded globals so _ensure_deps succeeds
     mod._anam_mod = fake_anam
     mod._np = fake_np

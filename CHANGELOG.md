@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Realtime providers
+
+- Import Rime Prism and PersonaPlex from `roomkit_providers.realtime.rime`
+  and `roomkit_providers.realtime.personaplex` with `roomkit-providers>=0.23.0`.
+  Pass a `PersonaPlexConfig` to the native client. Install the `anam` extra
+  and import `roomkit_providers.anam` for WebRTC sessions and avatars.
+  The previous imports warn before removal. See the
+  [migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md#prism-personaplex-and-anam).
+
+
 ### Breaking changes
 
 - Install `roomkit-providers[fastrtc]>=0.19.0` for browser calls. Import

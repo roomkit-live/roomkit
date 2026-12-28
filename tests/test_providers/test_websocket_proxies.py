@@ -27,13 +27,13 @@ from unittest.mock import MagicMock
 import pytest
 import websockets.asyncio.client
 from pydantic import SecretStr
+from roomkit_providers.anam import avatar as anam_avatar
+from roomkit_providers.anam import realtime as anam_realtime
 from websockets.exceptions import InvalidProxy
 
 from roomkit.models.delivery import InboundMessage, InboundResult
 from roomkit.providers._url_refusal import masking_url_refusal_on_entry
 from roomkit.providers.anam import AnamAvatarProvider, AnamConfig, AnamRealtimeProvider
-from roomkit.providers.anam import avatar as anam_avatar
-from roomkit.providers.anam import realtime as anam_realtime
 from roomkit.providers.deepgram import DeepgramAgentConfig, DeepgramAgentProvider
 from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
 from roomkit.providers.gemini import GeminiLiveProvider

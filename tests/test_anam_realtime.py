@@ -58,7 +58,7 @@ class _MockAnamSession:
     async def talk(self, content: str) -> None:
         self.spoken.append(content)
 
-    def interrupt(self) -> None:
+    async def interrupt(self) -> None:
         self.interrupted = True
 
     def close(self) -> None:
@@ -194,7 +194,8 @@ class TestAnamRealtimeProviderConnect:
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
             # Reset lazy-loaded modules
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
+
             from roomkit.providers.anam.realtime import AnamRealtimeProvider
 
             _mod._anam_mod = None
@@ -221,7 +222,7 @@ class TestAnamRealtimeProviderConnect:
         session: VoiceSession,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -246,7 +247,7 @@ class TestAnamRealtimeProviderConnect:
         session: VoiceSession,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -267,7 +268,7 @@ class TestAnamRealtimeProviderConnect:
         session: VoiceSession,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -289,7 +290,7 @@ class TestAnamRealtimeProviderConnect:
         session: VoiceSession,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -313,7 +314,7 @@ class TestAnamConsumeLoops:
     ) -> None:
         pytest.importorskip("numpy")
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -346,7 +347,7 @@ class TestAnamConsumeLoops:
     ) -> None:
         pytest.importorskip("numpy")
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -379,7 +380,7 @@ class TestAnamFormatConversion:
 
         pytest.importorskip("numpy")
         with patch.dict(sys.modules, {"anam": _make_mock_anam_module()}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -396,7 +397,7 @@ class TestAnamFormatConversion:
     def test_av_video_to_frame(self) -> None:
         pytest.importorskip("numpy")
         with patch.dict(sys.modules, {"anam": _make_mock_anam_module()}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -419,7 +420,7 @@ class TestAnamProviderClose:
         config: AnamConfig,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
 
             _mod._anam_mod = None
             _mod._np = None
@@ -454,8 +455,7 @@ class TestAnamProviderClose:
 def _ensure_np() -> None:
     """Force numpy lazy-load in the anam module."""
     import numpy as np
-
-    import roomkit.providers.anam.realtime as _mod
+    import roomkit_providers.anam.realtime as _mod
 
     _mod._np = np
 
@@ -476,7 +476,8 @@ class TestAnamDisconnectIsBounded:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with patch.dict(sys.modules, {"anam": anam_module}):
-            import roomkit.providers.anam.realtime as _mod
+            import roomkit_providers.anam.realtime as _mod
+
             from roomkit.providers.anam.realtime import AnamRealtimeProvider
 
             _mod._anam_mod = None
@@ -491,7 +492,7 @@ class TestAnamDisconnectIsBounded:
 
             with (
                 patch.object(_mod, "CLOSE_TIMEOUT_S", 0.01),
-                caplog.at_level("WARNING", logger="roomkit.providers.anam.realtime"),
+                caplog.at_level("WARNING", logger="roomkit_providers.anam.realtime"),
             ):
                 await asyncio.wait_for(provider.disconnect(session), timeout=2)
 

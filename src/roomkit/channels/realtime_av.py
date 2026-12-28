@@ -45,7 +45,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
 
     Example::
 
-        from roomkit.providers.anam import AnamConfig, AnamRealtimeProvider
+        from roomkit_providers.anam import AnamConfig, AnamRealtimeProvider
 
         provider = AnamRealtimeProvider(AnamConfig(api_key="ak-..."))
         channel = RealtimeAudioVideoChannel(

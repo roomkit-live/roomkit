@@ -126,7 +126,8 @@ pip install "roomkit-providers[smart-turn]>=0.14.0"   # ML-based turn detection
 ### Realtime Voice (Speech-to-Speech)
 
 ```bash
-pip install "roomkit-providers>=0.22.0"    # Deepgram Voice Agent and ElevenLabs Agents
+pip install "roomkit-providers>=0.23.0"    # Rime Prism, PersonaPlex, Deepgram and ElevenLabs
+pip install "roomkit-providers[anam]>=0.23.0"  # Anam WebRTC and avatar
 pip install "roomkit-providers>=0.21.0"    # OpenAI Realtime, GPT-Live, Gemini Live, Qwen Audio Live and xAI Grok
 ```
 
@@ -5947,7 +5948,9 @@ on the provider to observe its boundaries.
 | Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit-providers>=0.22.0` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
 | Qwen Audio Live | `QwenLiveProvider` | `roomkit-providers>=0.21.0` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
-| Rime Prism | `RimeRealtimeProvider` | `roomkit[rime]` | English speech-to-speech, native turn detection and function tools |
+| PersonaPlex | `PersonaPlexRealtimeProvider` | `roomkit-providers>=0.23.0` | Self-hosted speech with native Opus |
+| Anam | `AnamRealtimeProvider` | `roomkit-providers[anam]>=0.23.0` | WebRTC audio and avatar video |
+| Rime Prism | `RimeRealtimeProvider` | `roomkit-providers>=0.23.0` | English speech-to-speech, native turn detection and function tools |
 
 ```python
 # OpenAI Realtime
@@ -6005,7 +6008,7 @@ Instructions, assistant lines and silent injections return `not_sent`.
 ### Rime Prism
 
 ```python
-from roomkit.voice.realtime import RimeRealtimeConfig, RimeRealtimeProvider
+from roomkit_providers.realtime.rime import RimeRealtimeConfig, RimeRealtimeProvider
 
 provider = RimeRealtimeProvider(RimeRealtimeConfig(api_key="...", voice_id="astra"))
 realtime = RealtimeVoiceChannel(
@@ -6030,7 +6033,7 @@ are fixed at setup. Temperature, client endpointing, preserved context and
 automatic reconnect are unavailable. `full_duplex` is false because Prism
 exposes turn boundaries and native tools. The microphone/speaker example
 `roomkit-examples/python/realtime/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
-`roomkit[rime] roomkit-providers[local-audio,webrtc-aec]>=0.16.0`. The backend resamples its playback
+`roomkit-providers[local-audio,webrtc-aec]>=0.23.0`. The backend resamples its playback
 reference from 24 to 16 kHz. Add the `console` extra and set `CONSOLE=1` to
 enable the voice dashboard; it closes with the session. Without AEC the
 example mutes capture during playback;
@@ -6389,11 +6392,11 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Avatars
 
-`AvatarProvider` (`roomkit.video.avatar`) generates lip-synced video from TTS audio on `AudioVideoChannel`: `MuseTalkAvatarProvider` (local GPU), `WebSocketAvatarProvider` (remote inference), `MockAvatarProvider`. Pair with `avatar_encoder=PyAVVideoEncoder(...)` for RTP/SIP output. Cloud avatar A/V (Anam) uses `RealtimeAudioVideoChannel` instead.
+`AvatarProvider` (`roomkit.video.avatar`) generates lip-synced video from TTS audio on `AudioVideoChannel`: `MuseTalkAvatarProvider` (local GPU), `WebSocketAvatarProvider` (remote inference), `MockAvatarProvider`. Pair with `avatar_encoder=PyAVVideoEncoder(...)` for RTP/SIP output. For cloud avatars, use `roomkit_providers.anam.AnamAvatarProvider` with external TTS or `AnamRealtimeProvider` on a `RealtimeAudioVideoChannel`.
 
 ## Optional Extras
 
-`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`[anam]` (transports / cloud avatar).
+`roomkit[video]` (PyAV stages: av, numpy) · `[local-video]` (webcam, effects, OpenCV recorder) · `[screen-capture]` (mss) · `[screen-input]` (pyautogui) · `[yolo]` (ultralytics) · `[mediapipe]` · `[video-overlay]` (Pillow) · `roomkit-providers[fastrtc]`/`roomkit-providers[rtp]`/`roomkit-providers[sip]`/`roomkit-providers[anam]>=0.23.0` (transports / cloud avatar).
 ---
 
 ConferenceChannel bridges an external SFU conference into a RoomKit room. The SFU carries all human-to-human media; RoomKit joins as a single bot participant for transcription, AI voice, recording, and speech-to-speech — it never proxies human media (RFC §12.10).

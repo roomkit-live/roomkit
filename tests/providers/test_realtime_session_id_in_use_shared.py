@@ -29,9 +29,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
+from roomkit_providers.anam import realtime as anam_realtime
 
 from roomkit.core.exceptions import RoomKitError
-from roomkit.providers.anam import realtime as anam_realtime
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
@@ -376,7 +376,7 @@ class _AnamSession:
     async def talk(self, content: str) -> None:
         self.sent.append(content)
 
-    def interrupt(self) -> None:
+    async def interrupt(self) -> None:
         self.sent.append("interrupt")
 
     async def _frames(self) -> Any:

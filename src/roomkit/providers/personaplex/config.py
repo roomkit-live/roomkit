@@ -1,30 +1,14 @@
-"""NVIDIA PersonaPlex provider configuration."""
+"""Compatibility imports for realtime.personaplex."""
 
-from __future__ import annotations
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
+from roomkit._provider_migration import require_realtime_client as _require_realtime_client
 
-from pydantic import BaseModel
+with _require_realtime_client("0.23.0"):
+    from roomkit_providers.realtime._compat.personaplex.config import PersonaPlexConfig
 
+__all__ = ["PersonaPlexConfig"]
 
-class PersonaPlexConfig(BaseModel):
-    """Configuration for the PersonaPlex Realtime provider.
-
-    PersonaPlex is a self-hosted speech-to-speech model from NVIDIA.
-    It requires a running PersonaPlex server (GPU recommended: A100/H100).
-
-    Attributes:
-        server_url: WebSocket URL of the PersonaPlex server.
-        ssl_verify: Whether to verify SSL certificates. Defaults to True
-            (secure). Set to False **only** for local development against
-            self-signed certificates — production deployments must keep
-            verification enabled.
-        default_voice_prompt: Default voice prompt file (e.g. ``NATF2.pt``).
-            Can be overridden per-session via the ``voice`` parameter.
-        response_end_timeout: Seconds of silence after the last audio/text
-            token before firing the ``response_end`` callback.
-    """
-
-    server_url: str = "wss://localhost:8998/api/chat"
-    ssl_verify: bool = True
-    default_voice_prompt: str = "NATF2.pt"
-    response_end_timeout: float = 1.0
-    seed: int = -1
+_deprecate_provider_exports(
+    globals(),
+    {name: f"roomkit_providers.realtime.personaplex.{name}" for name in __all__},
+)

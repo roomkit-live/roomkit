@@ -10,6 +10,18 @@ from typing import Any
 
 
 def _connection_note(name: str) -> str:
+    if name == "PersonaPlexRealtimeProvider":
+        return (
+            " Install roomkit-providers>=0.23.0 and pass "
+            "PersonaPlexConfig(server_url=...) to the provider."
+        )
+    if name == "RimeRealtimeProvider":
+        return (
+            " Install roomkit-providers>=0.23.0 and pass "
+            "RimeRealtimeConfig(api_key=...) to the provider."
+        )
+    if name in {"AnamConfig", "AnamAvatarProvider", "AnamRealtimeProvider"}:
+        return " Install roomkit-providers[anam]>=0.23.0."
     if name in {"DeepgramAgentProvider", "ElevenLabsRealtimeProvider"}:
         config = name.removesuffix("Provider") + "Config"
         arguments = (
@@ -123,6 +135,9 @@ def require_realtime_client(minimum: str = "0.21.0") -> Generator[None]:
             "roomkit_providers.realtime._compat",
             "roomkit_providers.realtime._compat.deepgram",
             "roomkit_providers.realtime._compat.elevenlabs",
+            "roomkit_providers.realtime._compat.personaplex",
+            "roomkit_providers.realtime._compat.rime",
+            "roomkit_providers.anam",
         }:
             raise
         raise ImportError(

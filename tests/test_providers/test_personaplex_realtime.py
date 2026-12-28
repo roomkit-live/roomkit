@@ -45,7 +45,7 @@ def _load_provider():
         "sphn": fake_sphn,
         "numpy": fake_np,
     }
-    return load_private_copy("roomkit.providers.personaplex.realtime", mods)
+    return load_private_copy("roomkit_providers.realtime._compat.personaplex.realtime", mods)
 
 
 class TestPersonaPlexRealtimeProvider:
