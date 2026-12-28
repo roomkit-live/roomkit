@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Video avatars and browser streaming
+
+- Import `WebSocketVideoBackend` and `mount_websocket_video` from
+  `roomkit_providers.video`. The previous imports warn on use.
+
+- Import `MuseTalkAvatarProvider` and `WebSocketAvatarProvider` from
+  `roomkit_providers.video` starting with 0.27.0. Former imports warn and
+  will be removed in a future release. The SDK still provides
+  `AvatarProvider`, `MockAvatarProvider` and the audio to video bridge.
+- The MuseTalk adapter supports OpenCV builds without Haar detection
+  through a center crop. The WebSocket adapter preserves proxy paths.
+
 ### Video filters, overlays and subtitles
 
 - Use `roomkit_providers.video` from 0.26.0 for the detector and face touch

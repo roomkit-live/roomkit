@@ -20,12 +20,12 @@ from unittest.mock import patch
 import httpx2
 import pytest
 from roomkit_providers.tts.gemini import GeminiTTSConfig
+from roomkit_providers.video import WebSocketAvatarProvider
 
 from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
 from roomkit.providers.gemini.vertex import GeminiVertexConfig
 from roomkit.sources.sse import SSESource
-from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 from tests.http_timeout_fakes import RecordingAsyncClient
@@ -108,8 +108,8 @@ async def _avatar_sync() -> Any:
     provider = WebSocketAvatarProvider(_AVATAR_URL, **_TIMEOUTS)
     with patch("httpx2.AsyncClient", RecordingAsyncClient):
         await provider.start(b"png")
-        assert provider._http is not None
-        timeout = provider._http.timeout
+        assert provider._transport.client is not None
+        timeout = provider._transport.client.timeout
         await provider.stop()
     return timeout
 
@@ -215,6 +215,13 @@ def test_connect_timeout_defaults_to_five_seconds(
     assert config.timeout > config.connect_timeout
 
 
-def test_constructor_keywords_default_to_five_seconds() -> None:
-    assert WebSocketAvatarProvider(_AVATAR_URL)._connect_timeout == 5.0
+async def test_constructor_keywords_default_to_five_seconds() -> None:
+    avatar = WebSocketAvatarProvider(_AVATAR_URL)
+    RecordingAsyncClient.calls.clear()
+    with patch("httpx2.AsyncClient", RecordingAsyncClient):
+        await avatar.start(b"png")
+        try:
+            assert RecordingAsyncClient.calls[-1]["timeout"].connect == 5.0
+        finally:
+            await avatar.stop()
     assert SSESource(_SSE_URL, channel_id="sse")._connect_timeout == 5.0

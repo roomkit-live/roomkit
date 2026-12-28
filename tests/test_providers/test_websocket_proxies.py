@@ -29,6 +29,7 @@ import websockets.asyncio.client
 from pydantic import SecretStr
 from roomkit_providers.anam import avatar as anam_avatar
 from roomkit_providers.anam import realtime as anam_realtime
+from roomkit_providers.video import WebSocketAvatarProvider
 from websockets.exceptions import InvalidProxy
 
 from roomkit.models.delivery import InboundMessage, InboundResult
@@ -41,7 +42,6 @@ from roomkit.providers.openai import OpenAILiveProvider, OpenAIRealtimeProvider
 from roomkit.providers.personaplex import PersonaPlexRealtimeProvider
 from roomkit.sources import WebSocketSource
 from roomkit.sources.base import SourceStatus
-from roomkit.video.avatar import WebSocketAvatarProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import (
     QwenLiveConfig,

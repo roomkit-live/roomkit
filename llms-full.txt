@@ -6346,7 +6346,7 @@ Each provides audio and video on one call.
 
 | Backend | Class | Extra |
 |---------|-------|-------|
-| WebSocket | `WebSocketVideoBackend` | fastapi only |
+| WebSocket | `WebSocketVideoBackend` | `roomkit-providers[websocket-video]>=0.27.0` |
 | WebRTC | `FastRTCVideoBackend` (combined A/V) | `roomkit-providers[fastrtc]` |
 | RTP | `RTPVideoBackend` (combined A/V) | `roomkit-providers[rtp]` |
 | SIP | `SIPVideoBackend` (combined A/V) | `roomkit-providers[sip]` |
@@ -6354,7 +6354,7 @@ Each provides audio and video on one call.
 | Screen | `ScreenCaptureBackend(monitor=1, region=None, fps=5, scale=1.0, diff_threshold=0.0)` | `roomkit-providers[screen-capture]>=0.25.0` |
 | Mock | `MockVideoBackend` | built-in |
 
-`WebSocketVideoBackend` mounts on FastAPI via `mount_websocket_video(app, backend, path=...)` and auto-creates sessions via `set_session_factory()`. Each backend has a `get_*` lazy loader in `roomkit.video` (e.g. `get_sip_video_backend()`).
+Import `WebSocketVideoBackend` and `mount_websocket_video` from `roomkit_providers.video`. The backend mounts on FastAPI via `mount_websocket_video(app, backend, path=...)` and auto-creates sessions via `set_session_factory()`. Each backend has a `get_*` lazy loader in `roomkit.video` (e.g. `get_sip_video_backend()`).
 
 The combined A/V backends are `AudioVideoBackend`s: voice backends whose calls may carry video (RFC §12.8.3). Their own `on_session_ready` / `on_client_disconnected` report every call, audio-only ones included; the video of a call is served by the `backend.video` facet, a `VideoBackend` whose sessions carry the call's id (`backend.video.on_video_received(cb)`, `backend.video.get_session(call_id)`, `VideoChannel("cam", backend=backend.video)`). `AudioVideoChannel` reads it there and fires `ON_VIDEO_SESSION_STARTED` / `ENDED` once per call with video. The video methods once on the backend itself (`get_video_session()`, `on_video_received()`, `send_video()`…) were removed in 0.123.0: call them on `backend.video` (`get_video_session()`, `list_video_sessions()` and `video_capabilities` are `get_session()`, `list_sessions()` and `capabilities` there).
 
@@ -6394,7 +6394,7 @@ On OpenAI's own endpoint `OpenAIVision` sends the cap as `max_completion_tokens`
 
 ## Avatars
 
-`AvatarProvider` (`roomkit.video.avatar`) generates lip-synced video from TTS audio on `AudioVideoChannel`: `MuseTalkAvatarProvider` (local GPU), `WebSocketAvatarProvider` (remote inference), `MockAvatarProvider`. Pair with `avatar_encoder=PyAVVideoEncoder(...)` for RTP/SIP output. For cloud avatars, use `roomkit_providers.anam.AnamAvatarProvider` with external TTS or `AnamRealtimeProvider` on a `RealtimeAudioVideoChannel`.
+Use `AvatarProvider` and `MockAvatarProvider` from `roomkit.video.avatar` on `AudioVideoChannel`. Import `MuseTalkAvatarProvider` (local GPU) and `WebSocketAvatarProvider` (remote inference) from `roomkit_providers.video` in 0.27.0 or later. Install the `musetalk` extra and prepare the MuseTalk v1.5 checkout, inference dependencies and weights for local inference. Center the face on OpenCV 5. Use the `websocket-avatar` extra for remote animation. Pair with `avatar_encoder=PyAVVideoEncoder(...)` for RTP/SIP output. For cloud avatars, use `roomkit_providers.anam.AnamAvatarProvider` with external TTS or `AnamRealtimeProvider` on a `RealtimeAudioVideoChannel`.
 
 ## Optional Extras
 

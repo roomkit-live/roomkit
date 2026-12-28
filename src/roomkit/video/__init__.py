@@ -8,7 +8,7 @@ from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video._callback_tasks import VideoCallbackTasks
 from roomkit.video.ai_integration import setup_realtime_vision
-from roomkit.video.avatar import AvatarProvider, MockAvatarProvider, WebSocketAvatarProvider
+from roomkit.video.avatar import AvatarProvider, MockAvatarProvider
 from roomkit.video.backends import (
     get_fastrtc_video_backend,
     get_rtp_video_backend,
@@ -66,12 +66,14 @@ from roomkit.video.vision.webcam_tool import (
 )
 
 if TYPE_CHECKING:
+    from roomkit.video.avatar.websocket import WebSocketAvatarProvider
     from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
     from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "WebSocketAvatarProvider": "roomkit.video.avatar.websocket",
             "GeminiVisionConfig": "roomkit.video.vision.gemini",
             "GeminiVisionProvider": "roomkit.video.vision.gemini",
             "OpenAIVisionConfig": "roomkit.video.vision.openai",
@@ -181,6 +183,7 @@ def get_local_video_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        "WebSocketAvatarProvider": "roomkit_providers.video.WebSocketAvatarProvider",
         "GeminiVisionConfig": "roomkit_providers.vision.gemini.GeminiVisionConfig",
         "GeminiVisionProvider": "roomkit_providers.vision.gemini.GeminiVision",
         "OpenAIVisionConfig": "roomkit_providers.vision.openai.OpenAIVisionConfig",

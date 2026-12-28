@@ -9,7 +9,7 @@ import struct
 import sys
 import threading
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -18,8 +18,8 @@ from unittest.mock import MagicMock, patch
 import httpx2
 import pytest
 import websockets.sync.client
+from roomkit_providers.video import WebSocketAvatarProvider
 
-from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from tests.environment_proxies import set_proxy_environment
 
 
@@ -48,7 +48,7 @@ class TestWebSocketAvatarProvider:
     def test_constructor(self) -> None:
         with patch.dict(sys.modules, _fake_ws_modules()):
             importlib.invalidate_caches()
-            from roomkit.video.avatar.websocket import WebSocketAvatarProvider
+            from roomkit_providers.video import WebSocketAvatarProvider
 
             provider = WebSocketAvatarProvider(
                 "http://localhost:8765",
@@ -61,7 +61,7 @@ class TestWebSocketAvatarProvider:
     def test_parse_frame_valid(self) -> None:
         with patch.dict(sys.modules, _fake_ws_modules()):
             importlib.invalidate_caches()
-            from roomkit.video.avatar.websocket import WebSocketAvatarProvider
+            from roomkit_providers.video import WebSocketAvatarProvider
 
             provider = WebSocketAvatarProvider("http://localhost:8765")
             data = _make_frame_bytes(2, 2)
@@ -74,7 +74,7 @@ class TestWebSocketAvatarProvider:
     def test_parse_frame_too_small(self) -> None:
         with patch.dict(sys.modules, _fake_ws_modules()):
             importlib.invalidate_caches()
-            from roomkit.video.avatar.websocket import WebSocketAvatarProvider
+            from roomkit_providers.video import WebSocketAvatarProvider
 
             provider = WebSocketAvatarProvider("http://localhost:8765")
             result = provider._parse_frame(b"\x00\x01")
@@ -83,7 +83,7 @@ class TestWebSocketAvatarProvider:
     async def test_stop_when_not_started(self) -> None:
         with patch.dict(sys.modules, _fake_ws_modules()):
             importlib.invalidate_caches()
-            from roomkit.video.avatar.websocket import WebSocketAvatarProvider
+            from roomkit_providers.video import WebSocketAvatarProvider
 
             provider = WebSocketAvatarProvider("http://localhost:8765")
             await provider.stop()
@@ -293,7 +293,7 @@ async def test_an_idle_frame_is_read_and_stop_closes_every_connection(
             await avatar.start(b"png")
             # Held here, so that only the sync client's close(), not the
             # collector, can end the connection it keeps alive.
-            kept.append(avatar._http)
+            kept.append(avatar._transport.client)
             frame = await asyncio.to_thread(avatar.get_idle_frame)
         assert service.open == 1
 
@@ -362,7 +362,7 @@ async def test_stop_closes_the_audio_socket_off_the_loop(
     the loop it held every other task for up to its 2 s close timeout."""
     _serve(monkeypatch, _answered, on="/start")
     socket = _SlowToCloseSocket(asyncio.get_running_loop())
-    monkeypatch.setattr(websockets.sync.client, "connect", lambda url, **_: socket)
+    monkeypatch.setattr(websockets.sync.client, "connect", lambda url, **_: closing(socket))
     avatar = WebSocketAvatarProvider("http://avatar.test")
     await avatar.start(b"png")
     assert avatar.feed_audio(b"\x00\x00") == []
@@ -418,7 +418,7 @@ async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
     connecting = asyncio.Event()
     may_connect = threading.Event()
 
-    def connect(url: str, **_: Any) -> _AudioSocket:
+    def connect(url: str, **_: Any) -> closing[_AudioSocket]:
         first = not sockets
         socket = _AudioSocket(loop, slow_close=story == "fed-during-close")
         sockets.append(socket)
@@ -426,7 +426,7 @@ async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
             loop.call_soon_threadsafe(connecting.set)
         if story == "connecting" and first:
             may_connect.wait(timeout=1)
-        return socket
+        return closing(socket)
 
     monkeypatch.setattr(websockets.sync.client, "connect", connect)
     avatar = WebSocketAvatarProvider("http://avatar.test")
@@ -465,11 +465,11 @@ async def test_two_threads_feeding_at_once_keep_one_socket(
     sockets: list[_AudioSocket] = []
     both_connecting = threading.Barrier(2, timeout=1)
 
-    def connect(url: str, **_: Any) -> _AudioSocket:
+    def connect(url: str, **_: Any) -> closing[_AudioSocket]:
         socket = _AudioSocket(loop, slow_close=False)
         sockets.append(socket)
         both_connecting.wait()  # each thread found no socket
-        return socket
+        return closing(socket)
 
     monkeypatch.setattr(websockets.sync.client, "connect", connect)
     avatar = WebSocketAvatarProvider("http://avatar.test")
@@ -515,10 +515,10 @@ async def test_a_socket_opened_while_another_thread_closes_one_is_kept(
     lost = _LostSocket(loop)
     sockets: list[_AudioSocket] = []
 
-    def connect(url: str, **_: Any) -> _AudioSocket:
+    def connect(url: str, **_: Any) -> closing[_AudioSocket]:
         socket = _AudioSocket(loop, slow_close=False) if sockets else lost
         sockets.append(socket)
-        return socket
+        return closing(socket)
 
     monkeypatch.setattr(websockets.sync.client, "connect", connect)
     avatar = WebSocketAvatarProvider("http://avatar.test")
@@ -527,11 +527,11 @@ async def test_a_socket_opened_while_another_thread_closes_one_is_kept(
     def feed() -> Any:
         return asyncio.wait_for(asyncio.to_thread(avatar.feed_audio, b"\x00\x00"), 1)
 
-    closing = asyncio.create_task(feed())  # its close of the lost socket waits
+    closing_task = asyncio.create_task(feed())  # its close of the lost socket waits
     await asyncio.wait_for(lost.closing.wait(), 1)
     fed = [await feed(), await feed()]  # the first opens a socket, the second reuses it
     lost.may_close.set()
-    fed.append(await closing)
+    fed.append(await closing_task)
     await avatar.stop()
 
     assert fed == [[], [], []]

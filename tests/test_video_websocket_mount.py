@@ -15,8 +15,7 @@ pytest.importorskip("httpx")
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-
-from roomkit.video.backends.websocket import (  # noqa: E402
+from roomkit_providers.video import (  # noqa: E402
     WebSocketVideoBackend,
     mount_websocket_video,
 )

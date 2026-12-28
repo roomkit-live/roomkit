@@ -160,7 +160,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.26.0",
+    "roomkit-providers>=0.27.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -184,7 +184,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.26.0",
+    "roomkit-providers>=0.27.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -355,7 +355,6 @@ allowed-unresolved-imports = [
     "julius.**",
     "mediapipe.**",
     "mss.**",
-    "musetalk.**",
     "onnxruntime.**",
     "perth.**",
     "pyautogui.**",
@@ -445,7 +444,6 @@ omit = [
     "src/roomkit/video/pipeline/resizer/pyav.py",
     "src/roomkit/video/utils.py",
     # Requires optional native deps not in CI
-    "src/roomkit/video/avatar/musetalk.py",
     "src/roomkit/video/backends/local.py",
     "src/roomkit/knowledge/postgres.py",
 ]

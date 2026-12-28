@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import struct
 from unittest.mock import AsyncMock
 
 import pytest
+from roomkit_providers.video import WebSocketVideoBackend
 
-from roomkit.video.backends.websocket import (
-    _HEADER_SIZE,
-    _HEADER_STRUCT,
-    WebSocketVideoBackend,
-)
 from roomkit.video.base import VideoSessionState
+
+# Assert the documented binary protocol independently of the encoder.
+_HEADER_STRUCT = struct.Struct(">BI")
+_HEADER_SIZE = _HEADER_STRUCT.size
 
 
 class TestWebSocketVideoBackendLifecycle:

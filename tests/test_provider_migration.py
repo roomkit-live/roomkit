@@ -15,6 +15,21 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit.video", "WebSocketAvatarProvider", "video", "WebSocketAvatarProvider"),
+        ("roomkit.video.avatar", "WebSocketAvatarProvider", "video", "WebSocketAvatarProvider"),
+        ("roomkit.video.avatar", "MuseTalkAvatarProvider", "video", "MuseTalkAvatarProvider"),
+        (
+            "roomkit.video.avatar.websocket",
+            "WebSocketAvatarProvider",
+            "video",
+            "WebSocketAvatarProvider",
+        ),
+        (
+            "roomkit.video.avatar.musetalk",
+            "MuseTalkAvatarProvider",
+            "video",
+            "MuseTalkAvatarProvider",
+        ),
         (
             "roomkit.video.pipeline.filter.mediapipe_face_touch",
             "FaceTouchConfig",
@@ -110,6 +125,20 @@ import pytest
         ("roomkit", "FaceTouchFilter", "video", "FaceTouchFilter"),
         ("roomkit", "FaceTouchSensitivity", "video", "FaceTouchSensitivity"),
         ("roomkit", "FaceZone", "video", "FaceZone"),
+        ("roomkit.video.backends", "WebSocketVideoBackend", "video", "WebSocketVideoBackend"),
+        (
+            "roomkit.video.backends.websocket",
+            "WebSocketVideoBackend",
+            "video",
+            "WebSocketVideoBackend",
+        ),
+        ("roomkit.video.backends", "mount_websocket_video", "video", "mount_websocket_video"),
+        (
+            "roomkit.video.backends.websocket",
+            "mount_websocket_video",
+            "video",
+            "mount_websocket_video",
+        ),
         ("roomkit.video.backends", "LocalVideoBackend", "video", "LocalVideoBackend"),
         ("roomkit.video.backends.local", "LocalVideoBackend", "video", "LocalVideoBackend"),
         ("roomkit.video.backends", "ScreenCaptureBackend", "video", "ScreenCaptureBackend"),
@@ -851,6 +880,20 @@ else:
     sys.modules["roomkit_providers"] = None
 
 from roomkit import MockFaceTouchFilter
+from roomkit.video.avatar import AvatarProvider, MockAvatarProvider
+assert isinstance(MockAvatarProvider(), AvatarProvider)
+for name, extra in [
+    ("WebSocketAvatarProvider", "websocket-avatar"),
+    ("WebSocketVideoBackend", "websocket-video"),
+    ("MuseTalkAvatarProvider", "musetalk"),
+]:
+    try:
+        path = "backends" if name.endswith("Backend") else "avatar"
+        __import__("roomkit.video." + path, fromlist=[name])
+    except ImportError as exc:
+        assert f"roomkit-providers[{extra}]>=0.27.0" in str(exc), exc
+    else:
+        raise AssertionError(f"loaded {name} without the updated provider")
 from roomkit.video.pipeline import VideoPipelineConfig
 from roomkit.video.pipeline.overlay import MockOverlayRenderer, OverlayFilter, SubtitleManager
 

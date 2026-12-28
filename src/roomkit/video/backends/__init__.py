@@ -88,7 +88,7 @@ def get_fastrtc_video_backend() -> type:
 def get_websocket_video_backend() -> type:
     """Get WebSocketVideoBackend class.
 
-    No extra dependencies required beyond ``fastapi``.
+    Install ``roomkit-providers[websocket-video]>=0.27.0`` for FastAPI.
     """
     from roomkit.video.backends.websocket import WebSocketVideoBackend
 
@@ -98,6 +98,8 @@ def get_websocket_video_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        "WebSocketVideoBackend": "roomkit_providers.video.WebSocketVideoBackend",
+        "mount_websocket_video": "roomkit_providers.video.mount_websocket_video",
         "LocalVideoBackend": "roomkit_providers.video.LocalVideoBackend",
         "ScreenCaptureBackend": "roomkit_providers.video.ScreenCaptureBackend",
         "FastRTCVideoBackend": "roomkit_providers.voice.FastRTCVideoBackend",
