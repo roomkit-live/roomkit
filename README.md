@@ -122,6 +122,7 @@ pip install roomkit[gemini]            # + Google Gemini AI and TTS
 
 # Voice & video
 pip install "roomkit-providers[fastrtc]>=0.19.0"           # WebRTC audio
+pip install "roomkit-providers[console]>=0.29.0"    # CLI rendering and voice dashboard
 pip install "roomkit-providers[livekit]>=0.28.0"      # LiveKit conferences
 pip install "roomkit-providers[websocket]>=0.28.0"    # WebSocket events and realtime voice
 pip install "roomkit-providers>=0.28.0"               # SSE event streams

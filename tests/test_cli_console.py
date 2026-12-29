@@ -1,4 +1,4 @@
-"""Tests for the CLI console presenter (roomkit.console._chat).
+"""Tests for the CLI console presenter (roomkit_providers.console._chat).
 
 Requires the ``rich`` library, like ``tests/test_console.py`` — rich is in
 the dev extras.
@@ -10,19 +10,20 @@ import json
 from io import StringIO
 from types import SimpleNamespace
 
-from roomkit import Agent, Discussion, __version__
-from roomkit.channels.ai import AIChannel
-from roomkit.channels.cli import CLIChannel
-from roomkit.console._chat import (
+from roomkit_providers.console._chat import (
     BannerModel,
     ConsoleStreamRenderer,
     PinnedStreamRenderer,
-    collect_banner_data,
     format_tool_start_line,
     format_turn_footer,
     print_banner,
     tool_result_preview,
 )
+
+from roomkit import Agent, Discussion, __version__
+from roomkit.channels.ai import AIChannel
+from roomkit.channels.cli import CLIChannel
+from roomkit.console._banner import collect_banner_data
 from roomkit.core.framework import RoomKit
 from roomkit.models.enums import ChannelCategory, EventType
 from roomkit.models.event import EventSource, RoomEvent, TextContent, ToolCallContent

@@ -16,10 +16,10 @@ import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import PipeInput, create_pipe_input
 from prompt_toolkit.output import DummyOutput
+from roomkit_providers.console._discussion_screen import STYLE
 
 from roomkit import Agent, ChannelDeclaration, Discussion, InMemoryTurnBackend, RoomKit
 from roomkit.console import AgentCard, DiscussionConsole
-from roomkit.console._discussion_screen import STYLE
 from roomkit.console._discussion_view import AGENT_STYLES, DiscussionView
 from roomkit.orchestration.strategies.discussion import (
     SpeakQueue,

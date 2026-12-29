@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Terminal consoles
+
+- Install `roomkit-providers[console]>=0.29.0` to use the interactive CLI,
+  Markdown, discussion screen or voice dashboard. The `roomkit[console]`
+  extra installs the provider. Plain `CLIChannel` still works on its own.
+- Import `RoomKitConsole`, `Choice`, `terminal_input` and `terminal_select`
+  from `roomkit_providers.console`. Old imports emit a `FutureWarning` and
+  will be removed in a future release. Keep `DiscussionConsole` and
+  `AgentCard` in `roomkit.console`.
+- The pinned prompt now sends messages to the room selected in
+  `CLIChannel.run` when the same channel serves multiple rooms.
+
 ### Conference and streaming adapters
 
 - Install `roomkit-providers[livekit]>=0.28.0` for LiveKit conferences.

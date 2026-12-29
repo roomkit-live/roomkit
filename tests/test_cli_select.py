@@ -1,4 +1,4 @@
-"""Tests for the console's inline picker (roomkit.console.terminal_select).
+"""Tests for the console's inline picker (roomkit_providers.console.terminal_select).
 
 The interesting case is the nested one: the picker runs *while* the pinned
 shell owns the terminal, borrowing its input and output.
@@ -12,10 +12,10 @@ from unittest.mock import AsyncMock, patch
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.patch_stdout import StdoutProxy
+from roomkit_providers.console import _terminal, terminal_select
+from roomkit_providers.console._chat import ConsoleBannerData
 
 from roomkit.channels.cli import CLIChannel
-from roomkit.console import _terminal, terminal_select
-from roomkit.console._chat import ConsoleBannerData
 from roomkit.console._shell import run_console_shell
 
 DOWN = "\x1b[B"
@@ -57,7 +57,7 @@ async def _pick_under_shell(keys: str, **kwargs) -> str | None:
         picker_up.set()
         return app
 
-    async def process(_message) -> None:
+    async def process(_message, *, room_id: str) -> None:
         with patch.object(_terminal, "_build_picker", spy_build):
             captured["result"] = await terminal_select(OPTIONS, **kwargs)
 

@@ -7,13 +7,13 @@ from io import StringIO
 from unittest.mock import AsyncMock, call, patch
 
 import pytest
+from roomkit_providers.console._activity import ActivityTracker
+from roomkit_providers.console._markdown import MarkdownStreamRenderer
 
 from roomkit import Agent, Discussion
-from roomkit.channels._cli_markdown import MarkdownStreamRenderer
 from roomkit.channels._discussion_turn import DISCUSSION_CONFIG
 from roomkit.channels._speaker import speaker_label
 from roomkit.channels.cli import CLIChannel, _default_agent_label
-from roomkit.console._activity import ActivityTracker
 from roomkit.core.framework import RoomKit
 from roomkit.models.channel import ChannelBinding, ChannelCapabilities
 from roomkit.models.context import RoomContext
@@ -83,7 +83,7 @@ class TestCLIChannelBasics:
     def test_markdown_requires_optional_renderer(self) -> None:
         with (
             patch(
-                "roomkit.channels._cli_markdown.require_markdown_support",
+                "roomkit_providers.console._markdown.require_markdown_support",
                 side_effect=ImportError("missing"),
             ),
             pytest.raises(ImportError, match="missing"),
@@ -93,7 +93,7 @@ class TestCLIChannelBasics:
     def test_console_requires_optional_renderer(self) -> None:
         with (
             patch(
-                "roomkit.channels._cli_markdown.require_console_support",
+                "roomkit_providers.console._markdown.require_console_support",
                 side_effect=ImportError("missing"),
             ),
             pytest.raises(ImportError, match="missing"),
@@ -333,7 +333,7 @@ class TestDeliverStream:
             yield tool_start  # type: ignore[misc]
             yield "Done."  # type: ignore[misc]
 
-        with patch("roomkit.channels._cli_markdown.MarkdownStreamRenderer") as renderer_type:
+        with patch("roomkit_providers.console._markdown.MarkdownStreamRenderer") as renderer_type:
             renderer = renderer_type.return_value
             await cli.deliver_stream(
                 chunks(),
@@ -395,7 +395,7 @@ class TestConsoleMode:
             yield tool_start  # type: ignore[misc]
             yield "Done."  # type: ignore[misc]
 
-        with patch("roomkit.console._chat.ConsoleStreamRenderer") as renderer_type:
+        with patch("roomkit_providers.console._chat.ConsoleStreamRenderer") as renderer_type:
             renderer = renderer_type.return_value
             await cli.deliver_stream(
                 chunks(),
@@ -420,7 +420,7 @@ class TestConsoleMode:
             yield ThinkingDeltaMarker(thinking="Secret")  # type: ignore[misc]
             yield "Answer"  # type: ignore[misc]
 
-        with patch("roomkit.console._chat.ConsoleStreamRenderer") as renderer_type:
+        with patch("roomkit_providers.console._chat.ConsoleStreamRenderer") as renderer_type:
             renderer = renderer_type.return_value
             await cli.deliver_stream(
                 chunks(),
@@ -440,7 +440,7 @@ class TestConsoleMode:
         async def chunks() -> None:
             yield "Answer"  # type: ignore[misc]
 
-        with patch("roomkit.console._chat.PinnedStreamRenderer") as renderer_type:
+        with patch("roomkit_providers.console._chat.PinnedStreamRenderer") as renderer_type:
             renderer = renderer_type.return_value
             await cli.deliver_stream(
                 chunks(),

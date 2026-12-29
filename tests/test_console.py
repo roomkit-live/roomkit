@@ -6,14 +6,14 @@ import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from roomkit import RoomKit
-from roomkit.console._hooks import (
+from roomkit_providers.console._hooks import (
     HOOK_PREFIX,
     register_console_hooks,
     unregister_console_hooks,
 )
-from roomkit.console._state import ConsoleState, ConversationTurn, LogRingBuffer
+from roomkit_providers.console._state import ConsoleState, ConversationTurn, LogRingBuffer
+
+from roomkit import RoomKit
 from roomkit.core.hooks import HookRegistration
 
 # ---------------------------------------------------------------------------
@@ -288,7 +288,7 @@ class TestHookRegistration:
 
 class TestDisplay:
     def test_db_to_ratio(self):
-        from roomkit.console._display import _db_to_ratio
+        from roomkit_providers.console._panels import _db_to_ratio
 
         assert _db_to_ratio(-60.0) == pytest.approx(0.0)
         assert _db_to_ratio(0.0) == pytest.approx(1.0)
@@ -297,7 +297,7 @@ class TestDisplay:
         assert _db_to_ratio(10.0) == pytest.approx(1.0)
 
     def test_render_meter(self):
-        from roomkit.console._display import _render_meter
+        from roomkit_providers.console._panels import _render_meter
 
         silent = [-60.0] * 20
         text = _render_meter(silent, width=20)
@@ -309,7 +309,7 @@ class TestDisplay:
         assert all(c == "\u2588" for c in text.plain)
 
     def test_truncate(self):
-        from roomkit.console._display import _truncate
+        from roomkit_providers.console._panels import _truncate
 
         assert _truncate("short", 10) == "short"
         assert _truncate("a very long string", 10) == "a very lo\u2026"
@@ -318,14 +318,14 @@ class TestDisplay:
     def test_format_uptime(self):
         from datetime import UTC, datetime, timedelta
 
-        from roomkit.console._display import _format_uptime
+        from roomkit_providers.console._panels import _format_uptime
 
         now = datetime.now(UTC)
         assert _format_uptime(now - timedelta(seconds=5)) == "0:00:05"
         assert _format_uptime(now - timedelta(hours=1, minutes=23, seconds=45)) == "1:23:45"
 
     def test_build_dashboard(self):
-        from roomkit.console._display import _build_dashboard
+        from roomkit_providers.console._panels import _build_dashboard
 
         state = ConsoleState()
         state.room_id = "test-room"
@@ -337,7 +337,7 @@ class TestDisplay:
         assert layout is not None
 
     def test_build_log_panel_with_records(self):
-        from roomkit.console._display import _build_log_panel
+        from roomkit_providers.console._panels import _build_log_panel
 
         buf = LogRingBuffer()
         record = logging.LogRecord("test", logging.INFO, "", 0, "test message", (), None)
@@ -347,14 +347,14 @@ class TestDisplay:
         assert panel is not None
 
     def test_build_conversation_panel_empty(self):
-        from roomkit.console._display import _build_conversation_panel
+        from roomkit_providers.console._panels import _build_conversation_panel
 
         state = ConsoleState()
         panel = _build_conversation_panel(state, content_lines=20)
         assert panel is not None
 
     def test_build_conversation_panel_with_turns(self):
-        from roomkit.console._display import _build_conversation_panel
+        from roomkit_providers.console._panels import _build_conversation_panel
 
         state = ConsoleState()
         state.conversation.append(ConversationTurn(role="user", text="hello"))
@@ -371,12 +371,12 @@ class TestDisplay:
 
 
 class TestRoomKitConsole:
-    @patch("roomkit.console._display.sys")
+    @patch("roomkit_providers.console._display.sys")
     async def test_console_non_tty(self, mock_sys):
         """When not a TTY, Live display is skipped but hooks still register."""
         mock_sys.stdout.isatty.return_value = False
 
-        console = __import__("roomkit.console._display", fromlist=["RoomKitConsole"])
+        console = __import__("roomkit_providers.console._display", fromlist=["RoomKitConsole"])
         kit = RoomKit()
         rkc = console.RoomKitConsole(kit)
 
@@ -387,12 +387,12 @@ class TestRoomKitConsole:
         await rkc.stop()
         assert len(rkc._hook_names) == 0
 
-    @patch("roomkit.console._display.sys")
+    @patch("roomkit_providers.console._display.sys")
     async def test_console_stop_cleans_up(self, mock_sys):
         """stop() removes hooks and restores logging."""
         mock_sys.stdout.isatty.return_value = False
 
-        console = __import__("roomkit.console._display", fromlist=["RoomKitConsole"])
+        console = __import__("roomkit_providers.console._display", fromlist=["RoomKitConsole"])
         kit = RoomKit()
         rkc = console.RoomKitConsole(kit)
 
@@ -404,12 +404,12 @@ class TestRoomKitConsole:
         console_hooks = [h for h in _all_hooks(kit) if h.name.startswith(HOOK_PREFIX)]
         assert len(console_hooks) == 0
 
-    @patch("roomkit.console._display.sys")
+    @patch("roomkit_providers.console._display.sys")
     async def test_state_accessible(self, mock_sys):
         """The state property gives access to ConsoleState."""
         mock_sys.stdout.isatty.return_value = False
 
-        console = __import__("roomkit.console._display", fromlist=["RoomKitConsole"])
+        console = __import__("roomkit_providers.console._display", fromlist=["RoomKitConsole"])
         kit = RoomKit()
         rkc = console.RoomKitConsole(kit)
 
@@ -418,12 +418,12 @@ class TestRoomKitConsole:
 
         await rkc.stop()
 
-    @patch("roomkit.console._display.sys")
+    @patch("roomkit_providers.console._display.sys")
     async def test_log_buffer_captures(self, mock_sys):
         """Log messages are captured into the ring buffer."""
         mock_sys.stdout.isatty.return_value = False
 
-        console = __import__("roomkit.console._display", fromlist=["RoomKitConsole"])
+        console = __import__("roomkit_providers.console._display", fromlist=["RoomKitConsole"])
         kit = RoomKit()
         rkc = console.RoomKitConsole(kit)
 

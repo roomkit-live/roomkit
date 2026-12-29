@@ -18,17 +18,17 @@ from prompt_toolkit.layout.mouse_handlers import MouseHandlers
 from prompt_toolkit.layout.screen import Screen, WritePosition
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.patch_stdout import StdoutProxy
-
-from roomkit.channels.cli import CLIChannel
-from roomkit.console import terminal_input
-from roomkit.console._activity import ActivityTracker
-from roomkit.console._chat import BannerModel, ConsoleBannerData
-from roomkit.console._shell import (
+from roomkit_providers.console import terminal_input
+from roomkit_providers.console._activity import ActivityTracker
+from roomkit_providers.console._chat import BannerModel, ConsoleBannerData
+from roomkit_providers.console._shell import (
     _ShellState,
     _toolbar_text,
     active_shell_app,
-    run_console_shell,
 )
+
+from roomkit.channels.cli import CLIChannel
+from roomkit.console._shell import run_console_shell
 from roomkit.realtime.base import EphemeralEvent, EphemeralEventType
 from roomkit.realtime.memory import InMemoryRealtime
 
@@ -100,7 +100,7 @@ class TestShellSubmission:
         started: list[str] = []
         gates: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
 
-        async def process(message) -> None:
+        async def process(message, *, room_id: str) -> None:
             index = len(started)
             started.append(message.content.body)
             await gates[index].wait()
@@ -150,7 +150,7 @@ class TestShellShutdown:
         started = asyncio.Event()
         cancelled = asyncio.Event()
 
-        async def hang(_message) -> None:
+        async def hang(_message, *, room_id: str) -> None:
             started.set()
             try:
                 await asyncio.sleep(3600)
@@ -181,7 +181,7 @@ class TestShellShutdown:
         started: list[str] = []
         first_started = asyncio.Event()
 
-        async def hang(message) -> None:
+        async def hang(message, *, room_id: str) -> None:
             started.append(message.content.body)
             first_started.set()
             await asyncio.sleep(3600)
@@ -219,7 +219,7 @@ class TestShellShutdown:
         cli = CLIChannel("cli", console=True)
         seen: dict[str, object] = {}
 
-        async def snapshot(_message) -> None:
+        async def snapshot(_message, *, room_id: str) -> None:
             seen["active"] = cli._pinned_shell_active
             seen["app"] = active_shell_app()
 
@@ -249,7 +249,7 @@ class TestInterrupt:
         cancelled = asyncio.Event()
         processed: list[str] = []
 
-        async def process(message) -> None:
+        async def process(message, *, room_id: str) -> None:
             processed.append(message.content.body)
             if message.content.body != "long task":
                 return
@@ -370,7 +370,7 @@ class TestCommands:
         order: list[str] = []
         turn_started = asyncio.Event()
 
-        async def process(_message) -> None:
+        async def process(_message, *, room_id: str) -> None:
             order.append("turn-start")
             turn_started.set()
             await asyncio.sleep(0.05)
@@ -488,7 +488,7 @@ class TestAgentTelemetry:
         kit.realtime = realtime
         captured: dict[str, object] = {}
 
-        async def process(_message) -> None:
+        async def process(_message, *, room_id: str) -> None:
             tracker = cli._activity
             assert tracker is not None
             tracker.start("acp-agent", "Claude Code")
@@ -550,7 +550,7 @@ class TestAgentTelemetry:
         kit = AsyncMock()
         seen: list[object] = []
 
-        async def process(_message) -> None:
+        async def process(_message, *, room_id: str) -> None:
             seen.append(cli._activity)
 
         kit.process_inbound = AsyncMock(side_effect=process)
@@ -581,7 +581,7 @@ class TestUserLineEcho:
 
         with (
             create_pipe_input() as pipe,
-            patch("roomkit.console._shell.print_user_line") as mock_echo,
+            patch("roomkit_providers.console._shell.print_user_line") as mock_echo,
         ):
             pipe.send_text("hello there\n")
             pipe.send_text("quit\n")
@@ -640,3 +640,37 @@ class TestInputZonePlacement:
         prompt = next(y for y, row in enumerate(rows) if row.startswith("❯"))
         status = next(y for y, row in enumerate(rows) if "idle" in row)
         assert status == prompt + 2, "one rule between the input and its status line"
+
+
+async def test_shared_console_routes_to_the_selected_room() -> None:
+    from roomkit import RoomKit, TextContent
+
+    kit = RoomKit()
+    cli = CLIChannel("cli", console=True)
+    kit.register_channel(cli)
+    processed = asyncio.Event()
+
+    async def mark_done(_: str) -> None:
+        processed.set()
+
+    try:
+        for room in ("first", "room-1"):
+            await kit.create_room(room_id=room)
+            await kit.attach_channel(room, "cli")
+        with create_pipe_input() as pipe:
+            task = asyncio.create_task(_run_shell(cli, kit, pipe, commands={"/done": mark_done}))
+            pipe.send_text("hello\n/done\n")
+            try:
+                await asyncio.wait_for(processed.wait(), 3)
+            finally:
+                pipe.send_text("quit\n")
+                await task
+        messages = [
+            (room, row.content.body)
+            for room in ("first", "room-1")
+            for row in await kit.get_timeline(room)
+            if isinstance(row.content, TextContent)
+        ]
+        assert messages == [("room-1", "hello")]
+    finally:
+        await kit.close()

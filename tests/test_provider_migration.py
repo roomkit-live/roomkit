@@ -15,6 +15,11 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit", "RoomKitConsole", "console", "RoomKitConsole"),
+        ("roomkit.console", "RoomKitConsole", "console", "RoomKitConsole"),
+        ("roomkit.console", "terminal_input", "console", "terminal_input"),
+        ("roomkit.console", "terminal_select", "console", "terminal_select"),
+        ("roomkit.console", "Choice", "console", "Choice"),
         ("roomkit", "LiveKitConferenceBackend", "conference", "LiveKitConferenceBackend"),
         ("roomkit", "LiveKitConfig", "conference", "LiveKitConfig"),
         (
@@ -1001,6 +1006,45 @@ for module, name, extra in [
         raise AssertionError(f"loaded {name} without the updated provider")
 """,
             str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("older_wheel", [False, True])
+def test_classic_cli_needs_no_rendering_package(older_wheel: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+if sys.argv[1] == "True":
+    old = ModuleType("roomkit_providers")
+    old.__path__ = []
+    sys.modules["roomkit_providers"] = old
+else:
+    sys.modules["roomkit_providers"] = None
+
+from roomkit import CLIChannel, DiscussionConsole
+from roomkit.console import AgentCard
+
+CLIChannel("plain")
+assert "roomkit_providers.console" not in sys.modules
+for load in [
+    lambda: CLIChannel("shell", console=True),
+    lambda: CLIChannel("md", markdown=True),
+    lambda: getattr(__import__("roomkit.console", fromlist=["RoomKitConsole"]), "RoomKitConsole"),
+]:
+    try:
+        load()
+    except ImportError as exc:
+        assert "roomkit-providers[console]>=0.29.0" in str(exc), exc
+    else:
+        raise AssertionError("terminal renderer loaded without the updated provider")
+""",
+            str(older_wheel),
         ],
         check=True,
     )

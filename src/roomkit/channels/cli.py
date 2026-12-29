@@ -29,6 +29,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from roomkit._provider_migration import require_console_provider
 from roomkit._text import identifier
 from roomkit.channels._discussion_turn import discussion_handles
 from roomkit.channels._speaker import speaker_label
@@ -42,9 +43,10 @@ from roomkit.models.event import EventContent, EventSource, RoomEvent, TextConte
 from roomkit.models.streaming import ThinkingDeltaMarker
 
 if TYPE_CHECKING:
-    from roomkit.channels._cli_markdown import MarkdownStreamRenderer
-    from roomkit.console._activity import ActivityTracker
-    from roomkit.console._chat import PinnedStreamRenderer
+    from roomkit_providers.console._activity import ActivityTracker
+    from roomkit_providers.console._chat import PinnedStreamRenderer
+    from roomkit_providers.console._markdown import MarkdownStreamRenderer
+
     from roomkit.core.framework import RoomKit
 
 logger = logging.getLogger("roomkit.channels.cli")
@@ -184,7 +186,8 @@ class CLIChannel(Channel):
     ) -> None:
         super().__init__(channel_id)
         if console:
-            from roomkit.channels._cli_markdown import require_console_support
+            with require_console_provider():
+                from roomkit_providers.console._markdown import require_console_support
 
             require_console_support()
             # Branded defaults; explicit values always win.
@@ -193,7 +196,8 @@ class CLIChannel(Channel):
             if user_color == "\033[33m":
                 user_color = "\033[38;2;99;102;241m"
         elif markdown:
-            from roomkit.channels._cli_markdown import require_markdown_support
+            with require_console_provider():
+                from roomkit_providers.console._markdown import require_markdown_support
 
             require_markdown_support()
         self._prompt = prompt
@@ -244,7 +248,7 @@ class CLIChannel(Channel):
 
         label = self._speaker(event, context)
         if self._console:
-            from roomkit.console._chat import print_message
+            from roomkit_providers.console._chat import print_message
 
             print_message(
                 label,
@@ -256,7 +260,7 @@ class CLIChannel(Channel):
                 width=self._shell_width if self._pinned_shell_active else None,
             )
         elif self._markdown:
-            from roomkit.channels._cli_markdown import print_markdown
+            from roomkit_providers.console._markdown import print_markdown
 
             print_markdown(label, text, file=sys.stdout, use_color=self._use_color)
         else:
@@ -368,7 +372,7 @@ class CLIChannel(Channel):
     ) -> ChannelOutput:
         renderer: MarkdownStreamRenderer | PinnedStreamRenderer
         if self._console and self._pinned_shell_active:
-            from roomkit.console._chat import PinnedStreamRenderer as _Pinned
+            from roomkit_providers.console._chat import PinnedStreamRenderer as _Pinned
 
             renderer = _Pinned(
                 label,
@@ -376,7 +380,7 @@ class CLIChannel(Channel):
                 width=self._shell_width,
             )
         elif self._console:
-            from roomkit.console._chat import ConsoleStreamRenderer
+            from roomkit_providers.console._chat import ConsoleStreamRenderer
 
             renderer = ConsoleStreamRenderer(
                 label,
@@ -384,7 +388,7 @@ class CLIChannel(Channel):
                 use_color=self._use_color,
             )
         else:
-            from roomkit.channels._cli_markdown import MarkdownStreamRenderer as _Renderer
+            from roomkit_providers.console._markdown import MarkdownStreamRenderer as _Renderer
 
             renderer = _Renderer(
                 label,
@@ -462,8 +466,8 @@ class CLIChannel(Channel):
                 ``content_factory`` or the room; its handler is **awaited by
                 the loop**, in submission order, with the rest of the line as
                 its argument. That ordering is the point: a handler may prompt
-                (:func:`roomkit.console.terminal_input`,
-                :func:`~roomkit.console.terminal_select`) without racing the
+                (:func:`roomkit_providers.console.terminal_input`,
+                :func:`~roomkit_providers.console.terminal_select`) without racing the
                 loop for stdin, and a command queued behind a message runs
                 after that message's turn, never inside it.
             addressed_to: Hook naming the intelligence channels each
@@ -495,7 +499,9 @@ class CLIChannel(Channel):
         this plain sequential loop.
         """
         if self._console:
-            from roomkit.console._chat import collect_banner_data, print_banner
+            from roomkit_providers.console._chat import print_banner
+
+            from roomkit.console._banner import collect_banner_data
 
             banner = await collect_banner_data(kit, room_id)
             print_banner(banner, file=sys.stdout, use_color=self._use_color, notes=welcome)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
@@ -402,11 +401,6 @@ from roomkit.voice.tts.context import (
 from roomkit.voice.tts.library import CustomVoice, VoiceConsentError, VoiceLibrary
 from roomkit.voice.voices import DialogueTurn, VoiceInfo
 
-# Console (optional — requires `rich`)
-with contextlib.suppress(ImportError):
-    from roomkit.console import DiscussionConsole as DiscussionConsole
-    from roomkit.console import RoomKitConsole as RoomKitConsole
-
 # AI documentation helpers (lazy import to avoid file I/O at import time)
 
 
@@ -447,6 +441,7 @@ if TYPE_CHECKING:
         SystemOneClassifier,
     )
     from roomkit.conference import LiveKitConferenceBackend, LiveKitConfig
+    from roomkit.console import DiscussionConsole, RoomKitConsole
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
     from roomkit.video.pipeline.filter import (
@@ -460,6 +455,8 @@ else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "RoomKitConsole": "roomkit.console",
+            "DiscussionConsole": "roomkit.console",
             "LiveKitConferenceBackend": "roomkit.conference.livekit",
             "LiveKitConfig": "roomkit.conference.livekit",
             "FaceTouchConfig": "roomkit.video.pipeline.filter",
@@ -921,6 +918,7 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "RoomKitConsole": "roomkit_providers.console.RoomKitConsole",
         "LiveKitConferenceBackend": "roomkit_providers.conference.LiveKitConferenceBackend",
         "LiveKitConfig": "roomkit_providers.conference.LiveKitConfig",
         "FaceTouchConfig": "roomkit_providers.video.FaceTouchConfig",

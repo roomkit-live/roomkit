@@ -4,7 +4,7 @@
 
 ```bash
 pip install "roomkit[acp]"      # agent-client-protocol>=0.11.0,<0.12
-pip install "roomkit[console]"  # rich>=13.0, for CLIChannel(markdown=True)
+pip install "roomkit-providers[console]>=0.29.0"  # rich>=13.0, for CLIChannel(markdown=True)
 ```
 
 The SDK is imported lazily: `import roomkit` works without the extra; the first connection raises an actionable `ImportError`. RoomKit pins stable ACP wire protocol v1 and rejects any other negotiated `protocolVersion`.
@@ -128,7 +128,7 @@ and no final `MESSAGE` was persisted. With `defer_delivery=True`, await
 
 A turn never outlives its tool calls. Whichever way it ends — error, cancellation, or a stop the user asked for, which returns through the ordinary end of a prompt — every tool started without a terminal `tool_call_update` is closed first: a `ToolCallEndMarker` with `status="failed"` and an `error` saying the turn ended before the tool reported, emitted into the stream so the stored `TOOL_CALL_END` exists, plus the matching ephemeral. A turn whose tools all reported emits nothing extra. One gap remains by construction: a stream closed from the outside (its consumer cancelled, a muted binding) is past yielding, so only the ephemeral goes out and the stored row stays pending.
 
-ACP fixes the envelope and leaves the payload to the agent, so `CLIChannel(console=True)` unwraps rather than prints (`roomkit.console._tool_preview`): ACP `text`/`diff` blocks, MCP `content`, and `raw_output` wrappers (`formatted_output`+`exit_code` from Codex, `output`, `result`/`error`) all reduce to their text; a `terminal` block carries no text, so the preview falls back to `raw_output`; `image`/`audio`/`resource` blocks are named, never dumped as base64; 5 lines per result, 200 chars per line; unknown shapes render as compact JSON.
+ACP fixes the envelope and leaves the payload to the agent, so `CLIChannel(console=True)` unwraps rather than prints: ACP `text`/`diff` blocks, MCP `content`, and `raw_output` wrappers (`formatted_output`+`exit_code` from Codex, `output`, `result`/`error`) all reduce to their text; a `terminal` block carries no text, so the preview falls back to `raw_output`; `image`/`audio`/`resource` blocks are named, never dumped as base64; 5 lines per result, 200 chars per line; unknown shapes render as compact JSON.
 
 ### Permission flow
 
@@ -156,7 +156,7 @@ cli = CLIChannel(
     use_color=None,             # None = auto-detect TTY
     agent_label=None,           # channel_id -> display name; default: the agent's discussion handle, else "agent-researcher" -> "Researcher"
     show_thinking=False,        # render ThinkingDeltaMarker chunks
-    markdown=False,             # live Markdown rendering, requires roomkit[console]
+    markdown=False,             # live Markdown rendering, requires roomkit-providers[console]>=0.29.0
 )
 ```
 
@@ -166,7 +166,7 @@ cli = CLIChannel(
 
 ## Example: terminal → Claude Code
 
-Condensed from `roomkit-examples/python/orchestration/acp_claude_code.py` (requires `roomkit[acp,console]`, Node.js 22+):
+Condensed from `roomkit-examples/python/orchestration/acp_claude_code.py` (requires `roomkit[acp]` and `roomkit-providers[console]>=0.29.0`, Node.js 22+):
 
 ```python
 from roomkit import ACPChannel, ChannelCategory, CLIChannel, RoomKit

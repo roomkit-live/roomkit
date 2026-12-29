@@ -313,7 +313,7 @@ Discussion(
   `DispatchPolicy.decide(DispatchTurn) -> DispatchDecision` will do.
   Example: `roomkit-examples/python/orchestration/discussion_dispatch.py`.
 
-A full-screen terminal for such a room (`pip install roomkit[console]`): the
+A full-screen terminal for such a room (`pip install "roomkit-providers[console]>=0.29.0"`): the
 room on the left, the agents with their identity and live state on the right,
 the speak queue below, your input at the bottom. What you type goes into the
 room through the transport channel you name; `/listen @a`, `/talk @a`,

@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from roomkit._provider_migration import require_console_provider
 from roomkit.channels._discussion_turn import discussion_handles
 from roomkit.channels._speaker import turn_labels
 from roomkit.channels.acp import ACPChannel
-from roomkit.console._discussion_screen import DiscussionScreen
 from roomkit.console._discussion_view import AgentCard, DiscussionView, short_task
 from roomkit.core.hooks import HookRegistration
 from roomkit.models.delivery import InboundMessage
@@ -38,6 +38,8 @@ from roomkit.tasks.status import room_task_lines
 from roomkit.telemetry.redaction import redact
 
 if TYPE_CHECKING:
+    from roomkit_providers.console._discussion_screen import DiscussionScreen
+
     from roomkit.core.framework import RoomKit
     from roomkit.models.context import RoomContext
     from roomkit.orchestration.strategies.discussion import SpeakQueueEvent
@@ -150,6 +152,9 @@ class DiscussionConsole:
             RoomNotFoundError: the room does not exist (with no ``cards``,
                 the panel reads the room's agents and their handles).
         """
+        with require_console_provider():
+            from roomkit_providers.console._discussion_screen import DiscussionScreen
+
         cards = self._cards or await self._room_cards()
         if self._tasks is None:
             setups = self._kit._background_setups

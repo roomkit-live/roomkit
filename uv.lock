@@ -5023,12 +5023,10 @@ all = [
     { name = "openai" },
     { name = "phonenumbers" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "prompt-toolkit" },
     { name = "redis" },
     { name = "referencing" },
     { name = "regress" },
-    { name = "rich" },
-    { name = "roomkit-providers", extra = ["fastrtc", "local-audio", "local-video", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn", "video", "websocket"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-providers", extra = ["console", "fastrtc", "local-audio", "local-video", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn", "video", "websocket"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
     { name = "tiktoken" },
     { name = "twilio" },
     { name = "typesafe-sdk" },
@@ -5054,8 +5052,7 @@ cerebras = [
     { name = "roomkit-providers" },
 ]
 console = [
-    { name = "prompt-toolkit" },
-    { name = "rich" },
+    { name = "roomkit-providers", extra = ["console"] },
 ]
 deepgram = [
     { name = "roomkit-providers" },
@@ -5077,7 +5074,6 @@ dev = [
     { name = "openai" },
     { name = "phonenumbers" },
     { name = "pre-commit" },
-    { name = "prompt-toolkit" },
     { name = "pynacl" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -5086,8 +5082,7 @@ dev = [
     { name = "pytest-xdist" },
     { name = "referencing" },
     { name = "regress" },
-    { name = "rich" },
-    { name = "roomkit-providers", extra = ["livekit", "opentelemetry", "sherpa-pipeline", "video-overlay", "websocket"] },
+    { name = "roomkit-providers", extra = ["console", "livekit", "opentelemetry", "sherpa-pipeline", "video-overlay", "websocket"] },
     { name = "ruff" },
     { name = "twilio" },
     { name = "ty" },
@@ -5365,9 +5360,6 @@ requires-dist = [
     { name = "phonenumbers", marker = "extra == 'phonenumbers'", specifier = ">=8.13" },
     { name = "pillow", marker = "extra == 'all'", specifier = ">=13" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.8" },
-    { name = "prompt-toolkit", marker = "extra == 'all'", specifier = ">=3.0.36" },
-    { name = "prompt-toolkit", marker = "extra == 'console'", specifier = ">=3.0.36" },
-    { name = "prompt-toolkit", marker = "extra == 'dev'", specifier = ">=3.0.36" },
     { name = "pyautogui", marker = "extra == 'screen-input'", specifier = ">=0.9" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pynacl", marker = "extra == 'dev'", specifier = ">=1.5" },
@@ -5386,9 +5378,6 @@ requires-dist = [
     { name = "regress", marker = "extra == 'all'", specifier = ">=2026.9.1" },
     { name = "regress", marker = "extra == 'dev'", specifier = ">=2026.9.1" },
     { name = "regress", marker = "extra == 'mcp'", specifier = ">=2026.9.1" },
-    { name = "rich", marker = "extra == 'all'", specifier = ">=13.0" },
-    { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
-    { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.8.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.9.0" },
@@ -5397,7 +5386,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.22.0" },
     { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.23.0" },
-    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.28.0" },
+    { name = "roomkit-providers", marker = "extra == 'all'", specifier = ">=0.29.0" },
     { name = "roomkit-providers", marker = "extra == 'anthropic'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'azure-speech'", specifier = ">=0.13.0" },
@@ -5410,9 +5399,9 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.22.0" },
     { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.23.0" },
-    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.28.0" },
+    { name = "roomkit-providers", marker = "extra == 'dev'", specifier = ">=0.29.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.6.0" },
-    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.28.0" },
+    { name = "roomkit-providers", marker = "extra == 'docs'", specifier = ">=0.29.0" },
     { name = "roomkit-providers", marker = "extra == 'elevenlabs'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fish-audio'", specifier = ">=0.13.0" },
     { name = "roomkit-providers", marker = "extra == 'fluxions'", specifier = ">=0.13.0" },
@@ -5437,7 +5426,7 @@ requires-dist = [
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.21.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.22.0" },
     { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.23.0" },
-    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.28.0" },
+    { name = "roomkit-providers", marker = "extra == 'providers'", specifier = ">=0.29.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-ai'", specifier = ">=0.6.0" },
     { name = "roomkit-providers", marker = "extra == 'qwen-asr'", specifier = ">=0.12.0" },
     { name = "roomkit-providers", marker = "extra == 'realtime-deepgram'", specifier = ">=0.22.0" },
@@ -5457,6 +5446,9 @@ requires-dist = [
     { name = "roomkit-providers", extras = ["aicoustics"], marker = "extra == 'aicoustics'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["anam"], marker = "extra == 'anam'", specifier = ">=0.23.0" },
     { name = "roomkit-providers", extras = ["buzz"], marker = "extra == 'buzz'", specifier = ">=0.17.0" },
+    { name = "roomkit-providers", extras = ["console"], marker = "extra == 'all'", specifier = ">=0.29.0" },
+    { name = "roomkit-providers", extras = ["console"], marker = "extra == 'console'", specifier = ">=0.29.0" },
+    { name = "roomkit-providers", extras = ["console"], marker = "extra == 'dev'", specifier = ">=0.29.0" },
     { name = "roomkit-providers", extras = ["fastrtc"], marker = "extra == 'all'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", extras = ["fastrtc"], marker = "extra == 'fastrtc'", specifier = ">=0.19.0" },
     { name = "roomkit-providers", extras = ["livekit"], marker = "extra == 'dev'", specifier = ">=0.28.0" },
@@ -5526,7 +5518,7 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.28.0"
+version = "0.29.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
@@ -5534,11 +5526,11 @@ dependencies = [
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/57/5f/c0571bd9bbd1144874d653a0389835fde83da099348f52fdba608c42ba2e/roomkit_providers-0.28.0.tar.gz", hash = "sha256:260816a9a098cc288944966a930f359d71374c5415aff9b1d2e8cffaf4711864", size = 4922340, upload-time = "2026-12-29T01:38:51.818Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4d/9e/c5c77947e85c9d621e0baa73f434007195f00fc2365384f7eb7654480bb5/roomkit_providers-0.29.0.tar.gz", hash = "sha256:ab92a16e2005593acb6f5b72ad4929b09aee895e6012af1883a98f233a6f0faa", size = 4952098, upload-time = "2026-12-29T09:42:59.205Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/1f/30f3cdcb8aa4e549fe73cea3993ae87e163a4c9fecb6a824162460df676d/roomkit_providers-0.28.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:9c5e2958dd6cbcb28285f9c63271bbb422b1ed1b91b2c65c6585c21d889ac370", size = 78320344, upload-time = "2026-12-29T01:38:42.361Z" },
-    { url = "https://files.pythonhosted.org/packages/96/bf/6eb697d94c4cfbdd3b59522a8d42b34ce19767cdaccd277b97448d77d562/roomkit_providers-0.28.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:70568cda6773fd7a4d934b433e50aa12c5d2f211f209abfb14d3122fb26bfb49", size = 53010128, upload-time = "2026-12-29T01:38:46.27Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/e9/d2e30d7f213595d7dcd1cca270cef975b80b792cb1fb19929fdb24f5b6b9/roomkit_providers-0.28.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:204e7aeb282ea2f24e5cb687f82f32ffaec716e664c06213cd6847d82b511e83", size = 56863891, upload-time = "2026-12-29T01:38:49.402Z" },
+    { url = "https://files.pythonhosted.org/packages/69/9d/d1d24ba5d3a9b64a339b258ba079685cc905110031d612e3209156eee9f2/roomkit_providers-0.29.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:8c93c0081400ec62978054c90c3bc3b6c6dfb0e9f9a8d043759ee64f8302ea2b", size = 78353756, upload-time = "2026-12-29T09:42:50.401Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/e6/d244346be19397c9e3a3270789f870f5b8eaabe874ce7832fa1d78c3ff5a/roomkit_providers-0.29.0-cp312-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:2cf6760fa96fc39c8a527833809b6ffe04e006e3a88fafad11f76ef661ee6c50", size = 53050018, upload-time = "2026-12-29T09:42:53.67Z" },
+    { url = "https://files.pythonhosted.org/packages/70/59/fd6e84686cf5f035167a8f7e0718dd84f4935c30dbcbc39b61adb5c70f66/roomkit_providers-0.29.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:4a706a01666477e491ab4d2fa64f9aabffe2e0cdc61a555fd060713d4f83e3f9", size = 56901187, upload-time = "2026-12-29T09:42:56.758Z" },
 ]
 
 [package.optional-dependencies]
@@ -5553,6 +5545,10 @@ anam = [
 buzz = [
     { name = "buzzkit" },
     { name = "soxr" },
+]
+console = [
+    { name = "prompt-toolkit" },
+    { name = "rich" },
 ]
 fastrtc = [
     { name = "aiortc" },

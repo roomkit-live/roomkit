@@ -1,4 +1,4 @@
-"""Tests for the console's agent activity indicator (roomkit.console._activity).
+"""Tests for the console's agent activity indicator (roomkit_providers.console._activity).
 
 Pure state and formatting — no prompt_toolkit, no terminal. The shell's use
 of it (spinner task, toolbar text) is covered in test_cli_prompt_shell.py.
@@ -10,9 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-from roomkit.channels.cli import CLIChannel
-from roomkit.console._activity import (
+from roomkit_providers.console._activity import (
     FRAME_SECONDS,
     ActivityTracker,
     format_activity,
@@ -20,7 +18,9 @@ from roomkit.console._activity import (
     format_tokens,
     spinner_frame,
 )
-from roomkit.console._chat import ConsoleStreamRenderer
+from roomkit_providers.console._chat import ConsoleStreamRenderer
+
+from roomkit.channels.cli import CLIChannel
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelCategory, ChannelType, EventType

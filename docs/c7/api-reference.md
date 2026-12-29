@@ -9,7 +9,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | Symbol | Description |
 |--------|-------------|
 | `RoomKit` | Central orchestrator — rooms, channels, hooks, storage |
-| `RoomKitConsole` | Full-screen terminal dashboard for voice agent development (optional, requires `rich`) |
+| `roomkit_providers.console.RoomKitConsole` | Voice dashboard with `roomkit-providers[console]>=0.29.0`. The old SDK import is deprecated. |
 | `__version__` | Package version string |
 | `content_logging_enabled` | Whether raw message content may be written to logs (default False) |
 | `set_content_logging` | Enable/disable process-wide logging of raw message content |

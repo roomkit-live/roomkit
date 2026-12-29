@@ -106,6 +106,25 @@ def require_provider_adapters() -> None:
 
 
 @contextmanager
+def require_console_provider() -> Generator[None]:
+    """Explain the optional terminal dependency without masking unrelated failures."""
+    try:
+        yield
+    except ImportError as exc:
+        module = exc.name or ""
+        if module not in {
+            "roomkit_providers",
+            "roomkit_providers.console",
+            "rich",
+            "prompt_toolkit",
+        } and not module.startswith("roomkit_providers.console."):
+            raise
+        raise ImportError(
+            "Install 'roomkit-providers[console]>=0.29.0' for terminal rendering."
+        ) from exc
+
+
+@contextmanager
 def require_voice_transport(extra: str = "") -> Generator[None]:
     """Report an absent or older provider without masking a broken driver."""
     try:

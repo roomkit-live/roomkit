@@ -84,6 +84,7 @@ pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
 pip install "roomkit-providers[websocket]>=0.28.0"  # WebSocket events and realtime voice
 pip install "roomkit-providers>=0.28.0"             # SSESource
+pip install "roomkit-providers[console]>=0.29.0"    # CLI rendering and voice dashboard
 pip install "roomkit-providers[livekit]>=0.28.0"    # LiveKit conference backend
 ```
 
