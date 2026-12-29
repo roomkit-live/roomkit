@@ -10,9 +10,10 @@ Requires ``pyautogui`` and ``mss``::
 
 Example::
 
-    from roomkit.video.vision import ScreenInputTools, GeminiVisionProvider
+    from roomkit.video.vision import ScreenInputTools
+    from roomkit_providers.vision.gemini import GeminiVision, GeminiVisionConfig
 
-    vision = GeminiVisionProvider(GeminiVisionConfig(api_key="..."))
+    vision = GeminiVision(GeminiVisionConfig(api_key="..."))
     input_tools = ScreenInputTools(vision=vision)
 
     voice = RealtimeVoiceChannel(

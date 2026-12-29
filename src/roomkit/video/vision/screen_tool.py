@@ -5,9 +5,10 @@ Captures a full-resolution screenshot and analyzes it with a
 
 Example with RealtimeVoiceChannel::
 
-    from roomkit.video import DescribeScreenTool, GeminiVisionConfig, GeminiVisionProvider
+    from roomkit.video.vision import DescribeScreenTool
+    from roomkit_providers.vision.gemini import GeminiVision, GeminiVisionConfig
 
-    vision = GeminiVisionProvider(GeminiVisionConfig(api_key="..."))
+    vision = GeminiVision(GeminiVisionConfig(api_key="..."))
     screen_tool = DescribeScreenTool(vision)
 
     voice = RealtimeVoiceChannel(
@@ -112,7 +113,7 @@ class DescribeScreenTool:
 
     Example::
 
-        vision = GeminiVisionProvider(GeminiVisionConfig(api_key="..."))
+        vision = GeminiVision(GeminiVisionConfig(api_key="..."))
         tool = DescribeScreenTool(vision, monitor=1)
 
         channel = RealtimeVoiceChannel(

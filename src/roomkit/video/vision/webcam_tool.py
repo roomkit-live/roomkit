@@ -8,9 +8,10 @@ the user points their camera at.
 
 Example with RealtimeVoiceChannel::
 
-    from roomkit.video import DescribeWebcamTool, GeminiVisionConfig, GeminiVisionProvider
+    from roomkit.video.vision import DescribeWebcamTool
+    from roomkit_providers.vision.gemini import GeminiVision, GeminiVisionConfig
 
-    vision = GeminiVisionProvider(GeminiVisionConfig(api_key="..."))
+    vision = GeminiVision(GeminiVisionConfig(api_key="..."))
     webcam_tool = DescribeWebcamTool(vision)
 
     voice = RealtimeVoiceChannel(
@@ -300,7 +301,7 @@ class DescribeWebcamTool:
 
     Example::
 
-        vision = GeminiVisionProvider(GeminiVisionConfig(api_key="..."))
+        vision = GeminiVision(GeminiVisionConfig(api_key="..."))
         tool = DescribeWebcamTool(vision, device=0, save_dir="/var/captures")
 
         channel = RealtimeVoiceChannel(
