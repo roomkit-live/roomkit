@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Screen input
+
+- Visual clicks now use the selected monitor's origin and pixel scale.
+  Invalid coordinates and non-boolean detection flags no longer trigger
+  a click.
+
 ### PostgreSQL and Redis
 
 - Install `roomkit[postgres]` or `roomkit[redis]` to keep using the

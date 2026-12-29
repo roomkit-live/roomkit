@@ -23,6 +23,7 @@ Example with RealtimeVoiceChannel::
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from roomkit.core.exceptions import UnservedToolCallError
@@ -73,6 +74,30 @@ def capture_screen_frame(monitor: int = 1) -> VideoFrame | None:
     Returns:
         A ``VideoFrame`` with ``codec="raw_rgb24"``, or ``None`` on failure.
     """
+    capture = _capture(monitor)
+    return capture.frame if capture else None
+
+
+@dataclass(frozen=True)
+class _Capture:
+    """Pair pixels with the desktop rectangle used for this exact capture."""
+
+    frame: VideoFrame
+    left: int
+    top: int
+    width: int
+    height: int
+
+    def position(self, x: int, y: int, scale: tuple[float, float]) -> tuple[int, int]:
+        # A Retina screenshot can have more pixels than the monitor has points.
+        # Add the monitor origin in desktop units, including negative offsets.
+        return (
+            int((self.left + x * self.width // self.frame.width) * scale[0]),
+            int((self.top + y * self.height // self.frame.height) * scale[1]),
+        )
+
+
+def _capture(monitor: int) -> _Capture | None:
     try:
         import mss
     except ImportError:
@@ -80,22 +105,17 @@ def capture_screen_frame(monitor: int = 1) -> VideoFrame | None:
         return None
 
     try:
-        with mss.mss() as sct:
-            if monitor >= len(sct.monitors):
-                logger.error(
-                    "Monitor %d not found (available: %d)",
-                    monitor,
-                    len(sct.monitors) - 1,
-                )
+        with mss.mss() as desktop:
+            monitors = desktop.monitors
+            if monitor < 0 or monitor >= len(monitors):
+                logger.error("Monitor %d not found (available: %d)", monitor, len(monitors) - 1)
                 return None
-            mon = sct.monitors[monitor]
-            shot = sct.grab(mon)
-            return VideoFrame(
-                data=shot.rgb,
-                codec="raw_rgb24",
-                width=shot.width,
-                height=shot.height,
+            rect = monitors[monitor]
+            shot = desktop.grab(rect)
+            frame = VideoFrame(
+                data=shot.rgb, codec="raw_rgb24", width=shot.width, height=shot.height
             )
+            return _Capture(frame, rect["left"], rect["top"], rect["width"], rect["height"])
     except Exception:
         logger.exception("Failed to capture screenshot")
         return None

@@ -29,6 +29,7 @@ import contextlib
 import ctypes
 import json
 import logging
+import math
 import os
 import platform
 import re
@@ -40,7 +41,7 @@ from roomkit._text import quoted
 from roomkit.core.exceptions import UnservedToolCallError
 from roomkit.providers.ai.response_schema import ResponseSchemaError
 from roomkit.telemetry.redaction import log_content, redact
-from roomkit.video.vision.screen_tool import capture_screen_frame
+from roomkit.video.vision.screen_tool import _capture
 
 if TYPE_CHECKING:
     from roomkit.video.vision.base import VisionProvider
@@ -247,17 +248,8 @@ def _get_scale_factor() -> tuple[float, float]:
 
     system = platform.system()
     if system == "Darwin":
-        try:
-            import mss
-            import pyautogui
-
-            with mss.mss() as sct:
-                mon = sct.monitors[1]
-                phys_w, phys_h = mon["width"], mon["height"]
-            logical_w, logical_h = pyautogui.size()
-            return logical_w / phys_w, logical_h / phys_h
-        except Exception:
-            return 1.0, 1.0
+        # MSS gives the monitor rectangle in points and the image in pixels.
+        return 1.0, 1.0
     if system == "Windows":
         if not _dpi_initialized:
             # Best-effort DPI awareness.
@@ -269,26 +261,47 @@ def _get_scale_factor() -> tuple[float, float]:
     gdk_scale = os.environ.get("GDK_SCALE", "1")
     try:
         s = float(gdk_scale)
-        return 1.0 / s, 1.0 / s
+        if math.isfinite(s) and s > 0:
+            return 1.0 / s, 1.0 / s
+        return 1.0, 1.0
     except ValueError:
         return 1.0, 1.0
 
 
-def _denormalize(result: dict[str, Any], w: int, h: int) -> dict[str, Any]:
-    """Convert 0-1 normalized coords to pixels if model ignored instructions."""
-    cx, cy = result.get("cx", 0), result.get("cy", 0)
-    if 0 < cx <= 1 and 0 < cy <= 1:
-        result["cx"] = int(cx * w)
-        result["cy"] = int(cy * h)
-        box = result.get("box", {})
-        if box:
-            result["box"] = {
-                "x1": int(box.get("x1", 0) * w),
-                "y1": int(box.get("y1", 0) * h),
-                "x2": int(box.get("x2", 0) * w),
-                "y2": int(box.get("y2", 0) * h),
-            }
-    return result
+def _number(value: Any) -> bool:
+    # Booleans are integers in Python but cannot be screen coordinates.
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _center(result: Any, width: int, height: int) -> tuple[int, int] | None:
+    """Validate the model's point and optional box before converting to pixels."""
+    if not isinstance(result, dict) or result.get("found") is not True:
+        return None
+    x, y = result.get("cx"), result.get("cy")
+    if not _number(x) or not _number(y):
+        return None
+    # Some free-form providers reply in fractions despite the pixel prompt.
+    normalized = (isinstance(x, float) or isinstance(y, float)) and 0 <= x <= 1 and 0 <= y <= 1
+    max_x, max_y = (1, 1) if normalized else (width, height)
+    if not (0 <= x < max_x and 0 <= y < max_y):
+        return None
+
+    box = result.get("box")
+    if box is not None and box != {}:
+        if not isinstance(box, dict):
+            return None
+        edges = [box.get(key) for key in ("x1", "y1", "x2", "y2")]
+        if not all(_number(value) for value in edges):
+            return None
+        left, top, right, bottom = edges
+        if not (0 <= left <= right <= max_x and 0 <= top <= bottom <= max_y):
+            return None
+        # Prefer the center of a nonempty box over the model's point.
+        if left < right and top < bottom:
+            x, y = (left + right) / 2, (top + bottom) / 2
+    if normalized:
+        x, y = x * width, y * height
+    return int(x), int(y)
 
 
 def _parse_json_response(text: str) -> dict[str, Any] | None:
@@ -300,22 +313,27 @@ def _parse_json_response(text: str) -> dict[str, Any] | None:
     """
     # Try clean JSON first
     try:
-        result: dict[str, Any] = json.loads(text.strip())
-        return result
+        result = json.loads(text.strip())
+        return result if isinstance(result, dict) else None
     except json.JSONDecodeError:
         pass
+
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if match:
         try:
             result = json.loads(match.group())
-            return result
+            return result if isinstance(result, dict) else None
         except json.JSONDecodeError:
             pass
 
-    # Fallback: extract cx/cy/label via regex when JSON is garbled
-    found_match = re.search(r'"found"\s*:\s*(true|false)', text, re.IGNORECASE)
-    cx_match = re.search(r'"cx"\s*:\s*(\d+)', text)
-    cy_match = re.search(r'"cy"\s*:\s*(\d+)', text)
+    # Repair only unambiguous fields. A prefix of a decimal or a second
+    # conflicting location is not a safe click target.
+    for field in ("found", "cx", "cy"):
+        if len(re.findall(rf'"{field}"\s*:', text)) != 1:
+            return None
+    found_match = re.search(r'"found"\s*:\s*(true|false)(?=\s*[,}]|\s*$)', text)
+    cx_match = re.search(r'"cx"\s*:\s*([0-9]{1,9})(?=\s*[,}]|\s*$)', text)
+    cy_match = re.search(r'"cy"\s*:\s*([0-9]{1,9})(?=\s*[,}]|\s*$)', text)
     if found_match and cx_match and cy_match:
         found = found_match.group(1).lower() == "true"
         label_match = re.search(r'"label"\s*:\s*"([^"]*)"', text)
@@ -374,61 +392,21 @@ async def _find_element(
     Captures a screenshot, sends it to the vision provider with a
     locate prompt, parses coordinates, and applies DPI scaling.
     """
-    frame = capture_screen_frame(monitor)
-    if frame is None:
+    scale = _get_scale_factor()
+    capture = _capture(monitor)
+    if capture is None:
         return None
+    frame = capture.frame
 
     prompt = _locate_prompt(element, frame.width, frame.height)
     parsed = await _locate(vision, frame, prompt)
-    if parsed is None or not parsed.get("found"):
-        log_content(logger, logging.WARNING, "Element not found", content=element)
-        logger.debug("Element not found, the answer: %s", redact(str(parsed)[:300]))
+    center = _center(parsed, frame.width, frame.height)
+    if center is None:
+        log_content(logger, logging.WARNING, "No valid position for element", content=element)
         return None
 
-    parsed = _denormalize(parsed, frame.width, frame.height)
-
-    # Compute center from bounding box (more stable than model's cx/cy)
-    box = parsed.get("box", {})
-    has_full_box = (
-        box
-        and all(k in box for k in ("x1", "y1", "x2", "y2"))
-        and box.get("x2", 0) > box.get("x1", 0)
-    )
-    if has_full_box:
-        cx = (int(box["x1"]) + int(box["x2"])) // 2
-        cy = (int(box["y1"]) + int(box["y2"])) // 2
-    else:
-        cx, cy = int(parsed["cx"]), int(parsed["cy"])
-
-    log_content(
-        logger,
-        logging.INFO,
-        "locate: center=(%d,%d) box=%s (img %dx%d)",
-        cx,
-        cy,
-        box,
-        frame.width,
-        frame.height,
-        content=element,
-    )
-
-    # Reject coordinates outside the captured image bounds
-    if cx < 0 or cx >= frame.width or cy < 0 or cy >= frame.height:
-        log_content(
-            logger,
-            logging.WARNING,
-            "locate: coordinates (%d,%d) outside image bounds (%dx%d)",
-            cx,
-            cy,
-            frame.width,
-            frame.height,
-            content=element,
-        )
-        return None
-
-    scale_x, scale_y = _get_scale_factor()
-    screen_x = int(cx * scale_x)
-    screen_y = int(cy * scale_y)
+    cx, cy = center
+    screen_x, screen_y = capture.position(cx, cy, scale)
 
     log_content(
         logger,
@@ -440,7 +418,6 @@ async def _find_element(
         screen_y,
         content=element,
     )
-    logger.debug("click_element label: %s", redact(str(parsed.get("label", ""))))
     return screen_x, screen_y
 
 
