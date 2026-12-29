@@ -436,9 +436,11 @@ def _is_roomkit(obj: Any) -> bool:
     if not (inspect.isclass(obj) or inspect.isfunction(obj)):
         return False
     module = getattr(obj, "__module__", None) or ""
-    # Re-exported native classes are part of the SDK contract, including
+    # Re-exported provider and tool classes are part of the SDK contract, including
     # their inherited public methods.
-    return module == "roomkit" or module.startswith(("roomkit.", "roomkit_providers."))
+    return module == "roomkit" or module.startswith(
+        ("roomkit.", "roomkit_providers.", "roomkit_tools.")
+    )
 
 
 def _raise_unless_optional(missing: ImportError) -> None:

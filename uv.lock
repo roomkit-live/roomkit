@@ -5027,6 +5027,7 @@ all = [
     { name = "referencing" },
     { name = "regress" },
     { name = "roomkit-providers", extra = ["console", "fastrtc", "local-audio", "local-video", "opentelemetry", "rnnoise", "rtp", "sherpa-pipeline", "sip", "smart-turn", "video", "websocket"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "roomkit-tools" },
     { name = "tiktoken" },
     { name = "twilio" },
     { name = "typesafe-sdk" },
@@ -5083,6 +5084,7 @@ dev = [
     { name = "referencing" },
     { name = "regress" },
     { name = "roomkit-providers", extra = ["console", "livekit", "opentelemetry", "sherpa-pipeline", "video-overlay", "websocket"] },
+    { name = "roomkit-tools" },
     { name = "ruff" },
     { name = "twilio" },
     { name = "ty" },
@@ -5097,6 +5099,7 @@ docs = [
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
     { name = "roomkit-providers" },
+    { name = "roomkit-tools" },
 ]
 elevenlabs = [
     { name = "roomkit-providers" },
@@ -5134,6 +5137,7 @@ local-audio = [
 ]
 local-video = [
     { name = "roomkit-providers", extra = ["local-video"] },
+    { name = "roomkit-tools" },
 ]
 mcp = [
     { name = "mcp" },
@@ -5252,9 +5256,11 @@ rtp = [
 ]
 screen-capture = [
     { name = "roomkit-providers", extra = ["screen-capture"] },
+    { name = "roomkit-tools" },
 ]
 screen-input = [
     { name = "pyautogui" },
+    { name = "roomkit-tools" },
 ]
 sherpa-onnx = [
     { name = "roomkit-providers", extra = ["sherpa-pipeline"] },
@@ -5494,6 +5500,12 @@ requires-dist = [
     { name = "roomkit-providers", extras = ["websocket"], marker = "extra == 'websocket'", specifier = ">=0.28.0" },
     { name = "roomkit-providers", extras = ["webtransport"], marker = "extra == 'webtransport'", specifier = ">=0.17.0" },
     { name = "roomkit-providers", extras = ["yolo"], marker = "extra == 'yolo'", specifier = ">=0.26.0" },
+    { name = "roomkit-tools", marker = "extra == 'all'", specifier = ">=0.9.0" },
+    { name = "roomkit-tools", marker = "extra == 'dev'", specifier = ">=0.9.0" },
+    { name = "roomkit-tools", marker = "extra == 'docs'", specifier = ">=0.9.0" },
+    { name = "roomkit-tools", marker = "extra == 'local-video'", specifier = ">=0.9.0" },
+    { name = "roomkit-tools", marker = "extra == 'screen-capture'", specifier = ">=0.9.0" },
+    { name = "roomkit-tools", marker = "extra == 'screen-input'", specifier = ">=0.9.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "tiktoken", marker = "extra == 'all'", specifier = ">=0.7" },
     { name = "tiktoken", marker = "extra == 'realtime-openai'", specifier = ">=0.7" },
@@ -5636,6 +5648,17 @@ webtransport = [
 ]
 yolo = [
     { name = "ultralytics" },
+]
+
+[[package]]
+name = "roomkit-tools"
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/a1/f72a1295cf57156002fe09114b8d7cfddb8af741c1114e446cd4e7fd9cb3/roomkit_tools-0.9.0.tar.gz", hash = "sha256:da2ca03913c346028816057ecca6ef57e6fa3936b9ffc15e343fce148fd304bb", size = 1262831, upload-time = "2026-12-29T22:41:28.799Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/c6/200c930853b8ca4769048ec08bcf9a97cbc1e231db8c6f9729f399052100/roomkit_tools-0.9.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:9461217006a9829f107621ef01985db189c1684b76721759f96b0ec6cb682694", size = 18460264, upload-time = "2026-12-29T22:41:22.296Z" },
+    { url = "https://files.pythonhosted.org/packages/09/6d/e191d6175b9e1f1ac5699962fd14b06ccb58dfb923719982fd2c7293904e/roomkit_tools-0.9.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:ca806cbcf44066fc58127ead84df8dfb3ceea4bcbb6ec9678790493e51b36ac8", size = 21625263, upload-time = "2026-12-29T22:41:24.579Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/c0/719850b0dd5e0b77014645f1db8e4168292647557b015ec23a2b97a893bc/roomkit_tools-0.9.0-cp312-abi3-win_amd64.whl", hash = "sha256:4a5ee8d31f85d81a2e0c5d403326472e13626452748537a29aefd548994efd70", size = 20614332, upload-time = "2026-12-29T22:41:26.736Z" },
 ]
 
 [[package]]

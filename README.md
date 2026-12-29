@@ -479,6 +479,14 @@ video = VideoChannel(
 | `LocalVideoBackend` | Webcam capture (OpenCV) | `roomkit-providers[local-video]>=0.25.0` |
 | `ScreenCaptureBackend` | Screen capture (mss) | `roomkit-providers[screen-capture]>=0.25.0` |
 
+For on-demand descriptions, install `roomkit-tools>=0.9.0` and the capture
+backend for your device. The SDK extras `roomkit[local-video]` and
+`roomkit[screen-capture]` include both. The chat receives a text description.
+
+```python
+from roomkit_tools.roomkit.vision import DescribeScreenTool, DescribeWebcamTool, ListWebcamsTool
+```
+
 ### Talking avatars
 
 Avatar providers generate lip-synced video from TTS audio — the visual counterpart of text-to-speech:

@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Screen input
+### Screen and webcam tools
+
+- Import description, webcam discovery, capture, frame saving and screen input
+  tools from `roomkit_tools.roomkit.vision`. Install `roomkit-tools>=0.9.0` or
+  use the SDK's `local-video`, `screen-capture` or `screen-input` extra.
+  Imports from `roomkit.video`, `roomkit.video.vision` and its tool modules
+  emit a `FutureWarning` and will be removed in a future release.
+  The video interfaces and mocks remain in the SDK.
 
 - Visual clicks now use the selected monitor's origin and pixel scale.
   Invalid coordinates and non-boolean detection flags no longer trigger

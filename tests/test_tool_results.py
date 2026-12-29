@@ -33,6 +33,7 @@ from uuid import UUID
 
 import pytest
 from pydantic import BaseModel
+from roomkit_tools.roomkit.vision import DescribeScreenTool, ListWebcamsTool
 
 from roomkit import HookExecution, HookResult, HookTrigger, RoomContext, RoomKit, ToolCallEvent
 from roomkit.channels.ai import AIChannel
@@ -52,8 +53,6 @@ from roomkit.tools.compose import extract_tools
 from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.tools.result import as_tool_result, is_unknown_tool_answer
 from roomkit.video.vision.mock import MockVisionProvider
-from roomkit.video.vision.screen_tool import DescribeScreenTool
-from roomkit.video.vision.webcam_tool import ListWebcamsTool
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from tests.conftest import make_event
 from tests.tool_loop_modes import respond
@@ -481,7 +480,7 @@ async def test_a_tool_object_chain_that_answers_unknown_served_nothing(
     the call reaches the hooks empty and fails once."""
     round_ = _Round(_call("c1", "weather"), streaming=streaming)
     weather = AITool(name="weather", description="The weather", parameters=SCHEMA)
-    channel = round_.channel(tools=[ListWebcamsTool(), weather])
+    channel = round_.channel(tools=[ListWebcamsTool(max_devices=0), weather])
 
     @round_.kit.hook(HookTrigger.ON_TOOL_CALL, execution=HookExecution.SYNC, name="look")
     async def look(event: ToolCallEvent, ctx: RoomContext) -> HookResult:
@@ -502,7 +501,7 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
     """``compose_tool_handlers`` passes a call on when a tool declines it
     (``UnservedToolCallError``): ``list_webcams`` is served whichever tool
     comes first."""
-    screen, webcams = DescribeScreenTool(MockVisionProvider()), ListWebcamsTool()
+    screen, webcams = DescribeScreenTool(MockVisionProvider()), ListWebcamsTool(max_devices=0)
     _, handler = extract_tools([screen, webcams] if first_screen else [webcams, screen])
 
     answer = await handler("list_webcams", {})

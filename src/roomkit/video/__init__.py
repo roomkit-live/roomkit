@@ -52,27 +52,29 @@ from roomkit.video.recorder import (
 )
 from roomkit.video.selection import FrameSelection, FrameTrigger
 from roomkit.video.video_frame import VideoFrame
+from roomkit.video.vision import _migration as _vision_tools
 from roomkit.video.vision.base import FaceDetection, VisionProvider, VisionResult
 from roomkit.video.vision.mock import MockVisionProvider
-from roomkit.video.vision.screen_input import ScreenInputTools
-from roomkit.video.vision.screen_tool import DescribeScreenTool, capture_screen_frame
-from roomkit.video.vision.webcam_tool import (
-    DescribeWebcamTool,
-    ListWebcamsTool,
-    WebcamInfo,
-    capture_webcam_frame,
-    list_webcams,
-    save_frame,
-)
 
 if TYPE_CHECKING:
     from roomkit.video.avatar.websocket import WebSocketAvatarProvider
     from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
     from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
+    from roomkit.video.vision.screen_input import ScreenInputTools
+    from roomkit.video.vision.screen_tool import DescribeScreenTool, capture_screen_frame
+    from roomkit.video.vision.webcam_tool import (
+        DescribeWebcamTool,
+        ListWebcamsTool,
+        WebcamInfo,
+        capture_webcam_frame,
+        list_webcams,
+        save_frame,
+    )
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            **_vision_tools.MODULES,
             "WebSocketAvatarProvider": "roomkit.video.avatar.websocket",
             "GeminiVisionConfig": "roomkit.video.vision.gemini",
             "GeminiVisionProvider": "roomkit.video.vision.gemini",
@@ -183,6 +185,7 @@ def get_local_video_backend() -> type:
 _deprecate_provider_exports(
     globals(),
     {
+        **_vision_tools.REPLACEMENTS,
         "WebSocketAvatarProvider": "roomkit_providers.video.WebSocketAvatarProvider",
         "GeminiVisionConfig": "roomkit_providers.vision.gemini.GeminiVisionConfig",
         "GeminiVisionProvider": "roomkit_providers.vision.gemini.GeminiVision",

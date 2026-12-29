@@ -7,8 +7,7 @@ separate ``tools`` and ``tool_handler`` parameters.
 Example::
 
     from roomkit import AIChannel
-    from roomkit.tools import compose_tool_handlers
-    from roomkit.video import DescribeWebcamTool
+    from roomkit_tools.roomkit.vision import DescribeWebcamTool
 
     webcam = DescribeWebcamTool(vision, device=0)
 

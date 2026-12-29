@@ -85,9 +85,9 @@ aicoustics = ["roomkit-providers[aicoustics]>=0.17.0"]
 rnnoise = ["roomkit-providers[rnnoise]>=0.14.0", "av!=19.1.0"]
 webrtc-aec = ["roomkit-providers[webrtc-aec]>=0.14.0"]
 local-audio = ["roomkit-providers[local-audio]>=0.16.0"]
-local-video = ["roomkit-providers[local-video]>=0.26.0"]
-screen-capture = ["roomkit-providers[screen-capture]>=0.25.0"]
-screen-input = ["pyautogui>=0.9"]
+local-video = ["roomkit-providers[local-video]>=0.26.0", "roomkit-tools>=0.9.0"]
+screen-capture = ["roomkit-providers[screen-capture]>=0.25.0", "roomkit-tools>=0.9.0"]
+screen-input = ["pyautogui>=0.9", "roomkit-tools>=0.9.0"]
 # PyAV 19.1.0's AAC encoder never returns on silence then sound at 16 kHz mono.
 anam = ["roomkit-providers[anam]>=0.23.0", "av!=19.1.0"]
 video = ["roomkit-providers[video]>=0.24.0", "av!=19.1.0"]
@@ -179,12 +179,14 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
+    "roomkit-tools>=0.9.0",
     "roomkit-providers>=0.30.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
 ]
 dev = [
+    "roomkit-tools>=0.9.0",
     "roomkit[sherpa-onnx]",
     # Type checking and text conformance import the Gemini realtime SDK.
     "roomkit[realtime-gemini]",
@@ -306,9 +308,10 @@ markers = [
 ]
 filterwarnings = [
     "error",
-    # Compatibility tests intentionally import deprecated provider names.
+    # Compatibility tests intentionally import deprecated provider and tool names.
     "ignore:roomkit[.]voice[.]tts[.].*TTSError is deprecated and will be removed in a future release[.] Use 'from roomkit[.]providers[.]ai import ProviderError':FutureWarning",
     "ignore:roomkit[.].* is deprecated and will be removed in a future release[.] Use 'from roomkit_providers[.]:FutureWarning",
+    "ignore:roomkit[.]video[.].* is deprecated and will be removed in a future release[.] Use 'from roomkit_tools[.]roomkit[.]vision import:FutureWarning:tests[.](api_signatures|test_public_api)$",
     "ignore:connect_voice\\(\\) is deprecated:DeprecationWarning",
     "ignore:disconnect_voice\\(\\) is deprecated:DeprecationWarning",
     "ignore:bind_voice_session\\(\\) is deprecated:DeprecationWarning",
