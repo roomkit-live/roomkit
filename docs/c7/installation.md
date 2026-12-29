@@ -82,8 +82,9 @@ pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Tel
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
-pip install roomkit[websocket]         # WebSocket source
-# Server-Sent Events source (SSESource): no extra (httpx2, in the core)
+pip install "roomkit-providers[websocket]>=0.28.0"  # WebSocket events and realtime voice
+pip install "roomkit-providers>=0.28.0"             # SSESource
+pip install "roomkit-providers[livekit]>=0.28.0"    # LiveKit conference backend
 ```
 
 ### Storage & Infrastructure

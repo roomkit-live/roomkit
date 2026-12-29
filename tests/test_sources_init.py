@@ -9,13 +9,13 @@ import roomkit.sources as sources_mod
 
 class TestLazyImports:
     def test_websocket_source(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         result = sources_mod.WebSocketSource
         assert result is WebSocketSource
 
     def test_sse_source(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         result = sources_mod.SSESource
         assert result is SSESource

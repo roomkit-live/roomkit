@@ -6,9 +6,9 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from roomkit_providers.voice import WebSocketRealtimeTransport
 
 from roomkit.voice.base import VoiceSession, VoiceSessionState
-from roomkit.voice.realtime.ws_transport import WebSocketRealtimeTransport
 
 
 def _make_session(session_id: str = "sess-1") -> VoiceSession:

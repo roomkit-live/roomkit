@@ -8,6 +8,10 @@ never sits in the media path between human participants.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
+from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.conference._mock_faults import ErrorSpec, MockFaults
 from roomkit.conference._mock_media import MockDelivery, MockTrackFormat, MockUtterance
 from roomkit.conference.base import (
@@ -20,7 +24,6 @@ from roomkit.conference.base import (
     TrackCallback,
     TrackVideoCallback,
 )
-from roomkit.conference.livekit import LiveKitConferenceBackend, LiveKitConfig
 from roomkit.conference.mock import (
     INJECTABLE_EMISSIONS,
     INJECTABLE_METHODS,
@@ -41,6 +44,17 @@ from roomkit.conference.models import (
     ConferenceTrack,
     TrackKind,
 )
+
+if TYPE_CHECKING:
+    from roomkit.conference.livekit import LiveKitConferenceBackend, LiveKitConfig
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "LiveKitConferenceBackend": "roomkit.conference.livekit",
+            "LiveKitConfig": "roomkit.conference.livekit",
+        },
+    )
 
 __all__ = [
     "ActiveSpeakerCallback",
@@ -75,3 +89,11 @@ __all__ = [
     "TrackKind",
     "TrackVideoCallback",
 ]
+
+_deprecate_provider_exports(
+    globals(),
+    {
+        "LiveKitConferenceBackend": "roomkit_providers.conference.LiveKitConferenceBackend",
+        "LiveKitConfig": "roomkit_providers.conference.LiveKitConfig",
+    },
+)

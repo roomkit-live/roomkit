@@ -483,7 +483,7 @@ from roomkit_providers.voice import (
 from roomkit_providers.realtime.gemini import GeminiLiveConfig, GeminiLiveProvider
 from roomkit_providers.realtime.openai import OpenAIRealtimeConfig, OpenAIRealtimeProvider
 from roomkit_providers.realtime.xai import XAIRealtimeProvider
-from roomkit.voice.realtime import WebSocketRealtimeTransport
+from roomkit_providers.voice import WebSocketRealtimeTransport
 from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
 from roomkit_providers.pipeline.aec import SpeexAECProvider
 ```

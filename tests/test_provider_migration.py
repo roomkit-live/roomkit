@@ -15,6 +15,51 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit", "LiveKitConferenceBackend", "conference", "LiveKitConferenceBackend"),
+        ("roomkit", "LiveKitConfig", "conference", "LiveKitConfig"),
+        (
+            "roomkit.conference",
+            "LiveKitConferenceBackend",
+            "conference",
+            "LiveKitConferenceBackend",
+        ),
+        ("roomkit.conference", "LiveKitConfig", "conference", "LiveKitConfig"),
+        (
+            "roomkit.conference.livekit",
+            "LiveKitConferenceBackend",
+            "conference",
+            "LiveKitConferenceBackend",
+        ),
+        ("roomkit.conference.livekit", "LiveKitConfig", "conference", "LiveKitConfig"),
+        (
+            "roomkit.conference.livekit",
+            "VoicePublicationError",
+            "conference",
+            "VoicePublicationError",
+        ),
+        ("roomkit.sources", "SSESource", "sources", "SSESource"),
+        ("roomkit.sources", "WebSocketSource", "sources", "WebSocketSource"),
+        ("roomkit.sources.sse", "SSESource", "sources.sse", "SSESource"),
+        ("roomkit.sources.sse", "default_json_parser", "sources.sse", "default_json_parser"),
+        ("roomkit.sources.websocket", "WebSocketSource", "sources.websocket", "WebSocketSource"),
+        (
+            "roomkit.sources.websocket",
+            "default_json_parser",
+            "sources.websocket",
+            "default_json_parser",
+        ),
+        (
+            "roomkit.voice.realtime",
+            "WebSocketRealtimeTransport",
+            "voice",
+            "WebSocketRealtimeTransport",
+        ),
+        (
+            "roomkit.voice.realtime.ws_transport",
+            "WebSocketRealtimeTransport",
+            "voice",
+            "WebSocketRealtimeTransport",
+        ),
         ("roomkit.video", "WebSocketAvatarProvider", "video", "WebSocketAvatarProvider"),
         ("roomkit.video.avatar", "WebSocketAvatarProvider", "video", "WebSocketAvatarProvider"),
         ("roomkit.video.avatar", "MuseTalkAvatarProvider", "video", "MuseTalkAvatarProvider"),
@@ -912,6 +957,46 @@ for package, name, extra in [
         __import__(package, fromlist=[name])
     except ImportError as exc:
         assert f"roomkit-providers{extra}>=0.26.0" in str(exc), exc
+    else:
+        raise AssertionError(f"loaded {name} without the updated provider")
+""",
+            str(installed),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_streaming_adapters_load_only_when_requested(installed: bool) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+if sys.argv[1] == "True":
+    for module in ("conference", "sources", "voice"):
+        name = "roomkit_providers." + module
+        sys.modules[name] = ModuleType(name)
+else:
+    sys.modules["roomkit_providers"] = None
+
+from roomkit.conference import MockConferenceBackend
+from roomkit.sources import BaseSourceProvider
+from roomkit.voice import VoiceSession
+
+for module, name, extra in [
+    ("roomkit", "LiveKitConferenceBackend", "[livekit]"),
+    ("roomkit.conference", "LiveKitConfig", "[livekit]"),
+    ("roomkit.sources", "SSESource", ""),
+    ("roomkit.sources", "WebSocketSource", "[websocket]"),
+    ("roomkit.voice.realtime", "WebSocketRealtimeTransport", "[websocket]"),
+]:
+    try:
+        __import__(module, fromlist=[name])
+    except ImportError as exc:
+        assert f"roomkit-providers{extra}>=0.28.0" in str(exc), exc
     else:
         raise AssertionError(f"loaded {name} without the updated provider")
 """,

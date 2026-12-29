@@ -159,3 +159,19 @@ def require_video_provider(extra: str, *, minimum: str = "0.24.0") -> Generator[
             f"Video adapters require roomkit-providers>={minimum}. "
             f"Run python -m pip install --upgrade '{package}>={minimum}'."
         ) from exc
+
+
+@contextmanager
+def require_stream_provider(module: str, extra: str = "") -> Generator[None]:
+    """Identify absent streaming adapters without hiding driver failures."""
+    try:
+        yield
+    except ImportError as exc:
+        package = "roomkit_providers"
+        missing = {package, f"{package}.{module.split('.')[0]}", f"{package}.{module}"}
+        if exc.name not in missing:
+            raise
+        dependency = "roomkit-providers" + (f"[{extra}]" if extra else "") + ">=0.28.0"
+        raise ImportError(
+            f"Requires {dependency}. Run python -m pip install --upgrade '{dependency}'."
+        ) from exc

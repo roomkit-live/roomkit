@@ -16,9 +16,8 @@ from typing import Any
 
 import httpx2
 import pytest
+from roomkit_providers.sources.sse import SSESource
 from roomkit_providers.video import WebSocketAvatarProvider
-
-from roomkit.sources.sse import SSESource
 
 
 @contextmanager

@@ -110,7 +110,7 @@ realtime-gemini = ["roomkit-providers>=0.21.0", "google-genai>=3.2,<4"]
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
 realtime-elevenlabs = ["roomkit-providers>=0.22.0", "elevenlabs>=2.40,<2.72"]
 realtime-deepgram = ["roomkit-providers>=0.22.0", "websockets>=14.2"]
-websocket = ["websockets>=14.2"]
+websocket = ["roomkit-providers[websocket]>=0.28.0"]
 # Empty: SSESource reads the stream with httpx2, a base dependency. Kept so an
 # install line naming it still resolves.
 sse = []
@@ -134,13 +134,8 @@ discord = ["roomkit-providers>=0.6.0"]
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
 # build it. Install explicitly with `pip install roomkit[buzz]`.
 buzz = ["roomkit-providers[buzz]>=0.17.0"]
-# LiveKit SFU (ConferenceBackend). `livekit` is the realtime SDK — a compiled
-# wheel carrying LiveKit's Rust client — and `livekit-api` the server API. It
-# ships prebuilt `py3-none` wheels for Linux, macOS and Windows, so `dev` pulls
-# it without building anything: without it the backend tests skip whole and
-# nothing gates an SDK bump. Kept OUT of `providers`/`all`; install explicitly
-# with `pip install roomkit[livekit]`.
-livekit = ["livekit>=1.1", "livekit-api>=1.2"]
+# Preserve the conference extra while the implementation lives in providers.
+livekit = ["roomkit-providers[livekit]>=0.28.0"]
 whatsapp-personal = ["roomkit-providers>=0.6.0"]
 postgres = ["asyncpg>=0.29"]
 redis = ["redis>=5.0.2"]
@@ -160,7 +155,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.27.0",
+    "roomkit-providers>=0.28.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -184,7 +179,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.27.0",
+    "roomkit-providers>=0.28.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

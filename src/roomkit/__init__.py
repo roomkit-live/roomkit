@@ -97,8 +97,6 @@ from roomkit.conference import (
     ConferenceRecordingConfig,
     ConferenceToolHandler,
     ConferenceTrack,
-    LiveKitConferenceBackend,
-    LiveKitConfig,
     MockConferenceBackend,
     MockDelivery,
     MockFaults,
@@ -448,6 +446,7 @@ if TYPE_CHECKING:
         OpenAIClassifier,
         SystemOneClassifier,
     )
+    from roomkit.conference import LiveKitConferenceBackend, LiveKitConfig
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
     from roomkit.video.pipeline.filter import (
@@ -461,6 +460,8 @@ else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "LiveKitConferenceBackend": "roomkit.conference.livekit",
+            "LiveKitConfig": "roomkit.conference.livekit",
             "FaceTouchConfig": "roomkit.video.pipeline.filter",
             "FaceTouchFilter": "roomkit.video.pipeline.filter",
             "FaceTouchSensitivity": "roomkit.video.pipeline.filter",
@@ -920,6 +921,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "LiveKitConferenceBackend": "roomkit_providers.conference.LiveKitConferenceBackend",
+        "LiveKitConfig": "roomkit_providers.conference.LiveKitConfig",
         "FaceTouchConfig": "roomkit_providers.video.FaceTouchConfig",
         "FaceTouchFilter": "roomkit_providers.video.FaceTouchFilter",
         "FaceTouchSensitivity": "roomkit_providers.video.FaceTouchSensitivity",

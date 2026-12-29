@@ -9,15 +9,15 @@ from collections.abc import Awaitable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from roomkit_providers.sources import websocket as ws_module
+from roomkit_providers.sources.websocket import WebSocketSource
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK
 from websockets.frames import Close
 
 from roomkit import InboundMessage, RoomKit, TextContent
 from roomkit.models.delivery import InboundResult
-from roomkit.sources import websocket as ws_module
 from roomkit.sources.base import SourceStatus
-from roomkit.sources.websocket import WebSocketSource
 from tests.conference.test_conference_realtime import until
 from tests.environment_proxies import set_proxy_environment
 
@@ -82,7 +82,7 @@ class _ClosedCleanly:
 
 class TestDefaultJsonParser:
     def test_parses_valid_json_message(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("test-channel")
 
@@ -106,7 +106,7 @@ class TestDefaultJsonParser:
         assert msg.metadata == {"key": "value"}
 
     def test_parses_minimal_message(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("ch1")
         raw = json.dumps({"sender_id": "user1"})
@@ -120,7 +120,7 @@ class TestDefaultJsonParser:
         assert msg.metadata == {}
 
     def test_parses_bytes(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("ch1")
         raw = json.dumps({"sender_id": "user1", "text": "hello"}).encode("utf-8")
@@ -131,7 +131,7 @@ class TestDefaultJsonParser:
         assert msg.content.body == "hello"
 
     def test_returns_none_for_missing_sender_id(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("ch1")
         raw = json.dumps({"text": "no sender"})
@@ -141,7 +141,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_returns_none_for_invalid_json(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("ch1")
 
@@ -150,7 +150,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_returns_none_for_non_dict(self) -> None:
-        from roomkit.sources.websocket import default_json_parser
+        from roomkit_providers.sources.websocket import default_json_parser
 
         parser = default_json_parser("ch1")
 
@@ -166,7 +166,7 @@ class TestDefaultJsonParser:
 
 class TestWebSocketSourceInit:
     def test_default_initialization(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -179,7 +179,7 @@ class TestWebSocketSourceInit:
         assert source._channel_id == "test"
 
     def test_custom_parser(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         def custom_parser(raw: str) -> InboundMessage | None:
             return InboundMessage(
@@ -201,7 +201,7 @@ class TestWebSocketSourceInit:
         assert msg.content.body == "hello"
 
     def test_custom_headers(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -212,7 +212,7 @@ class TestWebSocketSourceInit:
         assert source._headers == {"Authorization": "Bearer token123"}
 
     def test_all_options(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -250,7 +250,7 @@ class TestWebSocketSourceWithMock:
     @pytest.fixture
     def mock_websockets(self):
         """Create a mock websockets module."""
-        import roomkit.sources.websocket as ws_module
+        import roomkit_providers.sources.websocket as ws_module
 
         original = ws_module.websockets
         mock = MagicMock()
@@ -259,7 +259,7 @@ class TestWebSocketSourceWithMock:
         ws_module.websockets = original
 
     async def test_connects_and_receives_messages(self, mock_websockets) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         # Setup mock WebSocket
         mock_ws = AsyncMock()
@@ -317,7 +317,7 @@ class TestWebSocketSourceWithMock:
         assert received[1].content.body == "World"
 
     async def test_status_transitions(self, mock_websockets) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -354,7 +354,7 @@ class TestWebSocketSourceWithMock:
         assert statuses[1] == SourceStatus.CONNECTING
 
     async def test_skips_unparseable_messages(self, mock_websockets) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         mock_ws = AsyncMock()
         mock_ws.recv = AsyncMock(
@@ -393,7 +393,7 @@ class TestWebSocketSourceWithMock:
         assert received[0].sender_id == "user1"
 
     async def test_handles_connection_error(self, mock_websockets) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         mock_connect = MagicMock()
         mock_connect.__aenter__ = AsyncMock(
@@ -482,7 +482,7 @@ class TestWebSocketSourceWithMock:
         assert SourceStatus.CONNECTED not in seen
 
     async def test_send_method(self, mock_websockets) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -504,7 +504,7 @@ class TestWebSocketSourceWithMock:
         mock_ws.send.assert_called_with(b"Binary data")
 
     async def test_send_raises_when_not_connected(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -522,7 +522,7 @@ class TestWebSocketSourceWithMock:
 
 class TestWebSocketSourceHealth:
     async def test_healthcheck_tracks_messages(self) -> None:
-        from roomkit.sources.websocket import WebSocketSource
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -553,8 +553,8 @@ class TestWebSocketSourceHealth:
 
 class TestWebSocketSourceImportError:
     async def test_raises_import_error_when_websockets_missing(self) -> None:
-        import roomkit.sources.websocket as ws_module
-        from roomkit.sources.websocket import WebSocketSource
+        import roomkit_providers.sources.websocket as ws_module
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         source = WebSocketSource(
             url="wss://example.com/ws",
@@ -632,8 +632,8 @@ class TestWebSocketSourceIntegration:
     async def test_attach_websocket_source_to_roomkit(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import roomkit.sources.websocket as ws_module
-        from roomkit.sources.websocket import WebSocketSource
+        import roomkit_providers.sources.websocket as ws_module
+        from roomkit_providers.sources.websocket import WebSocketSource
 
         kit = RoomKit()
         source = WebSocketSource(

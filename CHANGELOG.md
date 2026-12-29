@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Conference and streaming adapters
+
+- Install `roomkit-providers[livekit]>=0.28.0` for LiveKit conferences.
+  Import the backend, configuration and publication error from
+  `roomkit_providers.conference`. The mock and conference contracts stay in RoomKit.
+- Import `SSESource` and `WebSocketSource` from `roomkit_providers.sources`
+  and `WebSocketRealtimeTransport` from `roomkit_providers.voice`. SSE now
+  requires `roomkit-providers>=0.28.0`. For WebSocket use the `websocket` extra.
+- The previous imports emit a `FutureWarning` and will be removed in a future
+  release. The SDK's `livekit` and `websocket` extras install the matching
+  provider dependencies.
+
 ### Video avatars and browser streaming
 
 - Import `WebSocketVideoBackend` and `mount_websocket_video` from

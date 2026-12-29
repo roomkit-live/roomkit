@@ -8,8 +8,9 @@ the URL as written is a credential.
 
 from __future__ import annotations
 
-from roomkit.sources.sse import SSESource
-from roomkit.sources.websocket import WebSocketSource
+from roomkit_providers.sources.sse import SSESource
+from roomkit_providers.sources.websocket import WebSocketSource
+
 from roomkit.telemetry.redaction import safe_url
 
 

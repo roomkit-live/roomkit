@@ -26,7 +26,7 @@ def _load_module():
     )
     mods = {"websockets": fake_ws}
     with patch.dict(sys.modules, mods):
-        mod = load_private_copy("roomkit.voice.realtime.ws_transport", mods)
+        mod = load_private_copy("roomkit_providers.voice._ws_transport", mods)
         return mod
 
 
@@ -123,7 +123,7 @@ class _ClosedSocket:
 
 def _real_module():
     """A copy of the transport module loaded with the real websockets package."""
-    return load_private_copy("roomkit.voice.realtime.ws_transport", {})
+    return load_private_copy("roomkit_providers.voice._ws_transport", {})
 
 
 class TestSendingToAClosedConnection:

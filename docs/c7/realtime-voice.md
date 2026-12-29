@@ -144,7 +144,7 @@ Transports handle the client-side audio (browser or device):
 
 | Transport | Class | Extra | Use Case |
 |-----------|-------|-------|----------|
-| WebSocket | `WebSocketRealtimeTransport` | `roomkit[websocket]` | Browser via WebSocket |
+| WebSocket | `WebSocketRealtimeTransport` | `roomkit-providers[websocket]>=0.28.0` | Browser via WebSocket |
 | FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit-providers[fastrtc]` | Browser via WebRTC |
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Local development |
 | Mock | `MockRealtimeTransport` | built-in | Testing |
@@ -155,7 +155,7 @@ sockets (here with `websockets`) and starts a session on each connection.
 ```python
 from websockets.asyncio.server import serve
 
-from roomkit.voice.realtime import WebSocketRealtimeTransport
+from roomkit_providers.voice import WebSocketRealtimeTransport
 
 realtime = RealtimeVoiceChannel(
     "realtime-voice",

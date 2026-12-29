@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock
 
+from roomkit_providers.sources.websocket import WebSocketSource
+
 from roomkit import InboundResult
 from roomkit.models.channel import RateLimit
-from roomkit.sources.websocket import WebSocketSource
 
 
 async def test_websocket_source_drops_excess_messages() -> None:
@@ -97,7 +98,7 @@ async def test_websocket_source_no_limit_passes_all() -> None:
 
 async def test_sse_source_rate_limit_creates_limiter() -> None:
     """SSESource with rate_limit should create a limiter."""
-    from roomkit.sources.sse import SSESource
+    from roomkit_providers.sources.sse import SSESource
 
     source = SSESource(
         url="https://localhost/events",
@@ -111,7 +112,7 @@ async def test_sse_source_rate_limit_creates_limiter() -> None:
 
 async def test_sse_source_no_rate_limit() -> None:
     """SSESource without rate_limit should have no limiter."""
-    from roomkit.sources.sse import SSESource
+    from roomkit_providers.sources.sse import SSESource
 
     source = SSESource(
         url="https://localhost/events",

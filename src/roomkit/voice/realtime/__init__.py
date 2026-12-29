@@ -110,6 +110,7 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "WebSocketRealtimeTransport": "roomkit_providers.voice.WebSocketRealtimeTransport",
         "RimeRealtimeConfig": "roomkit_providers.realtime.rime.RimeRealtimeConfig",
         "RimeRealtimeProvider": "roomkit_providers.realtime.rime.RimeRealtimeProvider",
         "QwenLiveConfig": "roomkit_providers.realtime.qwen.QwenLiveConfig",

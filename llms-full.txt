@@ -138,8 +138,9 @@ pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Tel
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
-pip install roomkit[websocket]         # WebSocket source
-# Server-Sent Events source (SSESource): no extra (httpx2, in the core)
+pip install "roomkit-providers[websocket]>=0.28.0"  # WebSocket events and realtime voice
+pip install "roomkit-providers>=0.28.0"             # SSESource
+pip install "roomkit-providers[livekit]>=0.28.0"    # LiveKit conference backend
 ```
 
 ### Storage & Infrastructure
@@ -6045,7 +6046,7 @@ Transports handle the client-side audio (browser or device):
 
 | Transport | Class | Extra | Use Case |
 |-----------|-------|-------|----------|
-| WebSocket | `WebSocketRealtimeTransport` | `roomkit[websocket]` | Browser via WebSocket |
+| WebSocket | `WebSocketRealtimeTransport` | `roomkit-providers[websocket]>=0.28.0` | Browser via WebSocket |
 | FastRTC (WebRTC) | `FastRTCRealtimeTransport` | `roomkit-providers[fastrtc]` | Browser via WebRTC |
 | Local mic/speaker | `LocalAudioBackend` | `roomkit-providers[local-audio]>=0.16.0` | Local development |
 | Mock | `MockRealtimeTransport` | built-in | Testing |
@@ -6056,7 +6057,7 @@ sockets (here with `websockets`) and starts a session on each connection.
 ```python
 from websockets.asyncio.server import serve
 
-from roomkit.voice.realtime import WebSocketRealtimeTransport
+from roomkit_providers.voice import WebSocketRealtimeTransport
 
 realtime = RealtimeVoiceChannel(
     "realtime-voice",
@@ -6484,11 +6485,11 @@ SYSTEM lifecycle events; payload in `event.content.data` (always includes `chann
 
 | Backend | Class | Config | Extra |
 |---------|-------|--------|-------|
-| LiveKit | `LiveKitConferenceBackend` | `LiveKitConfig` | `roomkit[livekit]` |
+| LiveKit | `LiveKitConferenceBackend` | `LiveKitConfig` | `roomkit-providers[livekit]>=0.28.0` |
 | Mock | `MockConferenceBackend` | `capabilities=` kwarg | built-in |
 
 ```python
-from roomkit.conference import LiveKitConferenceBackend, LiveKitConfig
+from roomkit_providers.conference import LiveKitConferenceBackend, LiveKitConfig
 
 backend = LiveKitConferenceBackend(LiveKitConfig(url="wss://my-project.livekit.cloud"))
 ```
@@ -9614,7 +9615,7 @@ from roomkit_providers.voice import (
 from roomkit_providers.realtime.gemini import GeminiLiveConfig, GeminiLiveProvider
 from roomkit_providers.realtime.openai import OpenAIRealtimeConfig, OpenAIRealtimeProvider
 from roomkit_providers.realtime.xai import XAIRealtimeProvider
-from roomkit.voice.realtime import WebSocketRealtimeTransport
+from roomkit_providers.voice import WebSocketRealtimeTransport
 from roomkit_providers.pipeline.denoiser import RNNoiseDenoiserProvider
 from roomkit_providers.pipeline.aec import SpeexAECProvider
 ```

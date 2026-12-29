@@ -19,13 +19,13 @@ from unittest.mock import patch
 
 import httpx2
 import pytest
+from roomkit_providers.sources.sse import SSESource
 from roomkit_providers.tts.gemini import GeminiTTSConfig
 from roomkit_providers.video import WebSocketAvatarProvider
 
 from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
 from roomkit.providers.gemini.vertex import GeminiVertexConfig
-from roomkit.sources.sse import SSESource
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 from tests.http_timeout_fakes import RecordingAsyncClient

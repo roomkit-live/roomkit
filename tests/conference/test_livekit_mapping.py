@@ -17,8 +17,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
-from roomkit.conference._livekit_mapping import (
+from roomkit_providers.conference import LiveKitConferenceBackend
+from roomkit_providers.conference._livekit_mapping import (
     CAMERA,
     MICROPHONE,
     SCREEN_SHARE,
@@ -36,8 +36,8 @@ from roomkit.conference._livekit_mapping import (
     track_record,
     video_grant_kwargs,
 )
+
 from roomkit.conference.base import ConferenceBackend
-from roomkit.conference.livekit import LiveKitConferenceBackend
 from roomkit.conference.models import ConferenceCapability, ConferenceGrants, TrackKind
 
 BACKEND_SURFACE = (

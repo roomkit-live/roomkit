@@ -21,16 +21,16 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from roomkit_providers.conference import LiveKitConferenceBackend, LiveKitConfig
+from roomkit_providers.conference import _livekit_departure as departure_module
+from roomkit_providers.conference._livekit_bridge import MAX_QUEUED_EVENTS, EventBridge
+from roomkit_providers.conference._livekit_departure import SessionDeparture
+from roomkit_providers.conference._livekit_media import TrackPumps, pump_video
+from roomkit_providers.conference._livekit_room_view import RoomView
+from roomkit_providers.conference._livekit_session import ConferenceEmissions, LiveKitBotSession
+from roomkit_providers.conference._livekit_voice import BotVoiceTrack, VoicePublicationError
 
 from roomkit.channels import _conference_activity
-from roomkit.conference import _livekit_departure as departure_module
-from roomkit.conference._livekit_bridge import MAX_QUEUED_EVENTS, EventBridge
-from roomkit.conference._livekit_departure import SessionDeparture
-from roomkit.conference._livekit_media import TrackPumps, pump_video
-from roomkit.conference._livekit_room_view import RoomView
-from roomkit.conference._livekit_session import ConferenceEmissions, LiveKitBotSession
-from roomkit.conference._livekit_voice import BotVoiceTrack, VoicePublicationError
-from roomkit.conference.livekit import LiveKitConferenceBackend, LiveKitConfig
 from roomkit.conference.models import BotSession, ConferenceGrants, ConferenceTrack, TrackKind
 from roomkit.core.exceptions import ConferenceCapabilityError
 from roomkit.video.video_frame import VideoFrame

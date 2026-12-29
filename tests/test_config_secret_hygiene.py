@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
+from roomkit_providers.conference import LiveKitConfig
 from roomkit_providers.pipeline.denoiser.aicoustics import AICousticsDenoiserConfig
 from roomkit_providers.stt.azure_mai import AzureMAISTTConfig
 from roomkit_providers.stt.deepgram import DeepgramSTTConfig
@@ -25,7 +26,6 @@ from roomkit_providers.tts.gemini import GeminiTTSConfig
 from roomkit_providers.tts.gradium import GradiumTTSConfig
 from roomkit_providers.tts.grok import GrokTTSConfig
 
-from roomkit.conference.livekit import LiveKitConfig
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.video.vision.gemini import GeminiVisionConfig

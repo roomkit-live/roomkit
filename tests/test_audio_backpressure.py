@@ -8,8 +8,15 @@ talking — and the provider keeps billing for audio nobody will hear.
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import json
+
+from roomkit_providers.voice import WebSocketRealtimeTransport
+
 from roomkit.channels import _realtime_audio
-from roomkit.voice.realtime.ws_transport import MAX_INBOUND_AUDIO_FRAME_BYTES
+from roomkit.voice import VoiceSession
+from roomkit.voice._limits import MAX_INBOUND_AUDIO_FRAME_BYTES
 
 
 class TestOutboundRealtimeQueueIsBounded:
@@ -20,13 +27,27 @@ class TestOutboundRealtimeQueueIsBounded:
 
 
 class TestInboundFrameCap:
-    def test_the_binary_path_uses_the_same_cap_as_the_base64_path(self) -> None:
-        """The cap existed, ten lines below, on the JSON path only."""
-        import inspect
+    async def test_the_binary_path_uses_the_same_cap_as_the_base64_path(self) -> None:
+        oversized = bytes(MAX_INBOUND_AUDIO_FRAME_BYTES + 1)
 
-        from roomkit.voice.realtime import ws_transport
+        class Client:
+            async def __aiter__(self):
+                yield oversized
+                yield json.dumps({"type": "audio", "data": base64.b64encode(oversized).decode()})
+                yield b"ok"
 
-        src = inspect.getsource(ws_transport.WebSocketRealtimeTransport._receive_loop)
-        binary_branch = src.split("data = json.loads")[0]
-        assert "MAX_INBOUND_AUDIO_FRAME_BYTES" in binary_branch
-        assert MAX_INBOUND_AUDIO_FRAME_BYTES > 0
+            async def close(self) -> None:
+                pass
+
+        transport = WebSocketRealtimeTransport()
+        session = VoiceSession(id="s", room_id="room", participant_id="user", channel_id="audio")
+        audio: list[bytes] = []
+        done = asyncio.Event()
+        transport.on_audio_received(lambda _, block: audio.append(block))
+        transport.on_client_disconnected(lambda _: done.set())
+        try:
+            await transport.accept(session, Client())
+            await asyncio.wait_for(done.wait(), timeout=2)
+            assert audio == [b"ok"]
+        finally:
+            await transport.close()

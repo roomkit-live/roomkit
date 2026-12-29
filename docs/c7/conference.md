@@ -83,11 +83,11 @@ SYSTEM lifecycle events; payload in `event.content.data` (always includes `chann
 
 | Backend | Class | Config | Extra |
 |---------|-------|--------|-------|
-| LiveKit | `LiveKitConferenceBackend` | `LiveKitConfig` | `roomkit[livekit]` |
+| LiveKit | `LiveKitConferenceBackend` | `LiveKitConfig` | `roomkit-providers[livekit]>=0.28.0` |
 | Mock | `MockConferenceBackend` | `capabilities=` kwarg | built-in |
 
 ```python
-from roomkit.conference import LiveKitConferenceBackend, LiveKitConfig
+from roomkit_providers.conference import LiveKitConferenceBackend, LiveKitConfig
 
 backend = LiveKitConferenceBackend(LiveKitConfig(url="wss://my-project.livekit.cloud"))
 ```

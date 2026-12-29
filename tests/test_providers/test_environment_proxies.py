@@ -37,6 +37,7 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
+from roomkit_providers.sources.sse import SSESource
 from roomkit_providers.tts.grok import GrokTTSConfig, GrokTTSProvider
 
 from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
@@ -75,7 +76,6 @@ from roomkit.providers.twilio import (
     TwilioSMSProvider,
 )
 from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
-from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState

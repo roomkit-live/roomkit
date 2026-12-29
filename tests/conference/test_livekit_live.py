@@ -1,15 +1,9 @@
 """LiveKit backend against a real SFU — the things a mock cannot prove.
 
-Skipped unless a server is named. See the module docstring of
-``roomkit.conference.livekit`` for the ``livekit.yaml`` this needs and why::
-
-    docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp \\
-        -e LIVEKIT_CONFIG="$(cat livekit.yaml)" \\
-        livekit/livekit-server --dev --bind 0.0.0.0
-
-    ROOMKIT_LIVEKIT_URL=ws://127.0.0.1:7880 \\
-    ROOMKIT_LIVEKIT_API_KEY=devkey ROOMKIT_LIVEKIT_API_SECRET=secret \\
-        uv run pytest tests/conference/test_livekit_live.py -v
+Skipped unless a server is named. Use an isolated server as described
+in the conference guide. Set ROOMKIT_LIVEKIT_URL, ROOMKIT_LIVEKIT_API_KEY
+and ROOMKIT_LIVEKIT_API_SECRET to run against it. Use a long random secret
+so PyJWT accepts the test credentials.
 
 Every test here exists because the mock backend cannot stage it. The mock hands
 the lane frames the test itself built, at a rate it chose, through a
@@ -37,12 +31,12 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-
-from roomkit.conference.livekit import (
+from roomkit_providers.conference import (
     LiveKitConferenceBackend,
     LiveKitConfig,
     VoicePublicationError,
 )
+
 from roomkit.conference.models import (
     ConferenceGrants,
     ConferenceParticipant,

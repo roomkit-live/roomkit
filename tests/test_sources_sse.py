@@ -11,12 +11,12 @@ from dataclasses import dataclass, field
 
 import httpx2
 import pytest
+from roomkit_providers.sources import sse
+from roomkit_providers.sources.sse import SSESource
 
 from roomkit import InboundMessage, RoomKit, TextContent
 from roomkit.models.delivery import InboundResult
-from roomkit.sources import sse
 from roomkit.sources.base import SourceStatus
-from roomkit.sources.sse import SSESource
 from tests.conference.test_conference_realtime import until
 from tests.environment_proxies import set_proxy_environment
 from tests.voice_video_source_providers import refusing_url
@@ -57,7 +57,7 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> _Waits:
 
 class TestDefaultJsonParser:
     def test_parses_valid_message_event(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("test-channel")
 
@@ -81,7 +81,7 @@ class TestDefaultJsonParser:
         assert msg.metadata == {"key": "value"}
 
     def test_parses_empty_event_type(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1", "text": "hello"})
@@ -92,7 +92,7 @@ class TestDefaultJsonParser:
         assert msg.sender_id == "user1"
 
     def test_parses_msg_event_type(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -102,7 +102,7 @@ class TestDefaultJsonParser:
         assert msg is not None
 
     def test_parses_chat_event_type(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -112,7 +112,7 @@ class TestDefaultJsonParser:
         assert msg is not None
 
     def test_skips_ping_event(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -122,7 +122,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_skips_heartbeat_event(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -132,7 +132,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_parses_minimal_message(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -146,7 +146,7 @@ class TestDefaultJsonParser:
         assert msg.metadata == {}
 
     def test_uses_event_id_as_fallback_external_id(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1"})
@@ -157,7 +157,7 @@ class TestDefaultJsonParser:
         assert msg.external_id == "sse-event-123"
 
     def test_explicit_external_id_overrides_event_id(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"sender_id": "user1", "external_id": "custom-id"})
@@ -168,7 +168,7 @@ class TestDefaultJsonParser:
         assert msg.external_id == "custom-id"
 
     def test_returns_none_for_missing_sender_id(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
         data = json.dumps({"text": "no sender"})
@@ -178,7 +178,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_returns_none_for_invalid_json(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
 
@@ -187,7 +187,7 @@ class TestDefaultJsonParser:
         assert msg is None
 
     def test_returns_none_for_non_dict(self) -> None:
-        from roomkit.sources.sse import default_json_parser
+        from roomkit_providers.sources.sse import default_json_parser
 
         parser = default_json_parser("ch1")
 
@@ -203,7 +203,7 @@ class TestDefaultJsonParser:
 
 class TestSSESourceInit:
     def test_default_initialization(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -218,7 +218,7 @@ class TestSSESourceInit:
         assert source.last_event_id is None
 
     def test_custom_parser(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         def custom_parser(event: str, data: str, event_id: str | None) -> InboundMessage | None:
             return InboundMessage(
@@ -240,7 +240,7 @@ class TestSSESourceInit:
         assert msg.content.body == "hello"
 
     def test_custom_headers(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -251,7 +251,7 @@ class TestSSESourceInit:
         assert source._headers == {"Authorization": "Bearer token123"}
 
     def test_all_options(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -294,7 +294,7 @@ class TestSSESourceReceiveLoop:
     """Test the receive loop logic directly without full connection mocking."""
 
     async def test_receive_loop_processes_events(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -329,7 +329,7 @@ class TestSSESourceReceiveLoop:
         assert received[1].content.body == "World"
 
     async def test_receive_loop_skips_unparseable(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -361,7 +361,7 @@ class TestSSESourceReceiveLoop:
         assert received[0].sender_id == "user1"
 
     async def test_receive_loop_stops_when_signaled(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
@@ -872,7 +872,7 @@ class TestSSESourceErrorHandling:
 
 class TestSSESourceHealth:
     async def test_healthcheck_tracks_messages(self) -> None:
-        from roomkit.sources.sse import SSESource
+        from roomkit_providers.sources.sse import SSESource
 
         source = SSESource(
             url="https://example.com/events",
