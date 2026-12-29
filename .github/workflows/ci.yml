@@ -272,9 +272,8 @@ jobs:
           name: test-junit-${{ matrix.python-version }}
           path: test-results/
 
-  # The lock pins the newest agent-client-protocol, so the `test` job never
-  # runs ACPChannel on the oldest release the `acp` extra accepts. Keep the
-  # version below in step with that extra's lower bound in pyproject.toml.
+  # Exercise the channel in an ACP-only installation. Keep the second
+  # SDK version in step with the lower bound of the acp extra.
   acp-floor:
     name: ACP SDK floor (agent-client-protocol 0.11.0)
     runs-on: ubuntu-latest
@@ -287,14 +286,21 @@ jobs:
       - name: Set up Python
         run: uv python install 3.12
 
-      - name: Install dependencies at the ACP floor
+      - name: Install RoomKit with only the ACP extra
         run: |
-          uv sync --extra dev
-          uv pip install agent-client-protocol==0.11.0
+          uv sync --locked --no-default-groups --extra acp
+          uv pip install pytest pytest-asyncio
 
-      # --no-sync, or uv puts the locked SDK back before running.
-      - name: Run ACP tests
-        run: uv run --no-sync pytest tests/test_channels -k acp -v
+      - name: Test ACP without provider packages at the locked version and the floor
+        run: |
+          for version in locked 0.11.0; do
+            if [ "$version" != locked ]; then
+              uv pip install "agent-client-protocol==$version"
+            fi
+            # Syncing here would restore the locked SDK at the floor.
+            uv run --no-sync python -c "from importlib.util import find_spec; assert find_spec('roomkit_providers') is None"
+            uv run --no-sync pytest -q tests/test_channels/test_acp*.py
+          done
 
   # Runs the tests that need real infrastructure — they self-skip in the fast
   # `test` job (no POSTGRES_DSN / no fastapi). This proves the Postgres store,

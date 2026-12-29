@@ -4527,9 +4527,13 @@ aborted by the server. A malformed response is final. The caller's
 `ACPChannel` makes RoomKit an **Agent Client Protocol client**: an external coding agent (Claude Code, Codex CLI, Gemini CLI, any registry-listed ACP agent) speaks ACP v1 — spawned here as a subprocess over stdio by default, or reached through a caller-supplied `ACPTransport`; each Room becomes one session of that agent. The reverse direction — exposing a RoomKit agent as an ACP *server* — is out of scope. `CLIChannel` is the interactive terminal transport playing the human side in local sessions.
 
 ```bash
-pip install "roomkit[acp]"      # agent-client-protocol>=0.11.0,<0.12
-pip install "roomkit-providers[console]>=0.29.0"  # rich>=13.0, for CLIChannel(markdown=True)
+pip install "roomkit[acp]"      # agent-client-protocol>=0.11.0,<0.13
 ```
+
+RoomKit handles ACP sessions, permission requests and cancellations without
+`roomkit-providers`. Supply the agent command or transport separately.
+For Markdown rendering in `CLIChannel(markdown=True)`, also install
+`roomkit-providers[console]>=0.29.0`.
 
 The SDK is imported lazily: `import roomkit` works without the extra; the first connection raises an actionable `ImportError`. RoomKit pins stable ACP wire protocol v1 and rejects any other negotiated `protocolVersion`.
 
