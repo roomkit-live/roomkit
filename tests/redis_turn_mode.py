@@ -26,10 +26,10 @@ except ImportError:  # this mode only runs with the redis extra
     redis = None  # type: ignore[assignment]
 from roomkit.turns.base import TurnTimeouts
 from roomkit.turns.distributed import DistributedTurnBackend
-from roomkit.turns.redis import RedisTurnBackend
 
 if TYPE_CHECKING:
     from roomkit import RoomKit
+    from roomkit.turns.redis import RedisTurnBackend
 
 ENABLED = os.environ.get("ROOMKIT_TEST_TURN_BACKEND") == "redis"
 # This session's keys: another session on the same Redis keeps its own.
@@ -44,6 +44,8 @@ def backend(
 ) -> RedisTurnBackend:
     """A backend of this session's, keeping *timeouts* when given, under
     *key_prefix*, where other backends meet it, or under a new one."""
+    from roomkit.turns.redis import RedisTurnBackend
+
     built = RedisTurnBackend(
         os.environ["REDIS_URL"],
         key_prefix=key_prefix or f"{SESSION_PREFIX}:{uuid4().hex[:12]}",

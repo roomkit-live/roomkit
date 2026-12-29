@@ -30,7 +30,6 @@ from roomkit.store.memory import InMemoryStore
 from roomkit.tools import _mcp_check_budget
 from roomkit.turns import InMemoryTurnBackend
 from roomkit.turns.base import TurnBackend
-from roomkit.turns.redis import RedisTurnBackend
 from tests import postgres_worker, redis_turn_mode
 from tests.redis_keys import delete_keys, key_prefix
 from tests.tool_loop_modes import expect_streaming
@@ -142,6 +141,8 @@ async def turn_backend(request: pytest.FixtureRequest) -> AsyncIterator[TurnBack
     if not os.environ.get("REDIS_URL"):
         pytest.skip("REDIS_URL not set")
     pytest.importorskip("redis.asyncio")
+    from roomkit.turns.redis import RedisTurnBackend
+
     prefix = key_prefix()
     backend = RedisTurnBackend(os.environ["REDIS_URL"], key_prefix=prefix, _loop_back=True)
     yield backend
