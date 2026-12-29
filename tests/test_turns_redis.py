@@ -27,6 +27,15 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from roomkit_providers._shared._redis_broker import RedisTurnBroker
+from roomkit_providers._shared._redis_clients import (
+    RedisClients,
+    call_bound,
+    read_block,
+    redis_clients,
+)
+from roomkit_providers._shared._redis_keys import Keys
+from roomkit_providers._shared._redis_registry import RedisTurnRegistry
 
 from roomkit import (
     AgentIdentity,
@@ -52,16 +61,12 @@ from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
 from roomkit.tools.context import current_tool_room_id
-from roomkit.turns import TurnClient, TurnExecutor, TurnTimeouts, _redis_beat
+from roomkit.turns import TurnClient, TurnExecutor, TurnTimeouts, _distributed_beat
+from roomkit.turns._distributed_beat import BeatThread, LiveExecutors
+from roomkit.turns._distributed_inbox import Inbox
+from roomkit.turns._distributed_links import DistributedExecutorLink
+from roomkit.turns._distributed_routes import REFUSED
 from roomkit.turns._memory_ports import InMemoryTurnBroker, InMemoryTurnRegistry
-from roomkit.turns._redis_beat import BeatThread, LiveExecutors
-from roomkit.turns._redis_broker import RedisTurnBroker
-from roomkit.turns._redis_clients import RedisClients, call_bound, read_block, redis_clients
-from roomkit.turns._redis_inbox import Inbox
-from roomkit.turns._redis_keys import Keys
-from roomkit.turns._redis_links import RedisExecutorLink
-from roomkit.turns._redis_registry import RedisTurnRegistry
-from roomkit.turns._redis_routes import REFUSED
 from roomkit.turns.broker import Beat, BrokerMessage
 from roomkit.turns.distributed import DistributedTurnBackend
 from roomkit.turns.redis import RedisTurnBackend
@@ -1544,15 +1549,15 @@ async def test_a_turn_s_end_still_queued_when_its_executor_s_process_closes_reac
     host, executor = await _hosted(prefix, store, worker)
     host._outbox._broker = _SlowWrites(host._outbox._broker, delay=0.05)
     ended = asyncio.Event()
-    send = RedisExecutorLink.send
+    send = DistributedExecutorLink.send
 
-    async def sending(self: RedisExecutorLink, frame: Any) -> int:
+    async def sending(self: DistributedExecutorLink, frame: Any) -> int:
         seq = await send(self, frame)
         if isinstance(frame, End):
             ended.set()
         return seq
 
-    monkeypatch.setattr(RedisExecutorLink, "send", sending)
+    monkeypatch.setattr(DistributedExecutorLink, "send", sending)
     kit = await _owner(prefix, "worker", store=store)
     try:
         turn = asyncio.ensure_future(kit.process_inbound(_said("Hi."), room_id="r"))
@@ -2023,9 +2028,9 @@ async def test_a_turn_that_ended_is_not_lost_to_a_stall_before_its_end_is_writte
     reads a turn that completed, not a lost one (RFC §10.6.8)."""
     store = InMemoryStore()
     process = _LoopThread()
-    send = RedisExecutorLink.send
+    send = DistributedExecutorLink.send
 
-    async def sending(self: RedisExecutorLink, frame: Any) -> int:
+    async def sending(self: DistributedExecutorLink, frame: Any) -> int:
         seq = await send(self, frame)
         if isinstance(frame, End):
             loop, stalled = asyncio.get_running_loop(), 2.5 * TIMEOUTS.heartbeat_timeout
@@ -2035,7 +2040,7 @@ async def test_a_turn_that_ended_is_not_lost_to_a_stall_before_its_end_is_writte
                 loop.call_later(0.01, time.sleep, stalled)
         return seq
 
-    monkeypatch.setattr(RedisExecutorLink, "send", sending)
+    monkeypatch.setattr(DistributedExecutorLink, "send", sending)
 
     async def serve() -> tuple[DistributedTurnBackend, TurnExecutor]:
         worker = _Worker("worker", MockAIProvider(responses=["Hi."] * 5, streaming=True))
@@ -2411,7 +2416,7 @@ async def test_a_read_cut_by_its_connection_counts_from_its_start(
     # bounds, the connection's bound included, are spent by what the test
     # moves, never by a pause of the worker (RMK-1714).
     clock = HeldClock(monkeypatch)
-    monkeypatch.setattr(_redis_beat, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(_distributed_beat, "time", SimpleNamespace(monotonic=clock))
     clock.hold()
     live.start()
     for _ in range(500):  # the first read, in real time with the clock still

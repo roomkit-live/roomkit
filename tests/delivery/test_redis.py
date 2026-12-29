@@ -7,8 +7,8 @@ import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from roomkit_providers._shared._redis_scripts import PROMOTE
 
-from roomkit.delivery._redis_scripts import PROMOTE
 from roomkit.delivery.base import DeliveryItem, DeliveryItemStatus
 from tests.loop_clock import HeldClock
 from tests.private_module import load_private_copy
@@ -52,7 +52,7 @@ def _make_backend(client: AsyncMock | None = None):
 
     fakes = {"redis": MagicMock(), "redis.asyncio": mock_mod}
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.delivery.redis", fakes)
+        mod = load_private_copy("roomkit_providers._shared.delivery", fakes)
         backend = mod.RedisDeliveryBackend(client=mock_client)
 
     return backend, mock_client
@@ -397,7 +397,7 @@ class TestLifecycle:
 
         fakes = {"redis": MagicMock(), "redis.asyncio": mock_mod}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.delivery.redis", fakes)
+            mod = load_private_copy("roomkit_providers._shared.delivery", fakes)
             # No client injected → backend owns the connection
             backend = mod.RedisDeliveryBackend(url="redis://localhost")
 
@@ -420,7 +420,7 @@ class TestImportError:
             patch.dict(sys.modules, missing),
             pytest.raises(ImportError, match="pip install roomkit\\[redis\\]"),
         ):
-            mod = load_private_copy("roomkit.delivery.redis", missing)
+            mod = load_private_copy("roomkit_providers._shared.delivery", missing)
             mod.RedisDeliveryBackend()
 
 

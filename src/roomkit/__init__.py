@@ -354,7 +354,6 @@ from roomkit.turns import (
     OwnerTool,
     OwnerTools,
     PreviousTurn,
-    RedisTurnBackend,
     RegistryView,
     RoomAttached,
     RoomCall,
@@ -444,6 +443,7 @@ if TYPE_CHECKING:
     from roomkit.console import DiscussionConsole, RoomKitConsole
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
+    from roomkit.turns.redis import RedisTurnBackend
     from roomkit.video.pipeline.filter import (
         FaceTouchConfig,
         FaceTouchFilter,
@@ -469,6 +469,7 @@ else:
             "LlamaCppClassifier": "roomkit.classifiers",
             "OpenAIClassifier": "roomkit.classifiers",
             "SQLiteSchemaError": "roomkit.store.sqlite",
+            "RedisTurnBackend": "roomkit.turns.redis",
             "SQLiteStore": "roomkit.store.sqlite",
             "SystemOneClassifier": "roomkit.classifiers",
             "CerebrasAIProvider": "roomkit.providers.cerebras",

@@ -1,4 +1,4 @@
-"""What the processes of the Redis turn backend say of themselves (RFC
+"""What the processes of the distributed turn backend say of themselves (RFC
 §10.6.7, §10.6.8), as the backend reads it: what an executor declares, and
 the processes alive as one read of the registry saw them.
 

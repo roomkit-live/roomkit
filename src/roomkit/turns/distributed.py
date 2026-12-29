@@ -33,12 +33,12 @@ from uuid import uuid4
 from roomkit.core.exceptions import TurnLinkError
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.turns._codec import control_json, request_json
+from roomkit.turns._distributed_beat import BeatPayload, BeatThread, LiveExecutors, call_bound
+from roomkit.turns._distributed_inbox import Inbox, read_block
+from roomkit.turns._distributed_outbox import Failed, Outbox, Written
+from roomkit.turns._distributed_placement import Elsewhere, Placement
+from roomkit.turns._distributed_routes import REFUSED, Routes
 from roomkit.turns._organizations import RoomNeeds
-from roomkit.turns._redis_beat import BeatPayload, BeatThread, LiveExecutors, call_bound
-from roomkit.turns._redis_inbox import Inbox, read_block
-from roomkit.turns._redis_outbox import Failed, Outbox, Written
-from roomkit.turns._redis_placement import Elsewhere, Placement
-from roomkit.turns._redis_routes import REFUSED, Routes
 from roomkit.turns.base import TurnBackend, TurnTimeouts, not_taken
 from roomkit.turns.broker import BrokerMessage
 from roomkit.turns.memory import InMemoryTurnBackend
@@ -52,7 +52,7 @@ from roomkit.turns.wire import (
 )
 
 if TYPE_CHECKING:
-    from roomkit.turns._redis_links import RedisTurnLink
+    from roomkit.turns._distributed_links import DistributedTurnLink
     from roomkit.turns.base import RoomOwner, TurnLink
     from roomkit.turns.broker import TurnBroker, TurnRegistry
     from roomkit.turns.executor import TurnExecutor
@@ -172,7 +172,9 @@ class DistributedTurnBackend(TurnBackend):
             raise
         return link
 
-    async def _hand(self, request: TurnRequest, placed: Elsewhere) -> tuple[str, RedisTurnLink]:
+    async def _hand(
+        self, request: TurnRequest, placed: Elsewhere
+    ) -> tuple[str, DistributedTurnLink]:
         """Hand *request* to *placed*'s process: its answer (taken or
         refused) and the owner's end of the turn. A process that does not
         answer within the accept bound has lost it: the turn is released

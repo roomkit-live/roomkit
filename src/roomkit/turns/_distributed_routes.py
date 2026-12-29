@@ -1,4 +1,4 @@
-"""What reaches a process's inbox on the Redis turn backend, and where it goes.
+"""What reaches a process's inbox on the distributed turn backend, and where it goes.
 
 Each kind of entry has its route: a frame to the owner's end of its turn, a
 control message to the executor's, a request to the executor it names, a
@@ -9,7 +9,7 @@ channel control are answered, so the owner goes on only once the executor's
 process took them, in order, as the in-memory backend does.
 
 An entry can arrive twice: a client that runs a pipeline again when its
-connection dropped after Redis executed it writes its entries twice. A
+connection dropped after the broker executed it writes its entries twice. A
 numbered message is admitted once by its turn's order; a question (a request,
 a channel control, work after a turn) is handled once by its reference, and
 asked again it is answered again.
@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from roomkit.core.exceptions import TurnLinkError
+from roomkit.turns._distributed_links import DistributedExecutorLink, DistributedTurnLink
 from roomkit.turns._error_codec import error_record
-from roomkit.turns._redis_links import RedisExecutorLink, RedisTurnLink
 from roomkit.turns.base import RoomOwner
 from roomkit.turns.wire import (
     ChannelCall,
@@ -43,8 +43,8 @@ from roomkit.turns.wire import (
 )
 
 if TYPE_CHECKING:
-    from roomkit.turns._redis_beat import LiveExecutors
-    from roomkit.turns._redis_links import Post
+    from roomkit.turns._distributed_beat import LiveExecutors
+    from roomkit.turns._distributed_links import Post
     from roomkit.turns.broker import BrokerMessage
     from roomkit.turns.executor import TurnExecutor
     from roomkit.turns.wire import ChannelControl
@@ -60,7 +60,7 @@ _HANDLED_FOR = 60.0
 # The entries handled once by their reference, and answered.
 _QUESTIONS = frozenset({"request", "channel", "owner"})
 # Work after a turn that nothing answers is written again for _WORK_FOR
-# while Redis refuses it, and remembered by its owner for longer, so it is
+# while the broker refuses it, and remembered by its owner for longer, so it is
 # published once.
 _WORK_FOR = 300.0
 _PUBLISHED = 100_000
@@ -109,8 +109,8 @@ class Routes:
         self.running: frozenset[str] = frozenset()
         """The turns of other processes this one runs, each until its end is
         written: replaced, never changed, so the beat thread reads it whole."""
-        self._owner_links: dict[str, RedisTurnLink] = {}
-        self._executor_links: dict[str, RedisExecutorLink] = {}
+        self._owner_links: dict[str, DistributedTurnLink] = {}
+        self._executor_links: dict[str, DistributedExecutorLink] = {}
         self._none_running = asyncio.Event()
         self._none_running.set()
         self._answers: dict[str, asyncio.Future[str]] = {}
@@ -159,15 +159,15 @@ class Routes:
 
     def owner_link(
         self, request: TurnRequest, member: str, executor_id: str, node: str
-    ) -> RedisTurnLink:
+    ) -> DistributedTurnLink:
         """The owner's end of a turn submitted to *executor_id* at *node*."""
-        link = RedisTurnLink(
+        link = DistributedTurnLink(
             request, member, executor_id, node, self._post, self._live, self.forget_owner_link
         )
         self._owner_links[request.turn_id] = link
         return link
 
-    def forget_owner_link(self, link: RedisTurnLink) -> None:
+    def forget_owner_link(self, link: DistributedTurnLink) -> None:
         if self._owner_links.get(link.request.turn_id) is link:
             del self._owner_links[link.request.turn_id]
 
@@ -248,7 +248,7 @@ class Routes:
             if alive is not None and not alive():
                 raise TurnLinkError("executor_lost", "The other side stopped beating")
 
-    def _forget_executor_link(self, link: RedisExecutorLink) -> None:
+    def _forget_executor_link(self, link: DistributedExecutorLink) -> None:
         if self._executor_links.get(link.request.turn_id) is link:
             del self._executor_links[link.request.turn_id]
             self.running = frozenset(self._executor_links)
@@ -341,7 +341,7 @@ class Routes:
         if executor is None or executor.closed:
             self._answer_back(envelope, REFUSED)
             return
-        link = RedisExecutorLink(
+        link = DistributedExecutorLink(
             request,
             envelope.sender,
             self._post,

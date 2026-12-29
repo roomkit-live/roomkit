@@ -137,8 +137,8 @@ buzz = ["roomkit-providers[buzz]>=0.17.0"]
 # Preserve the conference extra while the implementation lives in providers.
 livekit = ["roomkit-providers[livekit]>=0.28.0"]
 whatsapp-personal = ["roomkit-providers>=0.6.0"]
-postgres = ["asyncpg>=0.29"]
-redis = ["redis>=5.0.2"]
+postgres = ["asyncpg>=0.29", "roomkit-providers>=0.30.0"]
+redis = ["redis>=5.0.2", "roomkit-providers>=0.30.0"]
 # The v2 SDK only: it reads the snake_case model fields and httpx2, which 1.x
 # has neither of. 2.3 is the first release whose streamable_http_client takes
 # max_sse_event_size, which the 4 MiB bound sets; the connection still speaks
@@ -155,7 +155,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.29.0",
+    "roomkit-providers>=0.30.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -179,7 +179,7 @@ providers = [
     "roomkit[rime]",
 ]
 docs = [
-    "roomkit-providers>=0.29.0",
+    "roomkit-providers>=0.30.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",
@@ -440,7 +440,6 @@ omit = [
     "src/roomkit/video/utils.py",
     # Requires optional native deps not in CI
     "src/roomkit/video/backends/local.py",
-    "src/roomkit/knowledge/postgres.py",
 ]
 
 [tool.coverage.report]

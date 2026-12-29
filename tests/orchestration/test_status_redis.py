@@ -57,7 +57,7 @@ def _make_backend(**kwargs):
 
     fakes = {"redis": MagicMock(), "redis.asyncio": mock_mod}
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.orchestration.status_redis", fakes)
+        mod = load_private_copy("roomkit_providers._shared.status", fakes)
         backend = mod.RedisStatusBackend(client=client, **kwargs)
 
     return backend, client, pubsub, pipeline
@@ -310,5 +310,5 @@ class TestImportError:
             patch.dict(sys.modules, missing),
             pytest.raises(ImportError, match="pip install roomkit\\[redis\\]"),
         ):
-            mod = load_private_copy("roomkit.orchestration.status_redis", missing)
+            mod = load_private_copy("roomkit_providers._shared.status", missing)
             mod.RedisStatusBackend()

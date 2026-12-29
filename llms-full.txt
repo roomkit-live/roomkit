@@ -8200,18 +8200,17 @@ await kit.mark_read("room-1", "ws-user", "evt-123")
 await kit.mark_all_read("room-1", "ws-user")
 ```
 
-### Custom Realtime Backend
+### Sharing ephemeral events across processes
 
-The default `InMemoryRealtime` works for single-process deployments. For distributed systems, implement `RealtimeBackend`:
+The default `InMemoryRealtime` works in a single process. For Redis, install
+`roomkit-providers>=0.7.0` and supply the URL to the native backend. Implement
+`roomkit.realtime.RealtimeBackend` for other transports.
 
 ```python
-from roomkit.realtime import RealtimeBackend
+from roomkit import RoomKit
+from roomkit_providers.realtime import RedisRealtimeBackend
 
-class RedisRealtimeBackend(RealtimeBackend):
-    # Implement publish, subscribe, unsubscribe using Redis Pub/Sub
-    ...
-
-kit = RoomKit(realtime=RedisRealtimeBackend())
+kit = RoomKit(realtime=RedisRealtimeBackend(url="redis://localhost:6379"))
 ```
 ---
 
@@ -8525,8 +8524,9 @@ manager for horizontal scaling.
 ## PostgresStore
 
 Install `roomkit-providers>=0.7.0`. The native store owns its pool.
-For a shared `asyncpg` pool, keep the SDK import and the `postgres` extra
-until the application can use a separate pool.
+For an application-owned `asyncpg` pool, keep the deprecated SDK import
+and install `roomkit[postgres]` with `roomkit-providers>=0.30.0`.
+Close the store before the application closes its pool.
 
 ```python
 from roomkit import RoomKit

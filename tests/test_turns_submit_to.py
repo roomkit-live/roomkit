@@ -37,7 +37,7 @@ from roomkit.turns import (
     TurnRequest,
     TurnTimeouts,
 )
-from roomkit.turns._redis_routes import REFUSED
+from roomkit.turns._distributed_routes import REFUSED
 from roomkit.turns.distributed import DistributedTurnBackend
 from tests.test_framework import SimpleChannel
 from tests.turn_nodes import ACROSS, Nodes

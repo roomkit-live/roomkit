@@ -1,13 +1,12 @@
 """A database driver's refusal of a value a store writes, raised without the
-value (``roomkit.store._withheld``, RMK-2542)."""
+value (``roomkit_providers._shared._withheld``, RMK-2542)."""
 
 from __future__ import annotations
 
 import traceback
 
 import pytest
-
-from roomkit.store._withheld import values_withheld
+from roomkit_providers._shared._withheld import values_withheld
 
 SECRET = "s3cr3t-token"
 COLUMNS = ("room_id", "id", "channel_id", "display_name")

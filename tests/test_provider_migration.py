@@ -675,8 +675,10 @@ def test_migrated_export_names_the_replacement(
 
         assert exported is getattr(store, new)
     elif old.startswith("Redis"):
+        assert exported.__module__.startswith("roomkit_providers._shared.")
         assert "client=" in message
     elif old.startswith("Postgres") and old != "PostgresSchemaError":
+        assert exported.__module__.startswith("roomkit_providers._shared.")
         assert "pool=" in message
 
 

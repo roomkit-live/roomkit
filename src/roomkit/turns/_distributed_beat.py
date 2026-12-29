@@ -1,4 +1,4 @@
-"""How a process of the Redis turn backend beats, and reads the others' beats
+"""How a process of the distributed turn backend beats, and reads the others' beats
 (RFC §10.6.8).
 
 The beat runs on a thread of its own, with an event loop and a writer of its
@@ -20,12 +20,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from roomkit.turns._distributed_presence import Declaration, View, member_of
 from roomkit.turns._hosting import Hosted
-from roomkit.turns._redis_presence import Declaration, View, member_of
 from roomkit.turns.broker import Beat
 
 if TYPE_CHECKING:
-    from roomkit.turns._redis_routes import Routes
+    from roomkit.turns._distributed_routes import Routes
     from roomkit.turns.base import TurnTimeouts
     from roomkit.turns.broker import BeatWriter, TurnRegistry
     from roomkit.turns.executor import TurnExecutor
@@ -94,7 +94,7 @@ class BeatPayload:
         return True
 
     def written(self, generation: int) -> None:
-        """Acknowledge only the withdrawals in the snapshot Redis accepted."""
+        """Acknowledge only the withdrawals in the snapshot the registry accepted."""
         if self.generation == generation and self._served.withdrawn:
             self._served = replace(self._served, withdrawn=frozenset())
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.delivery.base import DeliveryBackend, DeliveryItem, DeliveryItemStatus
 from roomkit.delivery.memory import InMemoryDeliveryBackend
@@ -19,14 +22,12 @@ __all__ = [
     "serialize_strategy",
 ]
 
-# RedisDeliveryBackend requires redis>=5.0 (optional dep).
-# Import fails cleanly at construction time if redis is absent.
-try:
+if TYPE_CHECKING:
     from roomkit.delivery.redis import RedisDeliveryBackend
+else:
+    __getattr__ = lazy_exports(__name__, {"RedisDeliveryBackend": "roomkit.delivery.redis"})
 
-    __all__ += ["RedisDeliveryBackend"]
-except ImportError:
-    pass
+__all__ += ["RedisDeliveryBackend"]
 
 _deprecate_provider_exports(
     globals(),

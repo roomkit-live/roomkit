@@ -83,7 +83,7 @@ def _make_store_with_pool():
 
     fakes = {"asyncpg": mock_asyncpg}
     with patch.dict(sys.modules, fakes):
-        mod = load_private_copy("roomkit.store.postgres", fakes)
+        mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
         store = mod.PostgresStore(pool=mock_pool)
     return store, mock_conn
 
@@ -293,7 +293,7 @@ class TestPostgresStore:
         mock_asyncpg = _build_mock_asyncpg()
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             store = mod.PostgresStore(dsn="postgres://localhost/test")
             assert store._dsn == "postgres://localhost/test"
             assert store._pool is None
@@ -304,7 +304,7 @@ class TestPostgresStore:
         mock_pool = MagicMock()
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             store = mod.PostgresStore(pool=mock_pool)
             assert store._pool is mock_pool
             assert store._owns_pool is False
@@ -323,7 +323,7 @@ class TestPostgresStore:
         saved = sys.modules.pop("asyncpg", None)
         try:
             with patch.object(builtins, "__import__", side_effect=_block_asyncpg):
-                mod = load_private_copy("roomkit.store.postgres", {})
+                mod = load_private_copy("roomkit_providers._shared.postgres", {})
                 with pytest.raises(ImportError, match="asyncpg"):
                     mod.PostgresStore(dsn="postgres://localhost/test")
         finally:
@@ -335,7 +335,7 @@ class TestPostgresStore:
         mock_pool = AsyncMock()
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             # _owns_pool=True so close() should release the pool
             store = mod.PostgresStore(dsn="postgres://localhost/test")
             store._pool = mock_pool
@@ -349,7 +349,7 @@ class TestPostgresStore:
         mock_pool = AsyncMock()
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             store = mod.PostgresStore(pool=mock_pool)
             await store.close()
             # External pool should NOT be closed
@@ -359,7 +359,7 @@ class TestPostgresStore:
         mock_asyncpg = _build_mock_asyncpg()
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             store = mod.PostgresStore(dsn="postgres://localhost/test")
             with pytest.raises(RuntimeError, match="init"):
                 store._ensure_pool()
@@ -380,7 +380,7 @@ class TestPostgresStore:
 
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             store = mod.PostgresStore(dsn="postgres://localhost/test")
             await store.init(min_size=1, max_size=5)
 
@@ -485,7 +485,7 @@ class TestPostgresStore:
 
         fakes = {"asyncpg": mock_asyncpg}
         with patch.dict(sys.modules, fakes):
-            mod = load_private_copy("roomkit.store.postgres", fakes)
+            mod = load_private_copy("roomkit_providers._shared.postgres", fakes)
             async with mod.PostgresStore(dsn="postgres://localhost/test") as store:
                 assert store._pool is not None
             # After exit, pool should be closed

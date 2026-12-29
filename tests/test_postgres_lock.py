@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from roomkit_providers._shared.postgres_lock import PostgresAdvisoryLockManager, _advisory_key
 
 from roomkit.core.locks import InMemoryLockManager
-from roomkit.store.postgres_lock import PostgresAdvisoryLockManager, _advisory_key
 from roomkit.store.sqlite import SQLiteStore
 
 

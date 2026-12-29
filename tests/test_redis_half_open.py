@@ -14,9 +14,9 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import roomkit_providers._shared._redis as redis_bounds
+import roomkit_providers._shared.delivery as redis_delivery
 
-import roomkit._redis as redis_bounds
-import roomkit.delivery.redis as redis_delivery
 from roomkit.delivery.base import DeliveryItem
 from roomkit.delivery.redis import RedisDeliveryBackend
 from roomkit.orchestration.status_bus import StatusEntry, StatusLevel

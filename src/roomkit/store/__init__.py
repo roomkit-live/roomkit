@@ -7,17 +7,22 @@ from roomkit._provider_migration import deprecate_provider_exports as _deprecate
 from roomkit.store import written
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
-from roomkit.store.postgres import PostgresSchemaError, PostgresStore
-from roomkit.store.postgres_lock import PostgresAdvisoryLockManager
-from roomkit.store.postgres_schema import SCHEMA as POSTGRES_SCHEMA
-from roomkit.store.postgres_schema import SCHEMA_VERSION as POSTGRES_SCHEMA_VERSION
 
 if TYPE_CHECKING:
+    from roomkit.store.postgres import PostgresSchemaError, PostgresStore
+    from roomkit.store.postgres_lock import PostgresAdvisoryLockManager
+    from roomkit.store.postgres_schema import SCHEMA as POSTGRES_SCHEMA
+    from roomkit.store.postgres_schema import SCHEMA_VERSION as POSTGRES_SCHEMA_VERSION
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
 else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "PostgresStore": "roomkit.store.postgres",
+            "PostgresSchemaError": "roomkit.store.postgres",
+            "PostgresAdvisoryLockManager": "roomkit.store.postgres_lock",
+            "POSTGRES_SCHEMA": "roomkit.store.postgres_schema:SCHEMA",
+            "POSTGRES_SCHEMA_VERSION": "roomkit.store.postgres_schema:SCHEMA_VERSION",
             "SQLiteSchemaError": "roomkit.store.sqlite",
             "SQLiteStore": "roomkit.store.sqlite",
         },

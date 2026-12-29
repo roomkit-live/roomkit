@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### PostgreSQL and Redis
+
+- Install `roomkit[postgres]` or `roomkit[redis]` to keep using the
+  deprecated SDK imports with `pool=` or `client=`. Their implementations
+  now ship in `roomkit-providers>=0.30.0`. The SDK still owns the store
+  and broker interfaces and the distributed turn protocol.
+- For native connections, use `roomkit_providers` imports and supply a
+  DSN or URL. Both PostgreSQL paths use the same schema.
+
 ### Terminal consoles
 
 - Install `roomkit-providers[console]>=0.29.0` to use the interactive CLI,

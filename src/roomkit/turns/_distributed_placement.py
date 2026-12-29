@@ -1,4 +1,4 @@
-"""Where a room's turns of a channel go on the Redis turn backend (RFC §10.6.7).
+"""Where a room's turns of a channel go on the distributed turn backend (RFC §10.6.7).
 
 The room owner chooses: its own executor alone for a channel that executor
 hosts (the agents it holds live), closed or not; else the executor that holds the room's
@@ -17,12 +17,12 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING, NamedTuple
 
+from roomkit.turns._distributed_presence import Declaration, member_of
 from roomkit.turns._organizations import RoomNeeds, concerns
-from roomkit.turns._redis_presence import Declaration, member_of
 from roomkit.turns.base import no_executor, not_taken
 
 if TYPE_CHECKING:
-    from roomkit.turns._redis_beat import LiveExecutors
+    from roomkit.turns._distributed_beat import LiveExecutors
     from roomkit.turns.broker import TurnRegistry
     from roomkit.turns.executor import TurnExecutor
     from roomkit.turns.presence import ExecutorInfo
@@ -48,7 +48,7 @@ class Placement:
         node: This process's node id.
         live: The processes alive, as this one reads them.
         loop_back: Tests only: this process's executors are reached across
-            Redis too, as executors elsewhere would be.
+            the broker too, as executors elsewhere would be.
     """
 
     def __init__(
@@ -248,7 +248,7 @@ class Placement:
         excluded: Collection[str],
     ) -> TurnExecutor | Elsewhere:
         """*own*, the owner's executor, for a turn of a channel it runs (across
-        Redis in the tests' loop back); ``no_executor`` when it refused the
+        the broker in the tests' loop back); ``no_executor`` when it refused the
         turn or does not define the room's hooks."""
         if self._here_member(own) in excluded or not own._meets(channel_id, needs):
             raise no_executor(channel_id, needs)

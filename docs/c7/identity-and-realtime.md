@@ -254,16 +254,15 @@ await kit.mark_read("room-1", "ws-user", "evt-123")
 await kit.mark_all_read("room-1", "ws-user")
 ```
 
-### Custom Realtime Backend
+### Sharing ephemeral events across processes
 
-The default `InMemoryRealtime` works for single-process deployments. For distributed systems, implement `RealtimeBackend`:
+The default `InMemoryRealtime` works in a single process. For Redis, install
+`roomkit-providers>=0.7.0` and supply the URL to the native backend. Implement
+`roomkit.realtime.RealtimeBackend` for other transports.
 
 ```python
-from roomkit.realtime import RealtimeBackend
+from roomkit import RoomKit
+from roomkit_providers.realtime import RedisRealtimeBackend
 
-class RedisRealtimeBackend(RealtimeBackend):
-    # Implement publish, subscribe, unsubscribe using Redis Pub/Sub
-    ...
-
-kit = RoomKit(realtime=RedisRealtimeBackend())
+kit = RoomKit(realtime=RedisRealtimeBackend(url="redis://localhost:6379"))
 ```

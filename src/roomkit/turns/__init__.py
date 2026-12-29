@@ -12,6 +12,9 @@ keep both services in one process.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.core._turn_scope import current_turn_id
 from roomkit.turns._memory_ports import InMemoryTurnBroker, InMemoryTurnRegistry
@@ -42,7 +45,6 @@ from roomkit.turns.host import DeclaredVerb, TurnHost, current_turn_host
 from roomkit.turns.memory import InMemoryTurnBackend
 from roomkit.turns.owner import TurnClient
 from roomkit.turns.presence import AgentPresence, ExecutorInfo
-from roomkit.turns.redis import RedisTurnBackend
 from roomkit.turns.wire import (
     ChannelCall,
     ChannelControl,
@@ -56,6 +58,11 @@ from roomkit.turns.wire import (
     RoomPublication,
     TurnRequest,
 )
+
+if TYPE_CHECKING:
+    from roomkit.turns.redis import RedisTurnBackend
+else:
+    __getattr__ = lazy_exports(__name__, {"RedisTurnBackend": "roomkit.turns.redis"})
 
 __all__ = [
     "AgentPresence",

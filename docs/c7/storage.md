@@ -61,8 +61,9 @@ manager for horizontal scaling.
 ## PostgresStore
 
 Install `roomkit-providers>=0.7.0`. The native store owns its pool.
-For a shared `asyncpg` pool, keep the SDK import and the `postgres` extra
-until the application can use a separate pool.
+For an application-owned `asyncpg` pool, keep the deprecated SDK import
+and install `roomkit[postgres]` with `roomkit-providers>=0.30.0`.
+Close the store before the application closes its pool.
 
 ```python
 from roomkit import RoomKit

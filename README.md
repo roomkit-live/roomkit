@@ -515,9 +515,12 @@ video = VideoChannel(
 ### Storage
 
 ```python
+from roomkit import RoomKit
+from roomkit_providers.store import PostgresStore, SQLiteStore
+
 kit = RoomKit()                          # InMemoryStore (development)
 kit = RoomKit(store=SQLiteStore("roomkit.db"))  # Embedded, single process
-kit = RoomKit(store=PostgresStore(...))   # PostgreSQL (production)
+kit = RoomKit(store=PostgresStore())      # PostgreSQL from PG* settings
 ```
 
 The store persists rooms, events, bindings, participants, identities, tasks, and observations.
@@ -615,7 +618,7 @@ src/roomkit/
   models/          Pydantic data models and enums
   memory/          AI context construction (SlidingWindow, Handoff-aware)
   orchestration/   Pipeline, Loop, Supervisor, Swarm
-  store/           Conversation persistence (Memory, SQLite, Postgres)
+  store/           Conversation store interface, validation and in-memory store
   identity/        User identification resolution
   telemetry/       Tracing (Console, OpenTelemetry)
 ```

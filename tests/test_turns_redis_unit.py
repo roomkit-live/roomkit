@@ -15,6 +15,11 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from roomkit_providers._shared import _redis_broker
+from roomkit_providers._shared._redis_broker import RedisTurnBroker
+from roomkit_providers._shared._redis_clients import RedisClients, redis_clients
+from roomkit_providers._shared._redis_keys import Keys
+from roomkit_providers._shared._redis_registry import RedisTurnRegistry
 
 from roomkit import HookTrigger
 from roomkit.core.exceptions import TurnLinkError
@@ -27,25 +32,20 @@ from roomkit.turns import (
     InMemoryTurnBackend,
     TurnExecutor,
     TurnTimeouts,
-    _redis_beat,
-    _redis_broker,
-    _redis_outbox,
-    _redis_routes,
+    _distributed_beat,
+    _distributed_outbox,
+    _distributed_routes,
 )
+from roomkit.turns._distributed_beat import LiveExecutors
+from roomkit.turns._distributed_links import DistributedExecutorLink
+from roomkit.turns._distributed_outbox import Outbox
+from roomkit.turns._distributed_placement import Placement
+from roomkit.turns._distributed_presence import Declaration, member_of
+from roomkit.turns._distributed_routes import REFUSED, TAKEN, Routes
 from roomkit.turns._error_codec import ROOMKIT_ERRORS
 from roomkit.turns._hosting import Hosted
 from roomkit.turns._organizations import RoomNeeds
 from roomkit.turns._owner_turn import OwnerTurn
-from roomkit.turns._redis_beat import LiveExecutors
-from roomkit.turns._redis_broker import RedisTurnBroker
-from roomkit.turns._redis_clients import RedisClients, redis_clients
-from roomkit.turns._redis_keys import Keys
-from roomkit.turns._redis_links import RedisExecutorLink
-from roomkit.turns._redis_outbox import Outbox
-from roomkit.turns._redis_placement import Placement
-from roomkit.turns._redis_presence import Declaration, member_of
-from roomkit.turns._redis_registry import RedisTurnRegistry
-from roomkit.turns._redis_routes import REFUSED, TAKEN, Routes
 from roomkit.turns.broker import Beat, BrokerMessage, RegistryView
 from roomkit.turns.owner import registry_turn_client, turn_request
 from roomkit.turns.redis import RedisTurnBackend
@@ -254,7 +254,7 @@ async def test_a_beat_before_an_executor_took_the_turn_does_not_hold_it(
 def test_the_backend_without_redis_names_the_extra() -> None:
     fakes: dict[str, Any] = {"redis": None, "redis.asyncio": None}
     with patch.dict(sys.modules, fakes):
-        module = load_private_copy("roomkit.turns.redis", fakes)
+        module = load_private_copy("roomkit_providers._shared.turns", fakes)
         with pytest.raises(ImportError, match=r"pip install roomkit\[redis\]"):
             module.RedisTurnBackend()
 
@@ -425,8 +425,8 @@ async def test_answers_and_work_after_a_turn_are_written_until_they_are() -> Non
     assert [m[1] for m in posted.messages] == ["answer", "work"]
     # An answer until it is written; work after a turn for less long than
     # its receiver remembers it (written twice, published once).
-    assert posted.writes == [(None, None), (None, _redis_routes._WORK_FOR)]
-    assert _redis_routes._WORK_FOR < _redis_routes._PUBLISHED_FOR
+    assert posted.writes == [(None, None), (None, _distributed_routes._WORK_FOR)]
+    assert _distributed_routes._WORK_FOR < _distributed_routes._PUBLISHED_FOR
     assert posted.of("work")[0][3] != ""  # a reference: handled once on arrival
 
 
@@ -492,7 +492,7 @@ async def test_a_room_call_that_raised_is_answered_with_its_error() -> None:
 
 
 def test_a_question_handled_long_ago_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_redis_routes, "_HANDLED_FOR", 0.0)
+    monkeypatch.setattr(_distributed_routes, "_HANDLED_FOR", 0.0)
     routes, posted, _ = _routes()
     taker = _Taker()
     routes.shared["host-a"] = taker  # type: ignore[assignment]
@@ -573,7 +573,7 @@ async def test_the_others_unread_for_the_heartbeat_timeout_are_not_alive(
 ) -> None:
     """Redis unreachable: an owner stops waiting for an executor it cannot
     hear of, rather than trust the last view for good."""
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _Registry()
     live = LiveExecutors(registry, 0.01, 0.1, dict)  # type: ignore[arg-type]
     live.start()
@@ -707,7 +707,7 @@ async def test_a_message_redis_refused_is_never_told_written() -> None:
 async def test_the_others_read_by_a_read_that_hangs_are_not_alive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _Registry()
     live = LiveExecutors(registry, 0.01, 0.1, dict)  # type: ignore[arg-type]
     live.start()
@@ -868,7 +868,7 @@ async def test_a_stall_of_this_process_with_a_read_in_flight_then_one_failure_is
 ) -> None:
     """The read in flight across the stall times out, the next one fails
     once: two failures, but not the others' silence for a heartbeat timeout."""
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _Registry()
     live = LiveExecutors(registry, 0.02, 0.2, dict)  # type: ignore[arg-type]
     live.start()
@@ -893,7 +893,7 @@ async def test_a_stall_of_this_process_with_a_read_in_flight_then_one_failure_is
 async def test_a_message_written_again_for_a_while_is_given_up_after_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _held_clock(monkeypatch, _redis_outbox)
+    clock = _held_clock(monkeypatch, _distributed_outbox)
     outbox = Outbox(_RefusesAll(), ttl_ms=60_000, retry_delay=0.01)
     told: list[str] = []
     outbox.post("a", _message("work"), lambda error: told.append("work"), writes=None, within=0.05)
@@ -924,7 +924,7 @@ class _HangsThenRefuses(_Registry):
 async def test_a_read_that_hung_counts_from_its_start(monkeypatch: pytest.MonkeyPatch) -> None:
     """A read that hung then one refused: the others are unread within
     about a heartbeat timeout of Redis freezing, not two."""
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _HangsThenRefuses()
     live = LiveExecutors(registry, 0.1, 0.5, dict)  # type: ignore[arg-type]
     live.start()
@@ -969,7 +969,7 @@ async def test_a_read_its_connection_cut_counts_from_its_start(
     """RMK-859: a read the client's bound cut counts as one that hung, from
     its start: the others are unread about a heartbeat timeout after Redis
     froze, not that plus the bound."""
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _CutThenRefuses(bound=0.5)
     live = LiveExecutors(registry, 0.1, 1.0, dict)  # type: ignore[arg-type]
     live.start()
@@ -1054,7 +1054,7 @@ async def test_a_stall_just_over_the_timeout_with_a_read_in_flight_is_not_silenc
 ) -> None:
     """The read in flight across a stall a little longer than the timeout
     times out late, the next fails once: not the others' silence."""
-    clock = _held_clock(monkeypatch, _redis_beat)
+    clock = _held_clock(monkeypatch, _distributed_beat)
     registry = _Registry()
     live = LiveExecutors(registry, 0.08, 0.2, dict)  # type: ignore[arg-type]
     live.start()
@@ -1137,7 +1137,7 @@ async def test_acceptance_waits_for_its_redis_write(outcome: str) -> None:
     def post(*args: Any, **callbacks: Any) -> None:
         posted.set_result(callbacks)
 
-    link = RedisExecutorLink(_request(), "owner", post, lambda _: None, end_bound=1)
+    link = DistributedExecutorLink(_request(), "owner", post, lambda _: None, end_bound=1)
     sending = asyncio.create_task(link.send(Accepted(executor_id="worker")))
     callbacks = await posted
     assert not sending.done()
@@ -1175,9 +1175,9 @@ async def test_a_turn_whose_end_write_hangs_stops_running_after_the_end_bound(
         envelope = BrokerMessage(kind, "node-b", body, target=target, ref=ref)
         outbox.post(node, envelope, failed, writes=writes, within=within, written=written)
 
-    let_go: list[RedisExecutorLink] = []
+    let_go: list[DistributedExecutorLink] = []
     request = _request()
-    link = RedisExecutorLink(request, "node-a", post, let_go.append, end_bound=0.05)
+    link = DistributedExecutorLink(request, "node-a", post, let_go.append, end_bound=0.05)
     try:
         await link.send(End())
         link.turn_ended()

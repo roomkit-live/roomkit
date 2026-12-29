@@ -26,6 +26,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from roomkit_providers._shared.postgres import _MIGRATION_LOCK_KEY
 
 from roomkit import AIChannel, Discussion, EventType, InboundMessage, RoomKit, TextContent
 from roomkit.channels._mark_copies import compile_mark_patterns
@@ -33,7 +34,6 @@ from roomkit.orchestration.strategies.discussion import _driver, _shared
 from roomkit.orchestration.strategies.discussion._queue import SpeakQueueState
 from roomkit.providers.ai import AIContext, AIResponse, MockAIProvider
 from roomkit.store import PostgresAdvisoryLockManager, PostgresStore
-from roomkit.store.postgres import _MIGRATION_LOCK_KEY
 from tests.postgres_discussion_pilot import AGENTS, LEASE, POLL
 from tests.test_framework import SimpleChannel
 

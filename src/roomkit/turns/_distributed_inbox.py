@@ -3,7 +3,7 @@
 Each process that runs a
 :class:`~roomkit.turns.distributed.DistributedTurnBackend` has one inbox,
 which every other process writes to (through its outbox,
-:mod:`~roomkit.turns._redis_outbox`) and it alone reads, with one blocking
+:mod:`~roomkit.turns._distributed_outbox`) and it alone reads, with one blocking
 read for all its turns. An entry carries one message of the turn protocol as
 its JSON (a request, a frame, a control message, a channel control, a
 message outside a turn, an answer), with the transport's fields only: its

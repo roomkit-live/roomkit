@@ -1,5 +1,5 @@
 """How a pub/sub reader tells a dead connection from a quiet one
-(roomkit._redis.PubSubWatch; RMK-868): a quiet connection that answers its
+(roomkit_providers._shared._redis.PubSubWatch; RMK-868): a quiet connection that answers its
 ping is kept, one that does not is dropped once, and a ping's answer never
 reaches the reader."""
 
@@ -10,9 +10,8 @@ import logging
 from typing import Any
 
 import pytest
-
-import roomkit._redis as redis_bounds
-from roomkit._redis import PubSubWatch
+import roomkit_providers._shared._redis as redis_bounds
+from roomkit_providers._shared._redis import PubSubWatch
 
 
 class _Connection:

@@ -1,11 +1,11 @@
-"""What a process writes to the other processes' inboxes on the Redis turn backend.
+"""What a process writes to the other processes' inboxes on the distributed turn backend.
 
 Each destination has one writer task: what is posted to a node reaches its
 inbox in the order it was posted, a batch per round trip, whatever task posted
 it and whether that task is cancelled meanwhile. Posting never waits, so a
 message is numbered and queued in one step, and two messages of one turn can
 never reach the other side in the other order (RFC §10.6.3). A message of a
-batch Redis refuses is written again a moment later, before what was posted
+batch the broker refuses is written again a moment later, before what was posted
 after it, when it may be (an answer, work after a turn, written until they
 are); one that may not (a turn's message, whose order its turn counts) is
 not, and its sender is told: its turn fails rather than wait for what will
@@ -30,13 +30,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger("roomkit.turns")
 
 _BATCH = 256
-# How long a writer waits before writing again what Redis refused.
+# How long a writer waits before writing again what the broker refused.
 RETRY_DELAY = 1.0
 
 Failed = Callable[[Exception], None]
-"""Told when Redis refused the batch a message was in, for its last write."""
+"""Told when the broker refused the batch a message was in, for its last write."""
 Written = Callable[[], None]
-"""Told once Redis took the batch a message was in."""
+"""Told once the broker took the batch a message was in."""
 
 # A message, who to tell when it cannot be written, its writes left (None:
 # until it is written), when it is written again no more (None: never), and
@@ -53,7 +53,7 @@ class Outbox:
         broker: What carries the messages to the nodes' inboxes.
         ttl_ms: How long a writer left idle stays.
         retry_delay: How long a writer waits before writing again what
-            Redis refused.
+            the broker refused.
     """
 
     def __init__(self, broker: TurnBroker, ttl_ms: int, retry_delay: float = RETRY_DELAY) -> None:
@@ -75,7 +75,7 @@ class Outbox:
         written: Written | None = None,
     ) -> None:
         """Queue *envelope* for *node*'s inbox, after what was posted to it
-        before, written up to *writes* times while Redis refuses it (None:
+        before, written up to *writes* times while the broker refuses it (None:
         until it is written, while the outbox runs), for at most *within*
         seconds when given; *failed* is told if it is never written, and
         *written* once it is."""
@@ -114,7 +114,7 @@ class Outbox:
 
     async def _write(self, node: str, queue: asyncio.Queue[_Queued | None]) -> None:
         """Write what *node* is posted, in order, until the closing mark or
-        an idle while; what Redis refused and may be written again goes
+        an idle while; what the broker refused and may be written again goes
         first, a moment later."""
         again: list[_Queued] = []
         closing = False
@@ -144,7 +144,7 @@ class Outbox:
             raise
 
     async def _send(self, node: str, batch: list[_Queued]) -> list[_Queued]:
-        """Write *batch*: what Redis refused and has writes left, to write
+        """Write *batch*: what the broker refused and has writes left, to write
         again; the senders of the rest are told."""
         try:
             await self._broker.post(node, [envelope for envelope, *_ in batch])
@@ -190,7 +190,7 @@ def _batch(
 
 
 def _written_again(left: int | None, deadline: float | None, now: float) -> bool:
-    """Whether a message Redis refused is written again."""
+    """Whether a message the broker refused is written again."""
     return (left is None or left > 1) and (deadline is None or now < deadline)
 
 

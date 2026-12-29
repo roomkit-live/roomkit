@@ -24,6 +24,8 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
+from roomkit_providers._shared.postgres import _MIGRATION_LOCK_KEY, PostgresStore
+from roomkit_providers._shared.postgres_lock import PostgresAdvisoryLockManager, _advisory_key
 
 from roomkit import EventIndexTakenError, RoomKit
 from roomkit.channels.base import Channel
@@ -35,8 +37,6 @@ from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import ChannelType, EventType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.room import Room
-from roomkit.store.postgres import _MIGRATION_LOCK_KEY, PostgresStore
-from roomkit.store.postgres_lock import PostgresAdvisoryLockManager, _advisory_key
 
 POSTGRES_DSN = os.environ.get("POSTGRES_DSN")
 

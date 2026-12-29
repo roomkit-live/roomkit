@@ -2276,7 +2276,7 @@ async def test_init_creates_each_index_it_lacks_and_leaves_the_others_be(store) 
     """init() creates every index of its schema that is missing, as it
     defines it (a unique one unique, a partial one partial, the thread
     index composite), and finds an index present as it is."""
-    from roomkit.store.postgres_schema import V1_TABLES
+    from roomkit_providers._shared.postgres_schema import V1_TABLES
 
     tables = [*V1_TABLES, "verifications", "verification_requests", "voice_deliveries"]
     indexes = (
@@ -2609,9 +2609,9 @@ async def test_an_add_reads_its_key_under_the_room(store) -> None:
     that takes its key and its index is refused for its key once that commit
     is done, as the other stores refuse it (RMK-2560)."""
     import asyncpg
+    from roomkit_providers._shared.postgres import _insert_event
 
     from roomkit.core.exceptions import IdempotencyKeyTakenError
-    from roomkit.store.postgres import _insert_event
 
     await store.create_room(Room(id="r1"))
     async with store._pool.acquire() as committer, committer.transaction():

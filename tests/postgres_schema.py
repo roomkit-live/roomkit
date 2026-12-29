@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from roomkit.store.postgres import _MIGRATION_LOCK_KEY
+from roomkit_providers._shared.postgres import _MIGRATION_LOCK_KEY
 
 
 def _in_schema(dsn: str, schema: str) -> str:

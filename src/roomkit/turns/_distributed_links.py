@@ -1,9 +1,9 @@
-"""The two ends of a turn carried by Redis (RFC §10.6.3, §10.6.8).
+"""The two ends of a turn carried by the broker (RFC §10.6.3, §10.6.8).
 
 Each end numbers what it sends and admits what it receives in order, as on
 any backend: the messages are the protocol's envelopes, posted to the other
 process's inbox in the order they were numbered (one writer per destination),
-and routed to the turn's link by its id there. A message Redis refuses breaks
+and routed to the turn's link by its id there. A message the broker refuses breaks
 its link: the turn fails at once instead of waiting for what will not come.
 """
 
@@ -19,8 +19,8 @@ from roomkit.turns.base import ExecutorLink, MessageOrder, TurnLink
 from roomkit.turns.wire import Accepted, Cancel, ControlEnvelope, End, FrameEnvelope, TurnRequest
 
 if TYPE_CHECKING:
-    from roomkit.turns._redis_beat import LiveExecutors
-    from roomkit.turns._redis_outbox import Failed, Written
+    from roomkit.turns._distributed_beat import LiveExecutors
+    from roomkit.turns._distributed_outbox import Failed, Written
     from roomkit.turns.wire import Control, Frame
 
 logger = logging.getLogger("roomkit.turns")
@@ -107,7 +107,7 @@ class _Outbound:
         return self._sent
 
 
-class RedisTurnLink(TurnLink):
+class DistributedTurnLink(TurnLink):
     """The owner's end of a turn an executor in another process took."""
 
     def __init__(
@@ -118,7 +118,7 @@ class RedisTurnLink(TurnLink):
         executor_node: str,
         post: Post,
         live: LiveExecutors,
-        forget: Callable[[RedisTurnLink], None],
+        forget: Callable[[DistributedTurnLink], None],
     ) -> None:
         self.request = request
         self.member = member
@@ -161,7 +161,7 @@ class RedisTurnLink(TurnLink):
         self._frames.end("backend_closed")
         self._forget(self)
         if not ended:
-            # Given up before its end (a control Redis refused included): the
+            # Given up before its end (a control the broker refused included): the
             # executor stops it, as one whose owner went.
             turn_id = self.request.turn_id
             self._post(self.node, "released", turn_id, turn_id)
@@ -183,7 +183,7 @@ class RedisTurnLink(TurnLink):
         self._frames.end("frame_lost")
 
 
-class RedisExecutorLink(ExecutorLink):
+class DistributedExecutorLink(ExecutorLink):
     """The executor's end of a turn a room owner in another process submitted."""
 
     def __init__(
@@ -191,7 +191,7 @@ class RedisExecutorLink(ExecutorLink):
         request: TurnRequest,
         owner_node: str,
         post: Post,
-        forget: Callable[[RedisExecutorLink], None],
+        forget: Callable[[DistributedExecutorLink], None],
         *,
         end_bound: float,
     ) -> None:

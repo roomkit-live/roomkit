@@ -5,6 +5,9 @@ ConversationPipeline, orchestration strategies, and supporting models
 for multi-agent routing, handoff, and pipeline workflows.
 """
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.orchestration.base import Orchestration
 from roomkit.orchestration.handoff import (
@@ -138,14 +141,14 @@ __all__ = [
     "SUBMIT_RESULT",
 ]
 
-# RedisStatusBackend requires redis>=5.0.1 (optional dep).
-# Import fails cleanly at construction time if redis is absent.
-try:
+if TYPE_CHECKING:
     from roomkit.orchestration.status_redis import RedisStatusBackend
+else:
+    __getattr__ = lazy_exports(
+        __name__, {"RedisStatusBackend": "roomkit.orchestration.status_redis"}
+    )
 
-    __all__ += ["RedisStatusBackend"]
-except ImportError:
-    pass
+__all__ += ["RedisStatusBackend"]
 
 _deprecate_provider_exports(
     globals(),
