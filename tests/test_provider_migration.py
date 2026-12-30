@@ -15,6 +15,11 @@ import pytest
 @pytest.mark.parametrize(
     ("package", "old", "module", "new"),
     [
+        ("roomkit.providers.buzz", "BuzzAgent", "buzz.agent", "BuzzAgent"),
+        ("roomkit.providers.buzz", "BuzzAgentStopCause", "buzz.agent", "BuzzAgentStopCause"),
+        ("roomkit.providers.sms", "extract_sms_meta", "sms", "extract_sms_meta"),
+        ("roomkit.providers.telegram", "TelegramConfig", "telegram.botapi", "TelegramConfig"),
+        ("roomkit.providers.teams", "TeamsConfig", "teams.botframework", "TeamsConfig"),
         ("roomkit", "RoomKitConsole", "console", "RoomKitConsole"),
         ("roomkit.console", "RoomKitConsole", "console", "RoomKitConsole"),
         ("roomkit.console", "terminal_input", "console", "terminal_input"),
@@ -685,10 +690,12 @@ def test_migrated_export_names_the_replacement(
 def test_from_import_warns_once_and_keeps_its_type() -> None:
     with pytest.warns(FutureWarning) as caught:
         from roomkit.providers.openai import OpenAIConfig
+    from roomkit_providers.llm.openai import OpenAIConfig as NativeConfig
+
     from roomkit.providers.openai.config import OpenAIConfig as Definition
 
     assert len(caught) == 1
-    assert OpenAIConfig is Definition
+    assert OpenAIConfig is Definition is NativeConfig
 
 
 def test_shared_interfaces_and_mocks_are_not_deprecated() -> None:

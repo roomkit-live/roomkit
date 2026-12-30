@@ -1,24 +1,16 @@
-"""HTTP webhook provider configuration."""
+"""Preserve the SDK's public destination policy on the native webhook settings."""
 
-from __future__ import annotations
+from pydantic import field_validator
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
-
+from roomkit._provider_migration import require_vendor_package
 from roomkit.providers.url_safety import validate_public_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
+with require_vendor_package():
+    from roomkit_providers.http.webhook import HTTPProviderConfig as _Config
 
 
-class HTTPProviderConfig(BaseModel):
-    """Configuration for the generic HTTP webhook provider."""
-
-    model_config = KEEP_SECRETS_OUT_OF_ERRORS
-
-    webhook_url: str
-    secret: SecretStr | None = None
-    timeout: float = 30.0
-    connect_timeout: float = 5.0
-    """TCP connect timeout in seconds, separate from the request ``timeout``."""
-    headers: dict[str, str] = Field(default_factory=dict)
+class HTTPProviderConfig(_Config):
+    """Reject private and reserved webhook destinations before delivery."""
 
     @field_validator("webhook_url")
     @classmethod

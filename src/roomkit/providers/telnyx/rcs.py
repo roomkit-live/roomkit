@@ -4,42 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, SecretStr, field_validator
-
+from roomkit._provider_migration import require_vendor_package
 from roomkit.models.delivery import InboundMessage
 from roomkit.providers._native_delivery import messaging_provider
 from roomkit.providers.rcs._native import NativeRCSProvider, parse_native_rcs
-from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
-
-class TelnyxRCSConfig(BaseModel):
-    """Telnyx RCS provider configuration.
-
-    Attributes:
-        api_key: Telnyx API key (v2 key starting with KEY...).
-        agent_id: RCS agent ID (obtained after agent onboarding/brand approval).
-        messaging_profile_id: Optional messaging profile ID for webhooks.
-        timeout: HTTP request timeout in seconds.
-        connect_timeout: TCP connect timeout in seconds, kept apart from
-            ``timeout`` so a host that no longer accepts connections is given
-            up on in seconds rather than after the read budget.
-    """
-
-    model_config = KEEP_SECRETS_OUT_OF_ERRORS
-
-    api_key: SecretStr
-    agent_id: str
-    messaging_profile_id: str | None = None
-    timeout: float = 10.0
-    connect_timeout: float = 5.0
-    api_base_url: str = "https://api.telnyx.com"
-    """Telnyx's API host; another one must be HTTPS, or HTTP on this machine only."""
-
-    @field_validator("api_base_url")
-    @classmethod
-    def _secure_api_base_url(cls, value: str) -> str:
-        return validate_api_base_url(value)
+with require_vendor_package():
+    from roomkit_providers.rcs.telnyx import TelnyxRCSConfig as TelnyxRCSConfig
 
 
 class TelnyxRCSProvider(NativeRCSProvider):

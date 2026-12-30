@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
-from roomkit.providers.openai.ai import OpenAIAIProvider
-from roomkit.providers.openai.config import OpenAIConfig, OpenAIImageConfig
-from roomkit.providers.openai.image import OpenAIImageProvider
 
 if TYPE_CHECKING:
+    from roomkit.providers.openai.ai import OpenAIAIProvider
+    from roomkit.providers.openai.config import OpenAIConfig, OpenAIImageConfig
+    from roomkit.providers.openai.image import OpenAIImageProvider
     from roomkit.providers.openai.live import OpenAILiveProvider
     from roomkit.providers.openai.live_config import HostedReasoning, IntegratorReasoning
     from roomkit.providers.openai.live_policy import LiveDelegationPolicy
@@ -22,10 +22,15 @@ else:
             "HostedReasoning": "roomkit.providers.openai.live_config",
             "IntegratorReasoning": "roomkit.providers.openai.live_config",
             "LiveDelegationPolicy": "roomkit.providers.openai.live_policy",
+            "OpenAIAIProvider": "roomkit.providers.openai.ai",
+            "OpenAIConfig": "roomkit.providers.openai.config",
+            "OpenAIImageConfig": "roomkit.providers.openai.config",
+            "OpenAIImageProvider": "roomkit.providers.openai.image",
             "OpenAILiveProvider": "roomkit.providers.openai.live",
             "OpenAIRealtimeProvider": "roomkit.providers.openai.realtime",
         },
     )
+
 
 __all__ = [
     "HostedReasoning",

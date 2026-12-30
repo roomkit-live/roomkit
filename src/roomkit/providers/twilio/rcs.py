@@ -4,37 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, SecretStr, field_validator
-
+from roomkit._provider_migration import require_vendor_package
 from roomkit.models.delivery import InboundMessage
 from roomkit.providers._native_delivery import messaging_provider
 from roomkit.providers.rcs._native import NativeRCSProvider, parse_native_rcs
-from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
-
-class TwilioRCSConfig(BaseModel):
-    """Twilio RCS provider configuration."""
-
-    model_config = KEEP_SECRETS_OUT_OF_ERRORS
-
-    account_sid: str
-    auth_token: SecretStr
-    messaging_service_sid: str  # Required for RCS (must be RCS-enabled)
-    timeout: float = 10.0
-    connect_timeout: float = 5.0
-    """TCP connect timeout in seconds, separate from the request ``timeout``."""
-    api_base_url: str = "https://api.twilio.com"
-    """Twilio's REST host; another one must be HTTPS, or HTTP on this machine only."""
-
-    @field_validator("api_base_url")
-    @classmethod
-    def _secure_api_base_url(cls, value: str) -> str:
-        return validate_api_base_url(value)
-
-    @property
-    def api_url(self) -> str:
-        return f"{self.api_base_url}/2010-04-01/Accounts/{self.account_sid}/Messages.json"
+with require_vendor_package():
+    from roomkit_providers.rcs.twilio import TwilioRCSConfig as TwilioRCSConfig
 
 
 class TwilioRCSProvider(NativeRCSProvider):

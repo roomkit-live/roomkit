@@ -132,7 +132,7 @@ class TestLlamaCppConfig:
             LlamaCppConfig(model="  ")
 
     def test_unknown_variant_is_refused(self) -> None:
-        with pytest.raises(ValidationError, match="unknown variant"):
+        with pytest.raises(ValidationError, match=r"unknown llama\.cpp build variant"):
             LlamaCppConfig(model="m", variant="linux-x64-quantum")
 
 

@@ -6,17 +6,27 @@ from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
-from roomkit.providers.gemini.ai import GeminiAIProvider
-from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
-from roomkit.providers.gemini.image import GeminiImageProvider
-from roomkit.providers.gemini.vertex import GeminiVertexConfig, GeminiVertexProvider
 
 if TYPE_CHECKING:
+    from roomkit.providers.gemini.ai import GeminiAIProvider
+    from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
+    from roomkit.providers.gemini.image import GeminiImageProvider
     from roomkit.providers.gemini.realtime import GeminiLiveProvider
+    from roomkit.providers.gemini.vertex import GeminiVertexConfig, GeminiVertexProvider
 else:
     __getattr__ = lazy_exports(
-        __name__, {"GeminiLiveProvider": "roomkit.providers.gemini.realtime"}
+        __name__,
+        {
+            "GeminiAIProvider": "roomkit.providers.gemini.ai",
+            "GeminiConfig": "roomkit.providers.gemini.config",
+            "GeminiImageConfig": "roomkit.providers.gemini.config",
+            "GeminiImageProvider": "roomkit.providers.gemini.image",
+            "GeminiLiveProvider": "roomkit.providers.gemini.realtime",
+            "GeminiVertexConfig": "roomkit.providers.gemini.vertex",
+            "GeminiVertexProvider": "roomkit.providers.gemini.vertex",
+        },
     )
+
 
 __all__ = [
     "GeminiAIProvider",

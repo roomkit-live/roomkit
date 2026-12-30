@@ -1,17 +1,36 @@
 """Twilio provider."""
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
-from roomkit.providers.twilio.config import TwilioConfig
-from roomkit.providers.twilio.rcs import (
-    TwilioRCSConfig,
-    TwilioRCSProvider,
-    parse_twilio_rcs_webhook,
-)
-from roomkit.providers.twilio.sms import TwilioSMSProvider, parse_twilio_webhook
-from roomkit.providers.twilio.whatsapp import (
-    TwilioWhatsAppProvider,
-    parse_twilio_whatsapp_webhook,
-)
+
+if TYPE_CHECKING:
+    from roomkit.providers.twilio.config import TwilioConfig
+    from roomkit.providers.twilio.rcs import (
+        TwilioRCSConfig,
+        TwilioRCSProvider,
+        parse_twilio_rcs_webhook,
+    )
+    from roomkit.providers.twilio.sms import TwilioSMSProvider, parse_twilio_webhook
+    from roomkit.providers.twilio.whatsapp import (
+        TwilioWhatsAppProvider,
+        parse_twilio_whatsapp_webhook,
+    )
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "TwilioConfig": "roomkit.providers.twilio.config",
+            "TwilioRCSConfig": "roomkit.providers.twilio.rcs",
+            "TwilioRCSProvider": "roomkit.providers.twilio.rcs",
+            "TwilioSMSProvider": "roomkit.providers.twilio.sms",
+            "TwilioWhatsAppProvider": "roomkit.providers.twilio.whatsapp",
+            "parse_twilio_rcs_webhook": "roomkit.providers.twilio.rcs",
+            "parse_twilio_webhook": "roomkit.providers.twilio.sms",
+            "parse_twilio_whatsapp_webhook": "roomkit.providers.twilio.whatsapp",
+        },
+    )
 
 __all__ = [
     "TwilioConfig",

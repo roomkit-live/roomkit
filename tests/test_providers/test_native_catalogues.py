@@ -56,18 +56,56 @@ def test_base_install_only_needs_the_binding_on_demand() -> None:
 import sys
 sys.modules["roomkit_providers"] = None
 import roomkit
-from roomkit.providers.openai.ai import OpenAIAIProvider
-from roomkit.providers.openai.image import OpenAIImageProvider
-from roomkit.providers.polargrid.ai import PolarGridAIProvider
+from roomkit.providers.buzz import MockBuzzProvider
+from roomkit.providers.sms import MockSMSProvider
+from roomkit.providers.teams import MockTeamsProvider
+from roomkit.providers.telegram import MockTelegramProvider
+from importlib import import_module
+
 assert roomkit.RoomKit
-for query in (OpenAIAIProvider.available_models, OpenAIImageProvider.available_models,
-              PolarGridAIProvider.available_regions, lambda: roomkit.LocalModel):
+assert all((MockBuzzProvider, MockSMSProvider, MockTeamsProvider, MockTelegramProvider))
+
+# The examples checker makes deprecations fatal when inspecting old SDK
+# exports. It needs the replacement path even in a base-only environment.
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("error", FutureWarning)
     try:
-        query()
-    except ModuleNotFoundError as error:
-        assert "roomkit-providers>=0.31.0" in str(error), error
+        getattr(import_module("roomkit.providers.openai"), "OpenAIAIProvider")
+    except FutureWarning as warning:
+        assert "from roomkit_providers.llm.openai import OpenAI" in str(warning)
     else:
-        raise AssertionError(query)
+        raise AssertionError("missing migration warning")
+
+try:
+    roomkit.LocalModel
+except ModuleNotFoundError as error:
+    assert "roomkit-providers>=0.31.0" in str(error), error
+else:
+    raise AssertionError("expected a missing catalogue")
+for module, name in (
+    ("openai", "OpenAIConfig"), ("openai", "OpenAIImageConfig"),
+    ("polargrid", "PolarGridConfig"), ("telegram", "TelegramBotProvider"),
+    ("teams", "BotFrameworkTeamsProvider"), ("buzz", "BuzzAgent"),
+    ("sms", "extract_sms_meta"),
+):
+    try:
+        getattr(import_module("roomkit.providers." + module), name)
+    except ImportError as error:
+        assert "roomkit-providers>=0.32.0" in str(error), error
+    else:
+        raise AssertionError(name)
+
+from types import ModuleType
+old = ModuleType("roomkit_providers")
+old.__version__ = "0.31.1"
+sys.modules[old.__name__] = old
+try:
+    from roomkit.providers.openai import OpenAIConfig
+except ImportError as error:
+    assert "roomkit-providers>=0.32.0" in str(error) and "0.31.1" in str(error), error
+else:
+    raise AssertionError("expected an outdated wheel")
 """,
         ],
         check=True,

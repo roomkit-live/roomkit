@@ -1,16 +1,30 @@
 """Telnyx provider."""
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
-from roomkit.providers.telnyx.config import TelnyxConfig
-from roomkit.providers.telnyx.rcs import (
-    TelnyxRCSConfig,
-    TelnyxRCSProvider,
-    parse_telnyx_rcs_webhook,
-)
-from roomkit.providers.telnyx.sms import (
-    TelnyxSMSProvider,
-    parse_telnyx_webhook,
-)
+
+if TYPE_CHECKING:
+    from roomkit.providers.telnyx.config import TelnyxConfig
+    from roomkit.providers.telnyx.rcs import (
+        TelnyxRCSConfig,
+        TelnyxRCSProvider,
+        parse_telnyx_rcs_webhook,
+    )
+    from roomkit.providers.telnyx.sms import TelnyxSMSProvider, parse_telnyx_webhook
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "TelnyxConfig": "roomkit.providers.telnyx.config",
+            "TelnyxRCSConfig": "roomkit.providers.telnyx.rcs",
+            "TelnyxRCSProvider": "roomkit.providers.telnyx.rcs",
+            "TelnyxSMSProvider": "roomkit.providers.telnyx.sms",
+            "parse_telnyx_rcs_webhook": "roomkit.providers.telnyx.rcs",
+            "parse_telnyx_webhook": "roomkit.providers.telnyx.sms",
+        },
+    )
 
 __all__ = [
     "TelnyxConfig",

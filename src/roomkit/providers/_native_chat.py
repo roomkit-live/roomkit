@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel
 
+from roomkit.providers._native_config import provider_config
 from roomkit.providers._native_media import check_destination
 from roomkit.providers._url_refusal import validate_environment_proxies
 from roomkit.providers.ai.base import (
@@ -65,12 +66,7 @@ class NativeChatProvider(ChatProvider):
                 f"{client} requires roomkit-providers. "
                 f"Install it with pip install roomkit[{extra}]"
             ) from exc
-        # Preserve callable credentials. Only pass fields of the SDK configuration
-        # to the binding, even when an application extends that model.
-        if type(config) is not config_type:
-            config = config_type.model_validate(
-                {key: getattr(config, key) for key in config_type.model_fields}
-            )
+        config = provider_config(config_type, config)
         constructor = getattr(module, client)
         self._client: AIProvider = (
             constructor(config) if transport is None else constructor(config, transport=transport)

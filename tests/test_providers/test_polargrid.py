@@ -98,5 +98,5 @@ class TestPolarGridConfig:
     def test_unknown_region_rejected(self, region: str) -> None:
         # A typo like "yul-2" must fail loudly at construction, not later with
         # an opaque DNS error from an unroutable host.
-        with pytest.raises(ValueError, match=rf"unknown PolarGrid region {region!r}"):
+        with pytest.raises(ValueError, match=rf'unknown PolarGrid region "{region}"'):
             PolarGridConfig(api_key="pg_test", region=region)
