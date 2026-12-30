@@ -23,7 +23,7 @@ def teams_wire(
     """Route all connector, login and signing-key requests to this test's server."""
     module = import_module("roomkit_providers.teams.botframework")
     native = import_module("roomkit_providers._native")
-    original = module.BotFrameworkTeams
+    original = module.BotFrameworkTeams.__init__
 
     class Connector(BaseHTTPRequestHandler):
         def respond(self) -> None:
@@ -41,8 +41,8 @@ def teams_wire(
         def log_message(self, format: str, *args: Any) -> None:
             pass
 
-    def client(*args: Any, **kwargs: Any) -> Any:
-        provider = original(*args, **kwargs)
+    def client(provider: Any, *args: Any, **kwargs: Any) -> None:
+        original(provider, *args, **kwargs)
         config = provider._config
         secrets = {k: getattr(config, k) for k in ("app_password", "certificate_private_key")}
         provider._native = native._teams_replaying(
@@ -53,12 +53,11 @@ def teams_wire(
             server.server_port,
             time.time(),
         )
-        return provider
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Connector) as server:
         thread = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
-        monkeypatch.setattr(module, "BotFrameworkTeams", client)
+        monkeypatch.setattr(module.BotFrameworkTeams, "__init__", client)
         try:
             yield
         finally:

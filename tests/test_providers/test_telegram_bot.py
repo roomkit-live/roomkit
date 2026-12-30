@@ -443,7 +443,7 @@ class TestTelegramInboundFiles:
             TelegramBotProvider, _config(bot_token=token), _BytesTransport(b"", status=404)
         )
 
-        with caplog.at_level("WARNING", logger="roomkit.providers.telegram"):
+        with caplog.at_level("WARNING", logger="roomkit_providers.telegram"):
             assert await provider.get_file("some_file_id") is None
             assert await provider.download_file("voice/file_3.oga") is None
 

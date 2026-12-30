@@ -35,6 +35,8 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "BuzzAgent": "roomkit_providers.buzz.agent.BuzzAgent",
+        "BuzzAgentStopCause": "roomkit_providers.buzz.agent.BuzzAgentStopCause",
         "BuzzConfig": "roomkit_providers.buzz.relay.BuzzConfig",
         "BuzzProvider": "roomkit_providers.buzz.relay.Buzz",
     },

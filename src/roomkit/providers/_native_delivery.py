@@ -19,13 +19,11 @@ from roomkit.models.event import (
     TemplateContent,
     TextContent,
 )
+from roomkit.providers._native_config import provider_config
 
 
 def delivery_module(kind: str, vendor: str, label: str) -> ModuleType:
-    """Resolve the optional binding after the SDK configuration is importable.
-
-    The 0.2.0 wheel itself imports the configuration from the SDK.
-    """
+    """Resolve the client or webhook reader requested through an SDK alias."""
     path = f"roomkit_providers.{kind}.{vendor}"
     try:
         return import_module(path)
@@ -33,7 +31,7 @@ def delivery_module(kind: str, vendor: str, label: str) -> ModuleType:
         if exc.name not in {"roomkit_providers", f"roomkit_providers.{kind}", path}:
             raise
         raise ImportError(
-            f"{label} requires roomkit-providers. Run pip install 'roomkit-providers>=0.6.0'."
+            f"{label} requires roomkit-providers. Run pip install 'roomkit-providers>=0.32.0'."
         ) from exc
 
 
@@ -46,9 +44,7 @@ def messaging_provider(
 ) -> Any:
     """Build the matching native client without passing application-only settings."""
     module = delivery_module(kind, vendor.lower(), vendor)
-    # The binding accepts exact config types. SDK users can also pass subclasses.
-    fields = {name: getattr(config, name) for name in config_type.model_fields}
-    settings = getattr(module, config_type.__name__)(**fields)
+    settings = provider_config(config_type, config)
     return getattr(module, vendor + kind.upper())(settings, **options)
 
 

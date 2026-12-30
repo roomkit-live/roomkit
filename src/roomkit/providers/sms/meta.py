@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from roomkit.providers._native_delivery import delivery_module
+from roomkit._lazy import lazy_exports
 
 if TYPE_CHECKING:
     from roomkit.models.delivery import DeliveryStatus, InboundMessage
@@ -245,75 +244,20 @@ class WebhookMeta:
         )
 
 
-def _webhook_timestamp(value: object) -> datetime | None:
-    """Keep the SDK's original offset or naive time when the engine normalizes to UTC."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def extract_twilio_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Twilio webhook."""
-    return replace(
-        delivery_module("sms", "twilio", "Twilio").extract_twilio_meta(payload), raw=payload
+if TYPE_CHECKING:
+    from roomkit_providers.sms.compat import extract_sinch_meta as extract_sinch_meta
+    from roomkit_providers.sms.compat import extract_sms_meta as extract_sms_meta
+    from roomkit_providers.sms.compat import extract_telnyx_meta as extract_telnyx_meta
+    from roomkit_providers.sms.compat import extract_twilio_meta as extract_twilio_meta
+    from roomkit_providers.sms.compat import extract_voicemeup_meta as extract_voicemeup_meta
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "extract_sms_meta": "roomkit.providers.sms._compat",
+            "extract_twilio_meta": "roomkit.providers.sms._compat",
+            "extract_sinch_meta": "roomkit.providers.sms._compat",
+            "extract_telnyx_meta": "roomkit.providers.sms._compat",
+            "extract_voicemeup_meta": "roomkit.providers.sms._compat",
+        },
     )
-
-
-def extract_sinch_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Sinch webhook."""
-    return replace(
-        delivery_module("sms", "sinch", "Sinch").extract_sinch_meta(payload),
-        raw=payload,
-        timestamp=_webhook_timestamp(payload.get("received_at")),
-    )
-
-
-def extract_telnyx_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a Telnyx webhook."""
-    meta = delivery_module("sms", "telnyx", "Telnyx").extract_telnyx_meta(payload)
-    data = payload.get("data")
-    message = data.get("payload") if isinstance(data, dict) else None
-    stamp = message.get("received_at") if isinstance(message, dict) else None
-    return replace(meta, raw=payload, timestamp=_webhook_timestamp(stamp))
-
-
-def extract_voicemeup_meta(payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from a VoiceMeUp webhook."""
-    return replace(
-        delivery_module("sms", "voicemeup", "VoiceMeUp").extract_voicemeup_meta(payload),
-        raw=payload,
-        timestamp=_webhook_timestamp(payload.get("datetime_transmission")),
-    )
-
-
-_ExtractorFn = Callable[[dict[str, Any]], WebhookMeta]
-
-_EXTRACTORS: dict[str, _ExtractorFn] = {
-    "voicemeup": extract_voicemeup_meta,
-    "telnyx": extract_telnyx_meta,
-    "twilio": extract_twilio_meta,
-    "sinch": extract_sinch_meta,
-}
-
-
-def extract_sms_meta(provider: str, payload: dict[str, Any]) -> WebhookMeta:
-    """Extract normalized metadata from any supported SMS provider webhook.
-
-    Args:
-        provider: Provider name (e.g., "voicemeup", "telnyx").
-        payload: Raw webhook payload dictionary.
-
-    Returns:
-        Normalized WebhookMeta with provider-agnostic fields.
-
-    Raises:
-        ValueError: If the provider is not supported.
-    """
-    extractor = _EXTRACTORS.get(provider.lower())
-    if extractor is None:
-        supported = ", ".join(sorted(_EXTRACTORS.keys()))
-        raise ValueError(f"Unknown SMS provider: {provider}. Supported: {supported}")
-    return extractor(payload)

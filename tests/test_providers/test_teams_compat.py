@@ -2,69 +2,49 @@
 
 from __future__ import annotations
 
-import sys
-from types import ModuleType
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
-from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import ChannelData
 from roomkit.providers.teams import (
     BotFrameworkTeamsProvider,
     InMemoryConversationReferenceStore,
-    MockTeamsProvider,
     TeamsConfig,
-    TeamsProvider,
-    parse_teams_webhook,
 )
 from tests.conftest import make_event
 from tests.test_providers.sms_wire import requires_sms as requires_native
 
 
-def test_optional_binding(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "roomkit_providers", None)
-    monkeypatch.setitem(sys.modules, "roomkit_providers.teams.botframework", None)
-    assert isinstance(MockTeamsProvider(), TeamsProvider)
-    config = TeamsConfig(app_id="bot", app_password="private")
-    with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as error:
-        BotFrameworkTeamsProvider(config)
-    assert "private" not in str(error.value)
-    with pytest.raises(ImportError, match="roomkit-providers"):
-        parse_teams_webhook({}, "teams")
-
-
-async def test_keeps_threads_telemetry_and_application_state_separate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = ModuleType("roomkit_providers.teams.botframework")
-    native = AsyncMock(spec=TeamsProvider)
-    native.send.return_value = ProviderResult(success=True, provider_message_id="reply")
-    build = Mock(return_value=native)
-    monkeypatch.setattr(module, "TeamsConfig", TeamsConfig, raising=False)
-    monkeypatch.setattr(module, "BotFrameworkTeams", build, raising=False)
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-
+@requires_native
+async def test_keeps_threads_telemetry_and_application_state_separate() -> None:
     class CustomConfig(TeamsConfig):
         local: str = "ignored"
 
     store = InMemoryConversationReferenceStore()
-    provider = BotFrameworkTeamsProvider(
-        CustomConfig(app_id="bot", app_password="pw"), conversation_store=store
-    )
-    build.assert_called_once_with(
-        TeamsConfig(app_id="bot", app_password="pw"), conversation_store=store
-    )
-    telemetry = Mock()
-    provider._telemetry = telemetry
-    event = make_event(body="hello", metadata={"local": object()})
-    event.channel_data = ChannelData(thread_id="thread")
-    result = await provider.send(event, "chat")
-    (sent, recipient), _ = native.send.await_args
-    assert result is native.send.return_value and recipient == "chat"
-    assert sent.content == event.content and sent.channel_data.thread_id == "thread"
-    assert sent.metadata == {} and event.metadata.keys() == {"local"}
-    assert native._telemetry is telemetry
+    from tests.test_providers.test_teams import _channel_activity, _Wire, teams_wire
+
+    wire = _Wire()
+    with pytest.MonkeyPatch.context() as patch, teams_wire(patch, wire.answer):
+        provider = BotFrameworkTeamsProvider(
+            CustomConfig(app_id="bot", app_password="pw"), conversation_store=store
+        )
+        try:
+            telemetry = Mock()
+            provider._telemetry = telemetry
+            await provider.save_conversation_reference(_channel_activity())
+            event = make_event(body="hello", metadata={"local": object()})
+            event.channel_data = ChannelData(thread_id="act-root")
+            result = await provider.send(event, "19:general@thread.tacv2")
+            assert result.success and result.provider_message_id == "reply-1"
+            assert event.metadata.keys() == {"local"}
+            assert telemetry.record_metric.called
+            assert provider.conversation_store is store
+            [(_, path, body)] = wire.connector()
+            assert path.endswith("/activities/act-root")
+            assert body["text"] == "hello"
+        finally:
+            await provider.close()
 
 
 @requires_native

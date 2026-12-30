@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import sys
-from types import ModuleType
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
-from roomkit.models.delivery import ProviderResult
 from roomkit.providers.telegram import (
-    MockTelegramProvider,
     TelegramBotAPI,
     TelegramBotProvider,
     TelegramCallback,
     TelegramConfig,
     TelegramMessageParts,
-    TelegramProvider,
     TelegramUpdate,
     parse_telegram_message,
     parse_telegram_update,
@@ -28,47 +23,24 @@ from tests.test_providers.sms_wire import SMSWire, failed_endpoint
 from tests.test_providers.sms_wire import requires_sms as requires_native
 
 
-def test_optional_binding(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "roomkit_providers", None)
-    monkeypatch.setitem(sys.modules, "roomkit_providers.telegram.botapi", None)
-    config = TelegramConfig(bot_token="private")
-    assert isinstance(MockTelegramProvider(), TelegramProvider)
-    for client in (TelegramBotProvider, TelegramBotAPI):
-        with pytest.raises(ImportError, match="roomkit-providers>=0.6.0") as error:
-            client(config)
-        assert "private" not in str(error.value)
-    with pytest.raises(ImportError, match="roomkit-providers"):
-        parse_telegram_webhook({}, "tg")
-
-
-async def test_delegate_preserves_telemetry_and_ignores_application_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = ModuleType("roomkit_providers.telegram.botapi")
-    native = AsyncMock(spec=TelegramProvider)
-    native.send.return_value = ProviderResult(success=True, provider_message_id="7")
-    build = Mock(return_value=native)
-    monkeypatch.setattr(module, "TelegramConfig", TelegramConfig, raising=False)
-    monkeypatch.setattr(module, "TelegramBot", build, raising=False)
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-
+@requires_native
+async def test_client_preserves_telemetry_and_ignores_application_state(sms_wire: SMSWire) -> None:
     class CustomConfig(TelegramConfig):
         local: str = "ignored"
 
-    provider = TelegramBotProvider(CustomConfig(bot_token="t"))
-    build.assert_called_once_with(TelegramConfig(bot_token="t"))
+    sms_wire.reply({"ok": True, "result": {"message_id": 7}})
+    provider = sms_wire.provider(TelegramBotProvider, CustomConfig(bot_token="t"))
+    assert isinstance(provider, TelegramBotAPI)
     telemetry = Mock()
     provider._telemetry = telemetry
     event = make_event(body="hello", metadata={"local": object()})
     result = await provider.send(event, "123")
-    (sent, recipient), _ = native.send.await_args
-    assert result is native.send.return_value and recipient == "123"
-    assert sent.metadata == {} and sent.content == event.content and sent.id == event.id
+    assert result.success and result.provider_message_id == "7"
     assert event.metadata.keys() == {"local"}
-    assert native._telemetry is telemetry
+    assert telemetry.record_metric.called
     await provider.close()
     await provider.close()
-    native.close.assert_awaited_once_with()
+    assert len(sms_wire.requests) == 1
 
 
 @requires_native

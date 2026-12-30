@@ -76,7 +76,7 @@ class TestBuzzAgent:
             await agent.run()
 
     async def test_inactivity_reaps_a_quiet_agent(self, monkeypatch) -> None:
-        import roomkit.providers.buzz.agent as agent_module
+        import roomkit_providers.buzz.agent as agent_module
 
         monkeypatch.setattr(agent_module, "_INACTIVITY_CHECK_CAP", 0.005)
         kit, source, agent = self._agent(exit_after_inactivity=0.02)
@@ -143,7 +143,7 @@ class TestBuzzAgent:
         kit, source, agent = self._agent()
         source.on_owner_command = lambda c, e: None
         source.commands = ["shutdown"]
-        with caplog.at_level("WARNING", logger="roomkit.providers.buzz.agent"):
+        with caplog.at_level("WARNING", logger="roomkit_providers.buzz.agent"):
             await asyncio.wait_for(agent.run(), timeout=2)
         assert "takes over on_owner_command" in caplog.text
 
