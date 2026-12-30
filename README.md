@@ -31,7 +31,7 @@ An inbound message is normalized into a `RoomEvent`, passes through the hook pip
 ## Quickstart
 
 ```bash
-python -m pip install roomkit "roomkit-providers>=0.6.0"
+python -m pip install roomkit "roomkit-providers>=0.32.0"
 ```
 
 ### Example: AI chatbot in 20 lines
@@ -136,7 +136,7 @@ pip install "roomkit-providers[anam]>=0.23.0"  # Anam WebRTC and avatar
 pip install "roomkit-providers>=0.21.0"                   # Gemini Live, OpenAI Realtime, GPT-Live, Qwen Audio Live and xAI Grok
 
 # Messaging
-pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.32.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[teams]"           # Microsoft Teams
 pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
@@ -184,7 +184,9 @@ If your application shares an `asyncpg` pool or a `redis.asyncio` client,
 keep the previous SDK imports until you can switch to URLs.
 
 All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
-and the six image providers use the Rust clients in `roomkit-providers>=0.31.0`.
+and the six image providers use the Rust clients in `roomkit-providers>=0.32.0`.
+Install the same package for concrete chat, image and delivery settings,
+including when importing a configuration through an older SDK path.
 OpenAI and Gemini frame analysis use the same package. The old provider imports
 still work with the corresponding extra and now warn about their future removal.
 Use the [Python provider migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md)
@@ -397,9 +399,9 @@ Hooks support filtering by channel type, channel ID, and direction.
 
 | Channel | Media | Provider examples |
 |---------|-------|-------------------|
-| SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.6.0`) |
-| RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.6.0`) |
-| Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.6.0`) |
+| SMS | text, MMS | Twilio, Telnyx, Sinch, VoiceMeUp (install `roomkit-providers>=0.32.0`) |
+| RCS | text, media | Twilio, Telnyx (install `roomkit-providers>=0.32.0`) |
+| Email | text, rich, media | Elastic Email and SendGrid (install `roomkit-providers>=0.32.0`) |
 | WhatsApp | text, media, templates | Twilio |
 | WhatsApp Personal | text, reply buttons | Linked device |
 | Messenger | text, rich, templates | Facebook Messenger |
@@ -409,7 +411,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | Discord | text, rich, media | Discord Bot API |
 | Buzz | text | Native Nostr relay |
 | WebSocket | text, rich, media | Built-in |
-| HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.6.0`) |
+| HTTP | text, rich | Generic webhook (install `roomkit-providers>=0.32.0`) |
 | CLI | text | Built-in terminal |
 | Voice | audio ↔ text | STT/TTS pipeline |
 | Realtime Voice | audio (S2S) | Gemini Live, OpenAI Realtime |

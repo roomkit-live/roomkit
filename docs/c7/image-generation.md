@@ -27,7 +27,7 @@ another geometry.
 
 ## Providers
 
-Install `roomkit-providers>=0.6.0` for generation and editing. The offline
+Install `roomkit-providers>=0.32.0` for generation and editing. The offline
 `MockImageProvider` requires only RoomKit.
 
 | Client | Module | Configuration |

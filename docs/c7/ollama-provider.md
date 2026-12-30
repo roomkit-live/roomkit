@@ -1,14 +1,14 @@
 # Ollama Provider
 
 `Ollama` talks to the native Ollama `/api/chat` endpoint
-through `roomkit-providers>=0.6.0`. Use it when you want
+through `roomkit-providers>=0.32.0`. Use it when you want
 features the OpenAI-compatible shim hides — chiefly the `think`
 parameter and streamed `thinking` deltas.
 
 ## Install
 
 ```bash
-python -m pip install roomkit "roomkit-providers>=0.6.0"
+python -m pip install roomkit "roomkit-providers>=0.32.0"
 ```
 
 The SDK keeps its existing imports and offline catalog. For new code,

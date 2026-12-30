@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Provider migration
+
+- Install `roomkit-providers>=0.32.0` for concrete chat, image and messaging
+  configurations, including when using legacy SDK imports. Import the client
+  and its settings from the same provider module. The SDK still supplies
+  channels, interfaces and mocks without a native dependency. The aliases
+  expose the native `OpenAIConfig.assemblyai_gemma(api_key)` constructor
+  and the optional `MetaImageConfig.safety_identifier` field.
+- Import `BuzzAgent` and `BuzzAgentStopCause` from `roomkit_providers.buzz.agent`.
+  Pass unattached sources to the runner. The SDK's public aliases emit a
+  `FutureWarning` and will be removed in a future release.
+- Telegram and Teams now use the provider's message readers and clients.
+  For SMS, the SDK compatibility readers preserve the original timestamp
+  offset. New code can use `roomkit_providers.sms.extract_sms_meta` for UTC.
+- Private chat parsers have been removed. Test the client with a mock HTTP
+  transport to exercise the same parser used in production.
+
 ### Model discovery and downloads
 
 - Install `roomkit-providers>=0.31.0` to list offline chat and image models

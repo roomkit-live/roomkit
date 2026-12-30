@@ -17,7 +17,7 @@ RoomKit uses optional extras for provider-specific dependencies. Install only wh
 ### AI Providers
 
 ```bash
-python -m pip install roomkit "roomkit-providers>=0.6.0"
+python -m pip install roomkit "roomkit-providers>=0.32.0"
 ```
 
 Import chat clients from `roomkit_providers.llm` and image clients from
@@ -78,7 +78,7 @@ pip install "roomkit-providers>=0.21.0"    # OpenAI Realtime, GPT-Live, Gemini L
 ### Messaging Providers
 
 ```bash
-pip install "roomkit-providers>=0.6.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.32.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[telegram]"        # Alias for the SDK plus roomkit-providers
 pip install "roomkit[teams]"           # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (linked device)
@@ -98,7 +98,9 @@ pip install "roomkit-providers[opentelemetry,pyroscope]>=0.7.0"  # Tracing and p
 
 ### Meta Extras
 
-The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.6.0`. You can also install this package directly for the native clients. The core alone provides the chat contracts and offline catalogs.
+The chat, image and remote vision extras, including `providers` and `all`, install `roomkit-providers>=0.32.0`. You can also install this package directly for the native clients. The base SDK supplies chat contracts and mocks. Use the provider package for
+concrete configurations and offline catalogs. Catalog queries require no key
+or network access.
 
 ```bash
 pip install roomkit[providers]  # Built-in AI and transport extras
