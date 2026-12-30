@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.openai.ai import OpenAIAIProvider
+from roomkit.providers.openrouter import models as _catalogue
 from roomkit.providers.openrouter.config import OpenRouterConfig
-from roomkit.providers.openrouter.models import MODELS
 
 if TYPE_CHECKING:
     import httpx2
@@ -34,4 +34,4 @@ class OpenRouterAIProvider(OpenAIAIProvider):
         A small representative slice — see :meth:`list_models` for the full,
         always-current catalog OpenRouter exposes live.
         """
-        return list(MODELS)
+        return _catalogue.MODELS

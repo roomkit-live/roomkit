@@ -12,8 +12,12 @@ import os
 from pathlib import Path
 
 import pytest
-
-from roomkit.local_models import LOCAL_MODELS, LocalModel, download_local_model, local_model_config
+from roomkit_providers.local_models import (
+    LOCAL_MODELS,
+    LocalModel,
+    download_local_model,
+    local_model_config,
+)
 
 LIVE_DIR = os.environ.get("ROOMKIT_LIVE_MODELS_DIR")
 

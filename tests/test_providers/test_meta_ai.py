@@ -54,8 +54,6 @@ class TestCatalog:
             assert "thinking" in model.capabilities
             assert model.context_window == 1_048_576
 
-    def test_contributor_ids_say_what_they_cost(self) -> None:
-        contributors = [m for m in MODELS if m.id.endswith("-contributor")]
-        assert contributors
-        assert all("Meta trains on the traffic" in (m.display_name or "") for m in contributors)
-        assert all(m.id != MetaConfig(api_key="k").model for m in contributors)
+    def test_retired_contributors_are_not_advertised(self) -> None:
+        assert not any(model.id.endswith("-contributor") for model in MODELS)
+        assert MetaConfig(api_key="k").model in {model.id for model in MODELS}

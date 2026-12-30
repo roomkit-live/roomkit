@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.tool_declaration import ToolNameRule
+from roomkit.providers.openai import models as _catalogue
 from roomkit.providers.openai.config import OpenAIConfig
-from roomkit.providers.openai.models import MODELS
 from roomkit.providers.vendor_endpoint import OPENAI_BASE_URL, is_vendor_endpoint
 
 if TYPE_CHECKING:
@@ -51,4 +51,4 @@ class OpenAIAIProvider(NativeChatProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of OpenAI chat/multimodal models."""
-        return list(MODELS)
+        return _catalogue.MODELS

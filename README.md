@@ -156,7 +156,7 @@ pip install roomkit[all]
 ```
 
 **Sherpa-ONNX speech recognition.** Install
-`roomkit-providers[sherpa-onnx]>=0.11.0` for local CPU recognition. Import
+`roomkit-providers[sherpa-onnx]>=0.31.0` for local CPU recognition. Import
 `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
 `roomkit_providers.stt.sherpa_onnx`. The model catalog remains available
 through `SherpaOnnxSTTConfig.from_local_model`. Legacy Piper voices
@@ -184,12 +184,15 @@ If your application shares an `asyncpg` pool or a `redis.asyncio` client,
 keep the previous SDK imports until you can switch to URLs.
 
 All 19 [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
-and the six image providers use the Rust clients in `roomkit-providers>=0.6.0`.
+and the six image providers use the Rust clients in `roomkit-providers>=0.31.0`.
 OpenAI and Gemini frame analysis use the same package. The old provider imports
 still work with the corresponding extra and now warn about their future removal.
 Use the [Python provider migration guide](https://github.com/roomkit-live/roomkit-docs/blob/main/docs/guides/migrating-providers.md)
-to update imports and client options. Channels, interfaces, mocks and offline catalogs
-remain available in `roomkit`.
+to update imports and client options. Channels, interfaces and mocks
+remain available in `roomkit`. For offline discovery, call the native class
+method, for example `OpenAI.available_models()`. It requires no account or
+network. Use `python -m roomkit_providers.local_models list` to inspect local
+downloads.
 
 ```python
 from roomkit_providers.image.azure import AzureImage, AzureImageConfig

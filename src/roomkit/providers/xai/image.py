@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.image._native import NativeImage
+from roomkit.providers.xai import image_models as _catalogue
 from roomkit.providers.xai.config import XAIImageConfig
-from roomkit.providers.xai.image_models import MODELS
 
 if TYPE_CHECKING:
     import httpx2
@@ -24,4 +24,4 @@ class XAIImageProvider(NativeImage):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Return the offline catalog. User-named deployments have no fixed catalog."""
-        return list(MODELS)
+        return _catalogue.MODELS

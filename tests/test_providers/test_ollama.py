@@ -98,10 +98,14 @@ _VERDICT: dict[str, Any] = {
 }
 
 
-def test_missing_binding_keeps_offline_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_binding_reports_catalogue_and_client_requirements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert OllamaAIProvider.available_models()
     set_proxy_environment(monkeypatch)
     monkeypatch.setitem(sys.modules, "roomkit_providers.llm.ollama", None)
-    assert OllamaAIProvider.available_models()
+    with pytest.raises(ModuleNotFoundError, match=r"roomkit-providers>=0\.31\.0"):
+        OllamaAIProvider.available_models()
     with pytest.raises(ImportError, match=r"pip install roomkit\[ollama\]"):
         OllamaAIProvider(OllamaConfig())
 

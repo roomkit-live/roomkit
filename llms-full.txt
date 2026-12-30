@@ -4950,16 +4950,16 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.31.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
-| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
+| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.31.0` |
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit-providers[sherpa-onnx]` |
-| Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
+| Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.31.0` |
 | Mock | `MockSTTProvider` | — | built-in |
-| Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.12.0` |
-| Gemini Live captions | `GeminiTranscribeProvider` | `GeminiTranscribeConfig` | `roomkit-providers>=0.12.0` |
-| Azure MAI | `AzureMAISTTProvider` | `AzureMAISTTConfig` | `roomkit-providers>=0.12.0` |
-| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.12.0` |
+| Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.31.0` |
+| Gemini Live captions | `GeminiTranscribeProvider` | `GeminiTranscribeConfig` | `roomkit-providers>=0.31.0` |
+| Azure MAI | `AzureMAISTTProvider` | `AzureMAISTTConfig` | `roomkit-providers>=0.31.0` |
+| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.31.0` |
 
 Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
 `roomkit_providers.stt.voxtral`. Pass `api_key=` and other settings by name.
@@ -4995,7 +4995,7 @@ Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
 file paths by keyword. Transducers support streaming. Parakeet TDT,
 Whisper, Moonshine v2 and Qwen3-ASR accept complete utterances and batch
 previews. Use mono PCM16 and a 2.0.4 runtime. Qwen3-ASR requires
-`roomkit-providers>=0.12.0`. Its catalog entry detects language automatically.
+`roomkit-providers>=0.31.0`. Its catalog entry detects language automatically.
 With a local VAD, choose `stt_mode="batch"` for a single decode per utterance.
 
 Import `GradiumSTTConfig` and `GradiumSTTProvider` from
@@ -5270,7 +5270,7 @@ session = await channel.start_session(
 ```
 
 `kroko_fr` takes any French phrase of two words or more, with no training. It
-needs `roomkit-providers[sherpa-pipeline]>=0.15.0` and `python -m roomkit.local_models download
+needs `roomkit-providers[sherpa-pipeline]>=0.31.0` and `python -m roomkit_providers.local_models download
 zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.
@@ -5469,14 +5469,14 @@ All stages are optional except VAD (required for speech detection). Stages in br
 ## Pipeline Configuration
 
 Keep `AudioPipelineConfig`, generic stages and mocks in `roomkit`. With
-`roomkit-providers>=0.15.0`, import each external stage and its configuration
+`roomkit-providers>=0.31.0`, import each external stage and its configuration
 from the same package under `roomkit_providers.pipeline`. The previous
 imports warn and will be removed in a future release. Install only the
 engines you use. For TEN-VAD and DPDFNet, prepare the local files once.
 
 ```bash
-python -m pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"
-python -m roomkit.local_models download ten-vad dpdfnet2
+python -m pip install "roomkit-providers[sherpa-pipeline]>=0.31.0"
+python -m roomkit_providers.local_models download ten-vad dpdfnet2
 ```
 
 ```python
@@ -5646,7 +5646,7 @@ denoiser = AICousticsDenoiserProvider()
 # SherpaOnnx denoiser (local ONNX model)
 from roomkit_providers.pipeline.denoiser import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
 
-# python -m roomkit.local_models download gtcrn-simple
+# python -m roomkit_providers.local_models download gtcrn-simple
 denoiser = SherpaOnnxDenoiserProvider(SherpaOnnxDenoiserConfig.from_local_model("gtcrn-simple"))
 
 # DPDFNet through the same provider (sherpa-onnx 1.12.30+), streaming
@@ -5744,8 +5744,8 @@ from roomkit.voice.pipeline.turn import MockTurnDetector
 turn = MockTurnDetector()
 
 # Production: Smart turn detection (ML-based)
-# pip install "roomkit-providers[smart-turn]>=0.14.0"
-# python -m roomkit.local_models download smart-turn-v3.2-cpu
+# pip install "roomkit-providers[smart-turn]>=0.31.0"
+# python -m roomkit_providers.local_models download smart-turn-v3.2-cpu
 from roomkit_providers.pipeline.turn import SmartTurnConfig, SmartTurnDetector
 
 turn = SmartTurnDetector(SmartTurnConfig.from_local_model("smart-turn-v3.2-cpu"))
@@ -5780,8 +5780,8 @@ name, each pinned to its URLs and SHA-256. Download them once, while online
 (checked, atomic, skipped when already there):
 
 ```bash
-python -m roomkit.local_models list
-python -m roomkit.local_models download zipformer-en-2023-06-26 kokoro-int8-multi-lang-v1_0 ten-vad smart-turn-v3.2-cpu
+python -m roomkit_providers.local_models list
+python -m roomkit_providers.local_models download zipformer-en-2023-06-26 kokoro-int8-multi-lang-v1_0 ten-vad smart-turn-v3.2-cpu
 ```
 
 From Python, `list_local_models(kind=None)` returns the known models

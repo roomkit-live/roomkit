@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.chat_request import ChatDialect
 from roomkit.providers.ai.tool_declaration import ToolNameRule
+from roomkit.providers.kimi import models as _catalogue
 from roomkit.providers.kimi.config import KimiConfig
-from roomkit.providers.kimi.models import MODELS
 from roomkit.providers.openai.ai import OpenAIAIProvider
 
 # Keep the offline name rule available to tool registries.
@@ -39,4 +39,4 @@ class KimiAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Offline metadata; use ``list_models()`` for account availability."""
-        return list(MODELS)
+        return _catalogue.MODELS

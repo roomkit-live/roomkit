@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.openai.ai import OpenAIAIProvider
+from roomkit.providers.qwen import models as _catalogue
 from roomkit.providers.qwen.config import QwenConfig
-from roomkit.providers.qwen.models import MODELS
 
 
 class QwenAIProvider(OpenAIAIProvider):
@@ -22,4 +22,4 @@ class QwenAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of Alibaba's hosted Qwen models."""
-        return list(MODELS)
+        return _catalogue.MODELS

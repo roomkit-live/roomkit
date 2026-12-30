@@ -42,13 +42,15 @@ _VERDICT: dict[str, Any] = {
 
 
 def test_offline_defaults_and_missing_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert MistralAIProvider.available_models()
     set_proxy_environment(monkeypatch)
     monkeypatch.setitem(sys.modules, "roomkit_providers.llm.mistral", None)
     config = MistralConfig(api_key="sample-key")
     assert config.model == "mistral-large-latest"
     assert config.max_tokens == 1024
     assert config.server_url is None and config.reasoning_effort is None
-    assert MistralAIProvider.available_models()
+    with pytest.raises(ModuleNotFoundError, match=r"roomkit-providers>=0\.31\.0"):
+        MistralAIProvider.available_models()
     with pytest.raises(ImportError, match=r"pip install roomkit\[mistral\]"):
         MistralAIProvider(config)
 

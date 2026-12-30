@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class NativeImage(ImageProvider):
-    """Keep SDK configurations and offline model discovery available without a wheel."""
+    """Load the optional package only for discovery or image generation."""
 
     _client: ImageProvider
 

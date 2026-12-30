@@ -65,16 +65,16 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 
 | Provider | Class | Config | Extra |
 |----------|-------|--------|-------|
-| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.9.0` |
+| Deepgram | `DeepgramSTTProvider` | `DeepgramSTTConfig` | `roomkit-providers>=0.31.0` |
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
-| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.10.0` |
+| Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.31.0` |
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit-providers[sherpa-onnx]` |
-| Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.12.0` |
+| Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.31.0` |
 | Mock | `MockSTTProvider` | — | built-in |
-| Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.12.0` |
-| Gemini Live captions | `GeminiTranscribeProvider` | `GeminiTranscribeConfig` | `roomkit-providers>=0.12.0` |
-| Azure MAI | `AzureMAISTTProvider` | `AzureMAISTTConfig` | `roomkit-providers>=0.12.0` |
-| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.12.0` |
+| Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.31.0` |
+| Gemini Live captions | `GeminiTranscribeProvider` | `GeminiTranscribeConfig` | `roomkit-providers>=0.31.0` |
+| Azure MAI | `AzureMAISTTProvider` | `AzureMAISTTConfig` | `roomkit-providers>=0.31.0` |
+| Rime | `RimeSTTProvider` | `RimeSTTConfig` | `roomkit-providers>=0.31.0` |
 
 Import `VoxtralSTTProvider` and `VoxtralSTTConfig` from
 `roomkit_providers.stt.voxtral`. Pass `api_key=` and other settings by name.
@@ -110,7 +110,7 @@ Import `SherpaOnnxSTTConfig` and `SherpaOnnxSTTProvider` from
 file paths by keyword. Transducers support streaming. Parakeet TDT,
 Whisper, Moonshine v2 and Qwen3-ASR accept complete utterances and batch
 previews. Use mono PCM16 and a 2.0.4 runtime. Qwen3-ASR requires
-`roomkit-providers>=0.12.0`. Its catalog entry detects language automatically.
+`roomkit-providers>=0.31.0`. Its catalog entry detects language automatically.
 With a local VAD, choose `stt_mode="batch"` for a single decode per utterance.
 
 Import `GradiumSTTConfig` and `GradiumSTTProvider` from
@@ -385,7 +385,7 @@ session = await channel.start_session(
 ```
 
 `kroko_fr` takes any French phrase of two words or more, with no training. It
-needs `roomkit-providers[sherpa-pipeline]>=0.15.0` and `python -m roomkit.local_models download
+needs `roomkit-providers[sherpa-pipeline]>=0.31.0` and `python -m roomkit_providers.local_models download
 zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.

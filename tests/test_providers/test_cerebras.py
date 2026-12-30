@@ -120,10 +120,12 @@ class TestCerebrasConfig:
         assert "test-key" not in repr(CerebrasConfig(api_key="test-key", model=_MODEL))
 
     def test_import_hint_names_cerebras_extra(self) -> None:
+        assert CerebrasAIProvider.available_models()
         with patch.dict("sys.modules", {"roomkit_providers.llm.cerebras": None}):
             with pytest.raises(ImportError, match=r"roomkit\[cerebras\]"):
                 CerebrasAIProvider(CerebrasConfig(api_key="test-key", model=_MODEL))
-            assert CerebrasAIProvider.available_models()
+            with pytest.raises(ModuleNotFoundError, match=r"roomkit-providers>=0\.31\.0"):
+                CerebrasAIProvider.available_models()
 
 
 class TestCerebrasRequests:

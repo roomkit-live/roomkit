@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.ollama import models as _catalogue
 from roomkit.providers.ollama.config import OllamaConfig
-from roomkit.providers.ollama.models import MODELS
 
 
 class OllamaAIProvider(NativeChatProvider):
@@ -20,5 +20,5 @@ class OllamaAIProvider(NativeChatProvider):
 
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
-        """Return the curated offline snapshot, even without a native client."""
-        return list(MODELS)
+        """Return the native snapshot without creating a client."""
+        return _catalogue.MODELS

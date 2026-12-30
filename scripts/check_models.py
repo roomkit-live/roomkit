@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the offline model catalogs against a live upstream source.
 
-The catalogs in ``providers/*/models.py`` and ``providers/*/image_models.py``
+The chat and image catalogs in ``roomkit_providers``
 exist so a provider can answer offline — a context window, an image model's
 rates. That makes them useful and stale-able at the same time: nothing in a
 test suite notices when a vendor ships a new flagship or changes a window,
@@ -69,7 +69,8 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
-from roomkit.local_models import ModelFile, list_local_models
+from roomkit_providers.local_models import ModelFile, list_local_models
+
 from roomkit.providers.ai.base import ModelInfo
 
 logger = logging.getLogger("roomkit.check_models")
@@ -87,7 +88,7 @@ class Catalog:
 
     Attributes:
         label: Name used in findings.
-        module: Import path exposing a ``MODELS`` list.
+        module: Fully qualified provider class exposing ``available_models()``.
         prefix: Upstream vendor namespace this catalog's ids live under.
         prefixed: Whether the catalog's own ids already carry that namespace
             (OpenRouter's do), so nothing is stripped.
@@ -117,44 +118,50 @@ class Catalog:
 
 
 CATALOGS: list[Catalog] = [
-    Catalog("anthropic", "roomkit.providers.anthropic.models", "anthropic/"),
-    Catalog("openai", "roomkit.providers.openai.models", "openai/"),
-    Catalog("gemini", "roomkit.providers.gemini.models", "google/"),
-    Catalog("mistral", "roomkit.providers.mistral.models", "mistralai/"),
-    Catalog("xai", "roomkit.providers.xai.models", "x-ai/"),
-    Catalog("meta", "roomkit.providers.meta.models", "meta/"),
+    Catalog("anthropic", "roomkit_providers.llm.anthropic.Anthropic", "anthropic/"),
+    Catalog("openai", "roomkit_providers.llm.openai.OpenAI", "openai/"),
+    Catalog("gemini", "roomkit_providers.llm.gemini.Gemini", "google/"),
+    Catalog("mistral", "roomkit_providers.llm.mistral.Mistral", "mistralai/"),
+    Catalog("xai", "roomkit_providers.llm.xai.XAI", "x-ai/"),
+    Catalog("meta", "roomkit_providers.llm.meta.Meta", "meta/"),
     # Both namespaces upstream are dominated by open-weight checkpoints and
     # legacy lines the vendors' own hosted APIs no longer answer to — 13
     # deepseek ids for a two-model lineup, 47 qwen ids for five hosted ones — so
     # "something newer exists in this family" is always true and would be noise
     # rather than signal. Retirements and price drift still report.
-    Catalog("deepseek", "roomkit.providers.deepseek.models", "deepseek/", track_new=False),
-    Catalog("qwen", "roomkit.providers.qwen.models", "qwen/", track_new=False),
+    Catalog("deepseek", "roomkit_providers.llm.deepseek.DeepSeek", "deepseek/", track_new=False),
+    Catalog("qwen", "roomkit_providers.llm.qwen.Qwen", "qwen/", track_new=False),
     # An intentionally partial slice of 300+ aggregated models, so "something
     # newer exists" is always true and would be noise rather than signal.
     Catalog(
-        "openrouter", "roomkit.providers.openrouter.models", "", prefixed=True, track_new=False
+        "openrouter",
+        "roomkit_providers.llm.openrouter.OpenRouter",
+        "",
+        prefixed=True,
+        track_new=False,
     ),
-    Catalog("gemini-image", "roomkit.providers.gemini.image_models", "google/", modality="image"),
+    Catalog(
+        "gemini-image", "roomkit_providers.image.gemini.GeminiImage", "google/", modality="image"
+    ),
     # Ids only: the per-token rates in this catalog come from OpenAI's own
     # pricing page, which the images listing does not quote.
     Catalog(
         "openai-image",
-        "roomkit.providers.openai.image_models",
+        "roomkit_providers.image.openai.OpenAIImage",
         "openai/",
         modality="image",
         source="images",
     ),
     Catalog(
         "xai-image",
-        "roomkit.providers.xai.image_models",
+        "roomkit_providers.image.xai.XAIImage",
         "x-ai/",
         modality="image",
         source="images",
     ),
     Catalog(
         "meta-image",
-        "roomkit.providers.meta.image_models",
+        "roomkit_providers.image.meta.MetaImage",
         "meta/",
         modality="image",
         source="images",
@@ -163,7 +170,7 @@ CATALOGS: list[Catalog] = [
     # "something newer exists" is always true and would be noise.
     Catalog(
         "openrouter-image",
-        "roomkit.providers.openrouter.image_models",
+        "roomkit_providers.image.openrouter.OpenRouterImage",
         "",
         prefixed=True,
         track_new=False,
@@ -678,7 +685,9 @@ def check_local_models() -> int:
         unchecked,
     )
     if stale:
-        logger.error("Verify the changed files before updating src/roomkit/local_models/.")
+        logger.error(
+            "Verify the changed files before updating the roomkit-providers local model catalogue."
+        )
         return 1
     return 2 if unchecked else 0
 
@@ -686,7 +695,8 @@ def check_local_models() -> int:
 def check_catalog(catalog: Catalog, upstream: list[dict[str, Any]]) -> Findings:
     """Compare one curated catalog against the upstream slice for its vendor."""
     label, prefix = catalog.label, catalog.prefix
-    curated = list(import_module(catalog.module).MODELS)
+    module, _, name = catalog.module.rpartition(".")
+    curated = getattr(import_module(module), name).available_models()
     found = Findings()
 
     # Upstream models for this vendor and modality, keyed by the normalized

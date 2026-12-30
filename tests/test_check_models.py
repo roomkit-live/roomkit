@@ -21,8 +21,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from roomkit_providers.local_models import ModelFile, find_local_model
 
-from roomkit.local_models import ModelFile, find_local_model
 from roomkit.providers.ai.base import ModelInfo, ModelPricing
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_models.py"
@@ -74,12 +74,18 @@ def _priced(**rates: float) -> ModelPricing:
 
 
 def _catalog(monkeypatch: pytest.MonkeyPatch, *models: ModelInfo) -> str:
-    """Register a throwaway module exposing ``MODELS``, and return its name."""
+    """Register a provider with an offline catalogue and return its import path."""
     name = f"_fake_catalog_{len(models)}_{id(models)}"
     module = ModuleType(name)
-    module.MODELS = list(models)  # type: ignore[attr-defined]
+
+    class Provider:
+        @staticmethod
+        def available_models() -> list[ModelInfo]:
+            return list(models)
+
+    module.Provider = Provider  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, name, module)
-    return name
+    return name + ".Provider"
 
 
 def _check(

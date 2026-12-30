@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.chat_request import ChatDialect
 from roomkit.providers.ai.tool_declaration import ToolNameRule
+from roomkit.providers.deepseek import models as _catalogue
 from roomkit.providers.deepseek.config import DeepSeekConfig
-from roomkit.providers.deepseek.models import MODELS
 from roomkit.providers.openai.ai import OpenAIAIProvider
 
 # Keep the offline name rule available to tool registries.
@@ -30,4 +30,4 @@ class DeepSeekAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of DeepSeek chat models."""
-        return list(MODELS)
+        return _catalogue.MODELS

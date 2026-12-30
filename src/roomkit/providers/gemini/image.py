@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.gemini import image_models as _catalogue
 from roomkit.providers.gemini.config import GeminiImageConfig
 from roomkit.providers.gemini.image_geometry import ASPECT_RATIOS, TIERS, size_geometry
-from roomkit.providers.gemini.image_models import MODELS
 from roomkit.providers.image._native import NativeImage
 
 
@@ -18,7 +18,7 @@ class GeminiImageProvider(NativeImage):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Return the offline catalog. User-named deployments have no fixed catalog."""
-        return list(MODELS)
+        return _catalogue.MODELS
 
     @staticmethod
     def resolve_size(size: str) -> tuple[str, str]:

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.gemini import models as _catalogue
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.gemini.models import MODELS
 
 
 class GeminiAIProvider(NativeChatProvider):
@@ -17,4 +17,4 @@ class GeminiAIProvider(NativeChatProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of Gemini models."""
-        return list(MODELS)
+        return _catalogue.MODELS

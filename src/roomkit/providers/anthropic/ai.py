@@ -5,8 +5,8 @@ from __future__ import annotations
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.tool_declaration import ToolNameRule
+from roomkit.providers.anthropic import models as _catalogue
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.models import MODELS
 
 ANTHROPIC_TOOL_NAMES = ToolNameRule("anthropic", r"[A-Za-z0-9_-]{1,128}")
 
@@ -20,4 +20,4 @@ class AnthropicAIProvider(NativeChatProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of Claude models."""
-        return list(MODELS)
+        return _catalogue.MODELS

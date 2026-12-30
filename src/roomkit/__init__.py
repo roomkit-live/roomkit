@@ -172,7 +172,6 @@ from roomkit.delivery import (
     DeliveryItemStatus,
     InMemoryDeliveryBackend,
 )
-from roomkit.local_models import LocalModel, ModelDownloadError, ModelFile, ModelNotDownloadedError
 from roomkit.memory import MemoryProvider, MemoryResult, TurnFootprint
 from roomkit.models.channel import (
     AgentIdentity,
@@ -441,6 +440,12 @@ if TYPE_CHECKING:
     )
     from roomkit.conference import LiveKitConferenceBackend, LiveKitConfig
     from roomkit.console import DiscussionConsole, RoomKitConsole
+    from roomkit.local_models import (
+        LocalModel,
+        ModelDownloadError,
+        ModelFile,
+        ModelNotDownloadedError,
+    )
     from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
     from roomkit.store.sqlite import SQLiteSchemaError, SQLiteStore
     from roomkit.turns.redis import RedisTurnBackend
@@ -455,6 +460,10 @@ else:
     __getattr__ = lazy_exports(
         __name__,
         {
+            "LocalModel": "roomkit.local_models",
+            "ModelDownloadError": "roomkit.local_models",
+            "ModelFile": "roomkit.local_models",
+            "ModelNotDownloadedError": "roomkit.local_models",
             "RoomKitConsole": "roomkit.console",
             "DiscussionConsole": "roomkit.console",
             "LiveKitConferenceBackend": "roomkit.conference.livekit",
@@ -919,6 +928,10 @@ __all__ = [
 _deprecate_provider_exports(
     globals(),
     {
+        "LocalModel": "roomkit_providers.local_models.LocalModel",
+        "ModelDownloadError": "roomkit_providers.local_models.ModelDownloadError",
+        "ModelFile": "roomkit_providers.local_models.ModelFile",
+        "ModelNotDownloadedError": "roomkit_providers.local_models.ModelNotDownloadedError",
         "RoomKitConsole": "roomkit_providers.console.RoomKitConsole",
         "LiveKitConferenceBackend": "roomkit_providers.conference.LiveKitConferenceBackend",
         "LiveKitConfig": "roomkit_providers.conference.LiveKitConfig",

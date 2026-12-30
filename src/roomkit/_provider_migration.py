@@ -77,10 +77,12 @@ def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str
             # in the application. Only the latter should produce a warning.
             caller = sys._getframe(1).f_globals.get("__name__", "")
             if caller.partition(".")[0] not in {"importlib", "roomkit", "roomkit_providers"}:
-                module, _, symbol = target.rpartition(".")
+                owner = target.removesuffix(".available_models()")
+                module, _, symbol = owner.rpartition(".")
+                call = f" and call {symbol}.available_models()" if owner != target else ""
                 warnings.warn(
                     f"{package}.{name} is deprecated and will be removed in a future release. "
-                    f"Use 'from {module} import {symbol}' instead.{_connection_note(name)}",
+                    f"Use 'from {module} import {symbol}'{call} instead.{_connection_note(name)}",
                     FutureWarning,
                     stacklevel=2,
                 )

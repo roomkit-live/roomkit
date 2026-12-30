@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.chat_request import ChatDialect
+from roomkit.providers.minimax import models as _catalogue
 from roomkit.providers.minimax.config import MiniMaxConfig
-from roomkit.providers.minimax.models import MODELS
 from roomkit.providers.openai.ai import OpenAIAIProvider
 
 # Offline rendering for callers of chat_messages.
@@ -32,4 +32,4 @@ class MiniMaxAIProvider(OpenAIAIProvider):
     def available_models(cls) -> list[ModelInfo]:
         """Offline metadata. ``list_models()`` asks the endpoint's ``/models``,
         which MiniMax's API documents none of."""
-        return list(MODELS)
+        return _catalogue.MODELS

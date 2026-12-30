@@ -40,7 +40,7 @@ class ChatProvider(AIProvider):
 
 
 class NativeChatProvider(ChatProvider):
-    """Delegate to a native client while retaining the SDK's offline catalogue."""
+    """Delegate to a native client and its offline catalogue."""
 
     def __init__(
         self,
@@ -107,7 +107,7 @@ class NativeChatProvider(ChatProvider):
     @classmethod
     @abstractmethod
     def available_models(cls) -> list[ModelInfo]:
-        """Return the curated offline snapshot without loading the binding."""
+        """Return the curated offline snapshot without an API key or request."""
 
     async def list_models(self) -> list[ModelInfo]:
         """Enrich the server's live model list with known catalogue metadata."""

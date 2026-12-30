@@ -79,7 +79,7 @@ llms-full:
 # Check provider catalogs and GitHub release assets for local models.
 # `make release` runs this before changing the version.
 check-models:
-	uv run python scripts/check_models.py
+	uv run --extra dev python scripts/check_models.py
 
 all: conformance-check lint typecheck security test
 

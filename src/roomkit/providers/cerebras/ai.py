@@ -7,8 +7,8 @@ from typing import ClassVar
 from pydantic import BaseModel
 
 from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.cerebras import models as _catalogue
 from roomkit.providers.cerebras.config import CerebrasConfig
-from roomkit.providers.cerebras.models import MODELS
 from roomkit.providers.openai.ai import OpenAIAIProvider
 
 
@@ -27,4 +27,4 @@ class CerebrasAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Offline metadata; use ``list_models()`` for account availability."""
-        return list(MODELS)
+        return _catalogue.MODELS

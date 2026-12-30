@@ -14,14 +14,14 @@ All stages are optional except VAD (required for speech detection). Stages in br
 ## Pipeline Configuration
 
 Keep `AudioPipelineConfig`, generic stages and mocks in `roomkit`. With
-`roomkit-providers>=0.15.0`, import each external stage and its configuration
+`roomkit-providers>=0.31.0`, import each external stage and its configuration
 from the same package under `roomkit_providers.pipeline`. The previous
 imports warn and will be removed in a future release. Install only the
 engines you use. For TEN-VAD and DPDFNet, prepare the local files once.
 
 ```bash
-python -m pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"
-python -m roomkit.local_models download ten-vad dpdfnet2
+python -m pip install "roomkit-providers[sherpa-pipeline]>=0.31.0"
+python -m roomkit_providers.local_models download ten-vad dpdfnet2
 ```
 
 ```python
@@ -191,7 +191,7 @@ denoiser = AICousticsDenoiserProvider()
 # SherpaOnnx denoiser (local ONNX model)
 from roomkit_providers.pipeline.denoiser import SherpaOnnxDenoiserConfig, SherpaOnnxDenoiserProvider
 
-# python -m roomkit.local_models download gtcrn-simple
+# python -m roomkit_providers.local_models download gtcrn-simple
 denoiser = SherpaOnnxDenoiserProvider(SherpaOnnxDenoiserConfig.from_local_model("gtcrn-simple"))
 
 # DPDFNet through the same provider (sherpa-onnx 1.12.30+), streaming
@@ -289,8 +289,8 @@ from roomkit.voice.pipeline.turn import MockTurnDetector
 turn = MockTurnDetector()
 
 # Production: Smart turn detection (ML-based)
-# pip install "roomkit-providers[smart-turn]>=0.14.0"
-# python -m roomkit.local_models download smart-turn-v3.2-cpu
+# pip install "roomkit-providers[smart-turn]>=0.31.0"
+# python -m roomkit_providers.local_models download smart-turn-v3.2-cpu
 from roomkit_providers.pipeline.turn import SmartTurnConfig, SmartTurnDetector
 
 turn = SmartTurnDetector(SmartTurnConfig.from_local_model("smart-turn-v3.2-cpu"))
@@ -325,8 +325,8 @@ name, each pinned to its URLs and SHA-256. Download them once, while online
 (checked, atomic, skipped when already there):
 
 ```bash
-python -m roomkit.local_models list
-python -m roomkit.local_models download zipformer-en-2023-06-26 kokoro-int8-multi-lang-v1_0 ten-vad smart-turn-v3.2-cpu
+python -m roomkit_providers.local_models list
+python -m roomkit_providers.local_models download zipformer-en-2023-06-26 kokoro-int8-multi-lang-v1_0 ten-vad smart-turn-v3.2-cpu
 ```
 
 From Python, `list_local_models(kind=None)` returns the known models

@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.openai.ai import OpenAIAIProvider
+from roomkit.providers.xai import models as _catalogue
 from roomkit.providers.xai.config import XAIConfig
-from roomkit.providers.xai.models import MODELS
 
 
 class XAIAIProvider(OpenAIAIProvider):
@@ -22,4 +22,4 @@ class XAIAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of Grok chat/multimodal models."""
-        return list(MODELS)
+        return _catalogue.MODELS

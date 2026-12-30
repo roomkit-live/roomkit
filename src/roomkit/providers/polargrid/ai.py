@@ -9,8 +9,9 @@ from pydantic import BaseModel
 from roomkit.providers._native_chat import NativeChatProvider
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.chat_request import ChatDialect
+from roomkit.providers.polargrid import models as _catalogue
 from roomkit.providers.polargrid.config import PolarGridConfig
-from roomkit.providers.polargrid.models import CURATED_BY_ID, MODELS, REGIONS, PolarGridRegion
+from roomkit.providers.polargrid.models import PolarGridRegion
 
 # Offline rendering for callers of chat_messages.
 POLARGRID_CHAT = ChatDialect(names_tool_results=True, flattens_text=True)
@@ -37,14 +38,14 @@ class PolarGridAIProvider(NativeChatProvider):
         See :meth:`list_models` for the live, edge-specific set (which also
         includes the STT/TTS models).
         """
-        return list(MODELS)
+        return _catalogue.MODELS
 
     @classmethod
     def _curated_index(cls) -> dict[str, ModelInfo]:
         # Public and pilot models alike: a pilot edge lists qwen-3.6-35b-a3b,
         # and its display name and vision flag should backfill there too; the
         # speech models an edge lists, their display names.
-        return CURATED_BY_ID
+        return _catalogue.CURATED_BY_ID
 
     @classmethod
     def available_regions(cls) -> list[PolarGridRegion]:
@@ -54,7 +55,7 @@ class PolarGridAIProvider(NativeChatProvider):
         is the authoritative static set. Canadian edges have ``location``
         starting with ``"Canada"`` (data residency / Law 25).
         """
-        return list(REGIONS)
+        return _catalogue.REGIONS
 
     async def connected_region(self) -> PolarGridRegion:
         """Return the edge selected by the same client that handles chat."""

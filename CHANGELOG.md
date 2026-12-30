@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Model discovery and downloads
+
+- Install `roomkit-providers>=0.31.0` to list offline chat and image models
+  and manage local files. The base SDK and mocks still import on their own.
+  The native catalogue omits the retired Meta Contributor IDs and includes
+  additional capabilities for four Mistral 5 models.
+- Replace `roomkit.local_models` with `roomkit_providers.local_models` in
+  Python and in `python -m` commands. Existing downloads remain valid.
+  The old names, command and provider `MODELS` lists emit a `FutureWarning`
+  and will be removed in a future release. Use the native provider class
+  method, for example `OpenAI.available_models()`.
+
 ### Screen and webcam tools
 
 - Import description, webcam discovery, capture, frame saving and screen input

@@ -7,8 +7,8 @@ from typing import ClassVar
 from pydantic import BaseModel
 
 from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.meta import models as _catalogue
 from roomkit.providers.meta.config import MetaConfig
-from roomkit.providers.meta.models import MODELS
 from roomkit.providers.openai.ai import OpenAIAIProvider
 
 
@@ -22,4 +22,4 @@ class MetaAIProvider(OpenAIAIProvider):
     @classmethod
     def available_models(cls) -> list[ModelInfo]:
         """Curated, offline catalog of the Muse chat models."""
-        return list(MODELS)
+        return _catalogue.MODELS
