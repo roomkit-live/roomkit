@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from roomkit_providers.realtime._compat.gemini.schema import GEMINI_TOOL_NAMES
 
 from roomkit import HookExecution, HookResult, HookTrigger
 from roomkit.channels._tool_registry import ChannelRegistry
@@ -26,7 +27,6 @@ from roomkit.providers.ai.base import AIResponse, AITool, AIToolCall
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.anthropic.ai import ANTHROPIC_TOOL_NAMES
 from roomkit.providers.deepseek.ai import DEEPSEEK_TOOL_NAMES
-from roomkit.providers.gemini.schema import GEMINI_TOOL_NAMES
 from roomkit.providers.kimi.ai import KIMI_TOOL_NAMES
 from roomkit.providers.mistral.ai import MISTRAL_TOOL_NAMES
 from roomkit.providers.openai.ai import OPENAI_TOOL_NAMES

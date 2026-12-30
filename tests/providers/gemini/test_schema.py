@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-
-from roomkit.providers.gemini.schema import clean_gemini_schema
+from roomkit_providers.realtime._compat.gemini.schema import clean_gemini_schema
 
 
 class TestCleanGeminiSchema:

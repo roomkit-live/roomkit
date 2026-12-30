@@ -13,9 +13,9 @@ from typing import Literal
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from roomkit_providers.voice._g711 import _G711Codec
 
 from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
-from roomkit.voice._g711 import _G711Codec
 from roomkit.voice.base import VoiceSession
 
 # Generated independently with CPython 3.12 audioop: encode every signed

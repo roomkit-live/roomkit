@@ -13,10 +13,10 @@ import base64
 import json
 
 from roomkit_providers.voice import WebSocketRealtimeTransport
+from roomkit_providers.voice._limits import MAX_INBOUND_AUDIO_FRAME_BYTES
 
 from roomkit.channels import _realtime_audio
 from roomkit.voice import VoiceSession
-from roomkit.voice._limits import MAX_INBOUND_AUDIO_FRAME_BYTES
 
 
 class TestOutboundRealtimeQueueIsBounded:

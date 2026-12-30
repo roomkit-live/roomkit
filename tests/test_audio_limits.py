@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 
-from roomkit.voice._limits import MAX_INBOUND_AUDIO_FRAME_BYTES, b64_within_limit
+from roomkit_providers.voice._limits import MAX_INBOUND_AUDIO_FRAME_BYTES, b64_within_limit
 
 
 def test_small_payload_within_limit() -> None:
