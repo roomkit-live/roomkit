@@ -39,30 +39,30 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 httpx = []
 # Chat, image generation and remote vision use native providers.
 # Gemini realtime still uses the vendor SDK through its own extra.
-anthropic = ["roomkit-providers>=0.31.0"]
-openai = ["roomkit-providers>=0.31.0", "openai>=3,<4"]
-azure = ["roomkit-providers>=0.6.0"]
-vllm = ["roomkit-providers>=0.6.0"]
+anthropic = ["roomkit-providers>=0.32.0"]
+openai = ["roomkit-providers>=0.32.0", "openai>=3,<4"]
+azure = ["roomkit-providers>=0.32.0"]
+vllm = ["roomkit-providers>=0.32.0"]
 # Managed GGUF chat and System One classification share the native runtime.
-llamacpp = ["roomkit-providers>=0.6.0"]
-openrouter = ["roomkit-providers>=0.31.0"]
+llamacpp = ["roomkit-providers>=0.32.0"]
+openrouter = ["roomkit-providers>=0.32.0"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
-litellm = ["roomkit-providers>=0.6.0"]
-xai = ["roomkit-providers>=0.31.0", "websockets>=14.2"]
-meta = ["roomkit-providers>=0.31.0"]
-deepseek = ["roomkit-providers>=0.31.0"]
-minimax = ["roomkit-providers>=0.31.0"]
-kimi = ["roomkit-providers>=0.31.0"]
-cerebras = ["roomkit-providers>=0.31.0"]
+litellm = ["roomkit-providers>=0.32.0"]
+xai = ["roomkit-providers>=0.32.0", "websockets>=14.2"]
+meta = ["roomkit-providers>=0.32.0"]
+deepseek = ["roomkit-providers>=0.32.0"]
+minimax = ["roomkit-providers>=0.32.0"]
+kimi = ["roomkit-providers>=0.32.0"]
+cerebras = ["roomkit-providers>=0.32.0"]
 # Named `qwen-ai` rather than `qwen`: the Qwen *voice* extras below install
 # different packages for different subsystems, and an unqualified `qwen` would
 # read like the family's umbrella install rather than the chat provider.
-qwen-ai = ["roomkit-providers>=0.31.0"]
-ollama = ["roomkit-providers>=0.31.0"]
-gemini = ["roomkit-providers>=0.31.0"]
-mistral = ["roomkit-providers>=0.31.0"]
-polargrid = ["roomkit-providers>=0.31.0"]
+qwen-ai = ["roomkit-providers>=0.32.0"]
+ollama = ["roomkit-providers>=0.32.0"]
+gemini = ["roomkit-providers>=0.32.0"]
+mistral = ["roomkit-providers>=0.32.0"]
+polargrid = ["roomkit-providers>=0.32.0"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["roomkit-providers>=0.6.0", "typesafe-sdk>=0.7.2,<0.8"]
 deepgram = ["roomkit-providers>=0.9.0"]
@@ -97,7 +97,7 @@ mediapipe = ["roomkit-providers[mediapipe]>=0.26.0"]
 rtp = ["roomkit-providers[rtp]>=0.17.0"]
 sip = ["roomkit-providers[sip]>=0.17.0"]
 webtransport = ["roomkit-providers[webtransport]>=0.17.0"]
-twilio = ["twilio>=9.0", "roomkit-providers>=0.17.0"]
+twilio = ["twilio>=9.0", "roomkit-providers>=0.32.0"]
 phonenumbers = ["phonenumbers>=8.13"]
 pynacl = ["pynacl>=1.5"]
 # The same pin as `openai` above, so the two resolve together. The realtime
@@ -127,13 +127,13 @@ rime = ["roomkit-providers>=0.23.0", "websockets>=14.2"]
 opentelemetry = ["roomkit-providers[opentelemetry]>=0.7.0"]
 pyroscope = ["roomkit-providers[pyroscope]>=0.7.0"]
 smart-turn = ["roomkit-providers[smart-turn]>=0.31.0"]
-telegram = ["roomkit-providers>=0.6.0"]
-teams = ["roomkit-providers>=0.6.0"]
-discord = ["roomkit-providers>=0.6.0"]
+telegram = ["roomkit-providers>=0.32.0"]
+teams = ["roomkit-providers>=0.32.0"]
+discord = ["roomkit-providers>=0.32.0"]
 # Only Buzz voice huddles still require buzzkit. Keep its wheel out of the
 # aggregate `providers`/`dev`/`all` groups so RoomKit's own CI never has to
 # build it. Install explicitly with `pip install roomkit[buzz]`.
-buzz = ["roomkit-providers[buzz]>=0.17.0"]
+buzz = ["roomkit-providers[buzz]>=0.32.0"]
 # Preserve the conference extra while the implementation lives in providers.
 livekit = ["roomkit-providers[livekit]>=0.28.0"]
 whatsapp-personal = ["roomkit-providers>=0.6.0"]
@@ -155,7 +155,7 @@ sources = [
     "roomkit[whatsapp-personal]",
 ]
 providers = [
-    "roomkit-providers>=0.31.0",
+    "roomkit-providers>=0.32.0",
     "roomkit[httpx]",
     "roomkit[anthropic]",
     "roomkit[openai]",
@@ -180,7 +180,7 @@ providers = [
 ]
 docs = [
     "roomkit-tools>=0.9.0",
-    "roomkit-providers>=0.31.0",
+    "roomkit-providers>=0.32.0",
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.27",

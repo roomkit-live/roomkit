@@ -58,20 +58,14 @@ def _connection_note(name: str) -> str:
 def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str, str]) -> None:
     """Warn on public access to migrated names, including lazy exports.
 
-    Preserve the original objects and type declarations. Resolving a name must
-    not import the replacement, which may require an optional native wheel.
+    Warn before loading a lazy export so tools can report its replacement
+    even when the optional package is missing.
     """
     package = namespace["__name__"]
     previous = namespace.get("__getattr__")
     bound = {name: namespace.pop(name) for name in replacements if name in namespace}
 
     def resolve(name: str) -> object:
-        if name in bound:
-            value = bound[name]
-        elif previous is not None:
-            value = previous(name)
-        else:
-            raise AttributeError(f"module {package!r} has no attribute {name!r}")
         if target := replacements.get(name):
             # A from-import checks the attribute in importlib before reading it
             # in the application. Only the latter should produce a warning.
@@ -86,7 +80,11 @@ def deprecate_provider_exports(namespace: dict[str, Any], replacements: dict[str
                     FutureWarning,
                     stacklevel=2,
                 )
-        return value
+        if name in bound:
+            return bound[name]
+        if previous is not None:
+            return previous(name)
+        raise AttributeError(f"module {package!r} has no attribute {name!r}")
 
     namespace["__getattr__"] = resolve
 
@@ -196,3 +194,21 @@ def require_stream_provider(module: str, extra: str = "") -> Generator[None]:
         raise ImportError(
             f"Requires {dependency}. Run python -m pip install --upgrade '{dependency}'."
         ) from exc
+
+
+@contextmanager
+def require_vendor_package() -> Generator[None]:
+    """Keep the optional package check local to concrete settings and clients."""
+    message = (
+        "These settings and adapters require roomkit-providers>=0.32.0. "
+        "Run python -m pip install --upgrade 'roomkit-providers>=0.32.0'."
+    )
+    try:
+        from roomkit_providers import __version__ as version
+    except ImportError as exc:
+        if exc.name != "roomkit_providers":
+            raise
+        raise ImportError(message) from exc
+    if tuple(map(int, version.split(".")[:2])) < (0, 32):
+        raise ImportError(f"{message} Installed version: {version}.")
+    yield

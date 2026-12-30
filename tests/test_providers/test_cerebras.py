@@ -98,7 +98,6 @@ def _stream_response(*deltas: dict[str, Any], finish: str = "stop") -> httpx2.Re
 async def _provider(
     handler: Callable[[httpx2.Request], httpx2.Response], **config: Any
 ) -> AsyncIterator[CerebrasAIProvider]:
-    pytest.importorskip("openai")
     provider = CerebrasAIProvider(
         CerebrasConfig(**{"api_key": "test-key", "model": _MODEL, **config}),
         transport=httpx2.MockTransport(handler),

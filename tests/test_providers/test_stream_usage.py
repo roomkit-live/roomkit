@@ -86,7 +86,6 @@ def _stream(
 async def _provider(
     handler: Callable[[httpx2.Request], httpx2.Response], **config: Any
 ) -> AsyncIterator[OpenAIAIProvider]:
-    pytest.importorskip("openai")
     provider = OpenAIAIProvider(
         OpenAIConfig(api_key="k", model=_MODEL, **config), transport=httpx2.MockTransport(handler)
     )
