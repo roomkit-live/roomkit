@@ -11,7 +11,6 @@ re-emission folds into its first copy whichever of the two carries an id.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -29,7 +28,6 @@ from roomkit.providers.ai.base import (
     StreamToolCallDelta,
 )
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.ai.openai_dialect import ToolCallSlots, message_tool_calls
 from roomkit.providers.ai.tool_calls import (
     call_cut,
     call_garbled,
@@ -43,6 +41,8 @@ from tests.test_providers.chat_replies import (
     gemini_calls,
     gemini_part,
     openai_reply,
+    read_buffered_calls,
+    read_fragments,
 )
 from tests.tool_loop_modes import run_tool_loop
 
@@ -149,49 +149,33 @@ class TestOpenAIStream:
         assert (call.partial, call.garbled) == (True, True)
 
 
-def _fold(*fragments: tuple[int, str | None, str | None, str]) -> tuple[list, list]:
-    slots = ToolCallSlots()
-    deltas = [slots.fold(*fragment) for fragment in fragments]
-    return [d for d in deltas if d is not None], slots.calls("tool_calls")
-
-
 class TestOnlyTheLastCallIsCut:
-    def test_an_unreadable_call_another_followed_was_written_so(self) -> None:
+    async def test_an_unreadable_call_another_followed_was_written_so(self) -> None:
         """Under a cut response, the first call was closed by the second: its
         unreadable arguments are the model's, not the cut's (RMK-438)."""
-        slots = ToolCallSlots()
-        slots.fold(0, "c1", "lookup", '{"q": "pa')
-        slots.fold(1, "c2", "now", "{}")
-
-        first, last = slots.calls("length")
+        _, (first, last) = await read_fragments(
+            (0, "c1", "lookup", '{"q": "pa'), (1, "c2", "now", "{}"), finish="length"
+        )
 
         assert (first.partial, first.garbled) == (True, True)
         assert (last.partial, last.garbled) == (False, False)
 
-    def test_polargrid_reads_the_last_call_among_those_with_a_function(self) -> None:
+    async def test_openai_reads_the_last_call_among_those_with_a_function(self) -> None:
         """A call entry with no function is no call: the cut one before it is
         still the response's last (RMK-438)."""
-        message = SimpleNamespace(
-            tool_calls=[
-                SimpleNamespace(id="c1", function=SimpleNamespace(name="lookup", arguments="")),
-                SimpleNamespace(id="c2", function=None),
-            ]
-        )
-
-        # PolarGrid reads a response's calls through the chat wire's shared reader.
-        [call] = message_tool_calls(message, "length")
+        [call] = await read_buffered_calls(("c1", "lookup", ""), ("c2", None, None))
 
         assert (call.partial, call.garbled) == (True, False)
 
 
 class TestSplitting:
-    def test_a_call_without_arguments_then_another_stay_two(self) -> None:
-        _, calls = _fold((0, None, "now", ""), (0, None, "later", '{"tz": "B"}'))
+    async def test_a_call_without_arguments_then_another_stay_two(self) -> None:
+        _, calls = await read_fragments((0, None, "now", ""), (0, None, "later", '{"tz": "B"}'))
 
         assert [(c.name, c.arguments) for c in calls] == [("now", {}), ("later", {"tz": "B"})]
 
-    def test_name_only_first_fragments_keep_each_call_its_arguments(self) -> None:
-        _, calls = _fold(
+    async def test_name_only_first_fragments_keep_each_call_its_arguments(self) -> None:
+        _, calls = await read_fragments(
             (0, None, "now", ""),
             (0, None, None, '{"tz": "A"}'),
             (0, None, "later", ""),
@@ -203,15 +187,19 @@ class TestSplitting:
             ("later", {"tz": "B"}),
         ]
 
-    def test_a_name_repeated_on_every_fragment_and_trailing_blanks_make_one_call(self) -> None:
-        _, calls = _fold((0, None, "now", '{"a":'), (0, None, "now", "1}"), (0, None, "now", " "))
+    async def test_a_name_repeated_on_every_fragment_and_trailing_blanks_make_one_call(
+        self,
+    ) -> None:
+        _, calls = await read_fragments(
+            (0, None, "now", '{"a":'), (0, None, "now", "1}"), (0, None, "now", " ")
+        )
 
         assert [(c.name, c.arguments, c.partial) for c in calls] == [("now", {"a": 1}, False)]
 
-    def test_the_same_tool_called_twice_with_name_only_first_fragments_stays_two(
+    async def test_the_same_tool_called_twice_with_name_only_first_fragments_stays_two(
         self,
     ) -> None:
-        _, calls = _fold(
+        _, calls = await read_fragments(
             (0, None, "roll", ""),
             (0, None, None, '{"d": 6}'),
             (0, None, "roll", ""),
@@ -223,26 +211,34 @@ class TestSplitting:
             ("roll", {"d": 20}, False),
         ]
 
-    def test_a_call_opened_by_a_new_id_takes_the_name_that_follows(self) -> None:
-        _, calls = _fold((0, "c1", "f", "{}"), (0, "c2", None, ""), (0, None, "g", "{}"))
+    async def test_a_call_opened_by_a_new_id_takes_the_name_that_follows(self) -> None:
+        _, calls = await read_fragments(
+            (0, "c1", "f", "{}"), (0, "c2", None, ""), (0, None, "g", "{}")
+        )
 
         assert [(c.id, c.name, c.arguments) for c in calls] == [("c1", "f", {}), ("c2", "g", {})]
 
-    def test_the_same_tool_called_twice_whole_stays_two(self) -> None:
-        _, calls = _fold((0, None, "roll", '{"d": 6}'), (0, None, "roll", '{"d": 20}'))
+    async def test_the_same_tool_called_twice_whole_stays_two(self) -> None:
+        _, calls = await read_fragments(
+            (0, None, "roll", '{"d": 6}'), (0, None, "roll", '{"d": 20}')
+        )
 
         assert [c.arguments for c in calls] == [{"d": 6}, {"d": 20}]
 
 
 class TestCompositionIds:
-    def test_two_calls_sharing_a_server_id_announce_the_ids_they_end_with(self) -> None:
-        deltas, calls = _fold((0, "call_0", "now", "{}"), (1, "call_0", "later", "{}"))
+    async def test_two_calls_sharing_a_server_id_announce_the_ids_they_end_with(self) -> None:
+        deltas, calls = await read_fragments(
+            (0, "call_0", "now", "{}"), (1, "call_0", "later", "{}")
+        )
 
         assert [d.id for d in deltas] == [c.id for c in calls]
         assert len({c.id for c in calls}) == 2
 
-    def test_an_id_that_arrives_after_the_first_fragment_does_not_rename_the_call(self) -> None:
-        deltas, calls = _fold((0, None, "now", '{"a"'), (0, "srv_1", None, ":1}"))
+    async def test_an_id_that_arrives_after_the_first_fragment_does_not_rename_the_call(
+        self,
+    ) -> None:
+        deltas, calls = await read_fragments((0, None, "now", '{"a"'), (0, "srv_1", None, ":1}"))
 
         [call] = calls
         assert {d.id for d in deltas} == {call.id}

@@ -16,7 +16,6 @@ import pytest
 from pydantic import ValidationError
 
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, ModelInfo
-from roomkit.providers.ai.reasoning import nearest_level, thinking_switch, turn_setting
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.anthropic.models import MODELS as ANTHROPIC_MODELS
 from roomkit.providers.cerebras.ai import CerebrasAIProvider
@@ -117,13 +116,6 @@ _VENDOR_RULE_CONFIGS = [
 
 def _context(**fields: Any) -> AIContext:
     return AIContext(messages=[AIMessage(role="user", content="hi")], **fields)
-
-
-def test_a_turn_value_outranks_the_configured_one_even_when_falsy() -> None:
-    assert turn_setting(False, True) is False
-    assert turn_setting(None, True) is True
-    assert turn_setting("low", "high") == "low"
-    assert turn_setting(None, None) is None
 
 
 @pytest.mark.parametrize("name", sorted(_EFFORT))
@@ -264,27 +256,6 @@ def test_polargrid_thinking_yields_to_the_turn(
     request = provider.sent(_context(tools=_TOOLS, **turn))
 
     assert request.get("enable_thinking") == sent
-
-
-def test_the_switch_reads_the_budget_then_enable_thinking_then_an_effort_of_none() -> None:
-    assert thinking_switch(_context(thinking_budget=0, enable_thinking=True)) is False
-    assert thinking_switch(_context(thinking_budget=512, reasoning_effort="none")) is True
-    assert thinking_switch(_context(enable_thinking=True, reasoning_effort="none")) is True
-    assert thinking_switch(_context(reasoning_effort="none"), configured=True) is False
-    assert thinking_switch(_context(thinking_budget=-1)) is False
-    assert thinking_switch(_context(reasoning_effort="low"), configured=None) is None
-
-
-def test_an_effort_goes_as_the_nearest_level_the_model_takes() -> None:
-    three = ("low", "medium", "high")
-    assert nearest_level("minimal", three) == "low"
-    assert nearest_level("xhigh", three) == "high"
-    assert nearest_level("minimal", ("minimal", *three)) == "minimal"
-    assert nearest_level("none", three) is None and nearest_level("max", three) is None
-    assert nearest_level("low", ()) is None
-    vendor = ("minimal", "low", "medium", "high", "xhigh", "max")
-    assert nearest_level("max", three, scale=vendor) == "high"
-    assert nearest_level("xhigh", ("low", "high", "max"), scale=vendor) == "high"
 
 
 def _off_gemini(provider: Any, context: AIContext) -> bool:

@@ -7,7 +7,6 @@ and never runs.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -23,13 +22,14 @@ from roomkit.providers.ai.base import (
     StreamToolCall,
 )
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.ai.openai_dialect import ToolCallSlots, message_tool_calls
 from roomkit.providers.ai.tool_calls import CallIds, arguments_cut, call_cut, tool_arguments
 from tests.test_providers.chat_replies import (
     anthropic_reply,
     gemini_calls,
     gemini_part,
     openai_reply,
+    read_buffered_calls,
+    read_fragments,
 )
 from tests.tool_loop_modes import run_tool_loop
 
@@ -89,52 +89,41 @@ class TestCallIds:
 
 
 class TestStreamedSlots:
-    def test_whole_calls_on_one_index_stay_two_calls(self) -> None:
-        slots = ToolCallSlots()
-        slots.fold(0, "a", "now", '{"tz": "A"}')
-        slots.fold(0, "b", "later", '{"tz": "B"}')
-
-        calls = slots.calls("tool_calls")
+    async def test_whole_calls_on_one_index_stay_two_calls(self) -> None:
+        _, calls = await read_fragments(
+            (0, "a", "now", '{"tz": "A"}'), (0, "b", "later", '{"tz": "B"}')
+        )
 
         assert [(c.id, c.name, c.arguments) for c in calls] == [
             ("a", "now", {"tz": "A"}),
             ("b", "later", {"tz": "B"}),
         ]
 
-    def test_whole_calls_without_ids_on_one_index_stay_two_calls(self) -> None:
-        slots = ToolCallSlots()
-        slots.fold(0, None, "roll_die", '{"sides": 6}')
-        slots.fold(0, None, "roll_die", '{"sides": 6}')
-
-        calls = slots.calls("tool_calls")
+    async def test_whole_calls_without_ids_on_one_index_stay_two_calls(self) -> None:
+        _, calls = await read_fragments(
+            (0, None, "roll_die", '{"sides": 6}'), (0, None, "roll_die", '{"sides": 6}')
+        )
 
         assert [c.arguments for c in calls] == [{"sides": 6}, {"sides": 6}]
         assert calls[0].id != calls[1].id
 
-    def test_the_composition_events_carry_the_calls_final_id(self) -> None:
-        slots = ToolCallSlots()
-        delta = slots.fold(0, None, "now", '{"tz": "A"}')
-
-        [call] = slots.calls("tool_calls")
+    async def test_the_composition_events_carry_the_calls_final_id(self) -> None:
+        [delta], [call] = await read_fragments((0, None, "now", '{"tz": "A"}'))
 
         assert delta is not None
         assert delta.id == call.id
 
-    def test_fragments_of_one_call_fold_together(self) -> None:
-        slots = ToolCallSlots()
-        slots.fold(0, "a", "now", '{"tz": ')
-        slots.fold(0, None, None, '"A"}')
-
-        [call] = slots.calls("tool_calls")
+    async def test_fragments_of_one_call_fold_together(self) -> None:
+        _, [call] = await read_fragments((0, "a", "now", '{"tz": '), (0, None, None, '"A"}'))
 
         assert (call.id, call.arguments, call.partial) == ("a", {"tz": "A"}, False)
 
-    def test_a_call_cut_by_the_output_cap_is_partial(self) -> None:
-        slots = ToolCallSlots()
-        slots.fold(0, "a", "now", "{}")
-        slots.fold(1, "b", "write", '{"path": "/tmp/a", "content": "hel')
-
-        calls = slots.calls("length")
+    async def test_a_call_cut_by_the_output_cap_is_partial(self) -> None:
+        _, calls = await read_fragments(
+            (0, "a", "now", "{}"),
+            (1, "b", "write", '{"path": "/tmp/a", "content": "hel'),
+            finish="length",
+        )
 
         assert [c.partial for c in calls] == [False, True]
         assert calls[1].arguments == {"raw": '{"path": "/tmp/a", "content": "hel'}
@@ -243,24 +232,13 @@ async def test_an_anthropic_block_the_stream_never_closed_is_partial_when_cut() 
     assert (call.id, call.partial) == ("toolu_9", True)
 
 
-def test_polargrid_reads_every_buffered_call_the_same_way() -> None:
-    # polargrid-sdk's ToolCall requires an id; a server may repeat one.
-    message = SimpleNamespace(
-        tool_calls=[
-            SimpleNamespace(
-                id="call_0", function=SimpleNamespace(name="search", arguments='{"q": 1}')
-            ),
-            SimpleNamespace(
-                id="call_0", function=SimpleNamespace(name="search", arguments="null")
-            ),
-            SimpleNamespace(
-                id="call_0", function=SimpleNamespace(name="search", arguments='{"q": ')
-            ),
-        ]
+async def test_polargrid_reads_every_buffered_call_the_same_way() -> None:
+    calls = await read_buffered_calls(
+        ("call_0", "search", '{"q": 1}'),
+        ("call_0", "search", "null"),
+        ("call_0", "search", '{"q": '),
+        polargrid=True,
     )
-
-    # PolarGrid reads a response's calls through the chat wire's shared reader.
-    calls = message_tool_calls(message, "length")
 
     assert [c.arguments for c in calls] == [{"q": 1}, {}, {"raw": '{"q": '}]
     assert [c.partial for c in calls] == [False, False, True]

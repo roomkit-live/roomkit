@@ -12,7 +12,13 @@ import httpx
 import httpx2
 import pytest
 
-from roomkit.providers.ai.base import AIContext, StreamToolCall
+from roomkit.providers.ai.base import (
+    AIContext,
+    AIMessage,
+    AIToolCall,
+    StreamToolCall,
+    StreamToolCallDelta,
+)
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
 from roomkit.providers.openai import OpenAIAIProvider, OpenAIConfig
@@ -104,3 +110,65 @@ async def polargrid_reply(response: httpx.Response) -> AsyncIterator[PolarGridAI
             )
             server.clients.append(provider)
             yield provider
+
+
+async def read_fragments(
+    *fragments: tuple[int | None, str | None, str | None, str | None],
+    finish: str = "tool_calls",
+) -> tuple[list[StreamToolCallDelta], list[StreamToolCall]]:
+    """Send one function fragment per SSE event and collect both public views."""
+
+    async def stream() -> AsyncIterator[dict[str, Any]]:
+        for index, identifier, name, arguments in fragments:
+            call: dict[str, Any] = {"id": identifier}
+            if index is not None:
+                call["index"] = index
+            if name is not None or arguments is not None:
+                call["function"] = {"name": name, "arguments": arguments}
+            yield {"choices": [{"delta": {"tool_calls": [call]}}]}
+        yield {"choices": [{"delta": {}, "finish_reason": finish}]}
+
+    provider = openai_reply(stream())
+    try:
+        context = AIContext(messages=[AIMessage(role="user", content="go")])
+        events = [e async for e in provider.generate_structured_stream(context)]
+        return (
+            [e for e in events if isinstance(e, StreamToolCallDelta)],
+            [e for e in events if isinstance(e, StreamToolCall)],
+        )
+    finally:
+        await provider.close()
+
+
+async def read_buffered_calls(
+    *calls: tuple[str, str | None, str | None], finish: str = "length", polargrid: bool = False
+) -> list[AIToolCall]:
+    """A missing function and a nameless function are distinct on the wire."""
+    message = {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": identifier,
+                "type": "function",
+                "function": None if args is None else {"name": name, "arguments": args},
+            }
+            for identifier, name, args in calls
+        ],
+    }
+    body = {
+        "id": "reply",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "m",
+        "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+    }
+    context = AIContext(messages=[AIMessage(role="user", content="go")])
+    if polargrid:
+        async with polargrid_reply(httpx.Response(200, json=body)) as polar:
+            return (await polar.generate(context)).tool_calls
+    provider = openai_reply(body)
+    try:
+        return (await provider.generate(context)).tool_calls
+    finally:
+        await provider.close()

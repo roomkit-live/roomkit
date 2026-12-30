@@ -27,7 +27,6 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx2
-import openai
 import pytest
 
 from roomkit.channels import FallbackRouter
@@ -47,7 +46,6 @@ from roomkit.providers.ai.base import (
     is_context_overflow_message,
 )
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.providers.ai.openai_dialect import overflow_fact
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from tests.routed_generation import routed_generation
@@ -403,35 +401,24 @@ def test_the_shared_phrase_list_covers_both_packages_wordings() -> None:
     assert not is_context_overflow_message(_TPM_RATE_LIMIT)
 
 
-async def _sdk_status_error(code: Any) -> Exception:
-    """The error the openai SDK raises for a 400 whose body names *code*,
-    built by the SDK itself: its ``body`` is the server's ``error`` object,
-    not the whole response."""
-
+@pytest.mark.parametrize(
+    ("code", "fact"),
+    [("context_length_exceeded", True), ("invalid_request_error", None), (400, None)],
+)
+async def test_openai_status_errors_carry_the_typed_fact(code: Any, fact: bool | None) -> None:
     def answer(request: httpx2.Request) -> httpx2.Response:
-        error = {"message": "maximum context length", "type": "invalid_request_error"}
-        return httpx2.Response(400, json={"error": {**error, "code": code}})
+        error = {"message": "Bad request", "type": "invalid_request_error", "code": code}
+        return httpx2.Response(400, json={"error": error})
 
-    client = openai.AsyncOpenAI(
-        api_key="k",
-        max_retries=0,
-        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(answer)),
+    provider = OpenAIAIProvider(
+        OpenAIConfig(api_key="k", model="m", max_retries=0), transport=httpx2.MockTransport(answer)
     )
-    with pytest.raises(openai.BadRequestError) as caught:
-        await client.chat.completions.create(
-            model="m", messages=[{"role": "user", "content": "x"}]
-        )
-    return caught.value
-
-
-async def test_openai_status_errors_carry_the_typed_fact() -> None:
-    assert overflow_fact(await _sdk_status_error("context_length_exceeded")) is True
-    # A miss is "nobody classified", never "no": the compatible vendors put
-    # integers or generic strings in ``code`` and their overflows must stay
-    # catchable by the phrase fallback.
-    assert overflow_fact(await _sdk_status_error("invalid_request_error")) is None
-    assert overflow_fact(await _sdk_status_error(400)) is None
-    assert overflow_fact(RuntimeError("no body")) is None
+    try:
+        with pytest.raises(ProviderError) as caught:
+            await provider.generate(_ctx())
+        assert caught.value.context_overflow is fact
+    finally:
+        await provider.close()
 
 
 _REFUSAL = "This model's maximum context length is 8192 tokens. However, you requested 9000."
@@ -461,10 +448,7 @@ _DONE = (
 
 @pytest.mark.parametrize("shape", list(_REFUSED_AS))
 async def test_a_refusal_worded_anywhere_in_the_body_compacts_the_turn(shape: str) -> None:
-    """Through the openai SDK itself: its error's text holds ``error.message``
-    alone (3.57.0, where 3.0.0 wrote the whole body), so the provider's error
-    carries the body, and a refusal the server words elsewhere in it is still
-    read: the turn is compacted and replayed."""
+    """A refusal worded anywhere in the body compacts and replays the turn."""
     sent: list[dict[str, Any]] = []
 
     def answer(request: httpx2.Request) -> httpx2.Response:

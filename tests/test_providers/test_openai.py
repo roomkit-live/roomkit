@@ -10,9 +10,12 @@ import pytest
 
 from roomkit import AIChannel, ChannelCategory, EventType, InboundMessage, RoomKit, TextContent
 from roomkit.providers.ai.base import (
+    AIContext,
+    AIMessage,
     AITool,
+    StreamTextDelta,
+    StreamThinkingDelta,
 )
-from roomkit.providers.ai.openai_dialect import ThinkTagParser, extract_think_tags
 from roomkit.providers.openai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from tests.test_framework import SimpleChannel
@@ -36,35 +39,7 @@ class TestOpenAIAIProvider:
 
 
 class TestThinkTagParser:
-    """Unit tests for the streaming <think> tag parser."""
-
-    def test_no_tags(self) -> None:
-        parser = ThinkTagParser()
-        result = parser.feed("hello world")
-        assert result == [("text", "hello world")]
-        assert parser.flush() == []
-
-    def test_complete_tag_single_chunk(self) -> None:
-        parser = ThinkTagParser()
-        result = parser.feed("<think>reasoning</think>answer")
-        assert result == [("thinking", "reasoning"), ("text", "answer")]
-
-    def test_empty_think_block(self) -> None:
-        parser = ThinkTagParser()
-        result = parser.feed("<think></think>answer")
-        assert result == [("text", "answer")]
-
-    def test_multiple_small_chunks(self) -> None:
-        parser = ThinkTagParser()
-        all_results = []
-        for char in "<think>abc</think>xyz":
-            all_results.extend(parser.feed(char))
-        all_results.extend(parser.flush())
-
-        thinking = "".join(s for k, s in all_results if k == "thinking")
-        text = "".join(s for k, s in all_results if k == "text")
-        assert thinking == "abc"
-        assert text == "xyz"
+    """Exercise the installed provider on both response paths."""
 
     @pytest.mark.parametrize(
         ("chunks", "reasoning", "answer"),
@@ -75,6 +50,9 @@ class TestThinkTagParser:
                 "The parser reads the <think> tag at the start. Everything after is lost.",
                 id="a-tag-the-answer-writes",
             ),
+            pytest.param(list("<think>abc</think>xyz"), "abc", "xyz"),
+            pytest.param(["<think></think>answer"], None, "answer"),
+            pytest.param(["<think>first\nsecond</think>text"], "first\nsecond", "text"),
             pytest.param(["<think>weighing"], "weighing", "", id="an-open-block-alone"),
             pytest.param(["<think>a</think>answer"], "a", "answer", id="a-block-at-the-start"),
             pytest.param(
@@ -133,60 +111,35 @@ class TestThinkTagParser:
             ),
         ],
     )
-    def test_where_a_think_tag_stands(
+    async def test_where_a_think_tag_stands(
         self, chunks: list[str], reasoning: str | None, answer: str
     ) -> None:
         """What one generation's ``<think>`` tags read as, by where they
         stand: streamed in *chunks* and read whole alike (RMK-1327)."""
-        parser = ThinkTagParser()
-        segments = [s for chunk in chunks for s in parser.feed(chunk)] + parser.flush()
-        thinking = "".join(s for k, s in segments if k == "thinking")
-        said = "".join(s for k, s in segments if k == "text")
 
+        def reply(request: httpx2.Request) -> httpx2.Response:
+            if json.loads(request.content).get("stream"):
+                body = _completion_stream(*({"content": chunk} for chunk in chunks), finish="stop")
+                return httpx2.Response(
+                    200, content=body, headers={"content-type": "text/event-stream"}
+                )
+            message = {"role": "assistant", "content": "".join(chunks)}
+            return httpx2.Response(
+                200,
+                json={"model": "m", "choices": [{"message": message, "finish_reason": "stop"}]},
+            )
+
+        provider = OpenAIAIProvider(_config(), transport=httpx2.MockTransport(reply))
+        context = AIContext(messages=[AIMessage(role="user", content="go")])
+        try:
+            result = await provider.generate(context)
+            events = [e async for e in provider.generate_structured_stream(context)]
+        finally:
+            await provider.close()
+        thinking = "".join(e.thinking for e in events if isinstance(e, StreamThinkingDelta))
+        said = "".join(e.text for e in events if isinstance(e, StreamTextDelta))
         assert (thinking or None, said) == (reasoning, answer)
-        assert extract_think_tags("".join(chunks)) == (reasoning, answer)
-
-    def test_a_start_that_cannot_be_the_tag_streams_at_once(self) -> None:
-        """Only a start that may still become ``<think>`` waits (RMK-1327)."""
-        parser = ThinkTagParser()
-
-        assert parser.feed("<") == []
-        assert parser.feed("b") == [("text", "<b")]
-        assert parser.feed(">bold <") == [("text", ">bold <")]
-
-
-class TestExtractThinkTags:
-    """Unit tests for the non-streaming <think> tag extraction."""
-
-    def test_no_tags(self) -> None:
-        thinking, text = extract_think_tags("plain response")
-        assert thinking is None
-        assert text == "plain response"
-
-    def test_basic_extraction(self) -> None:
-        thinking, text = extract_think_tags("<think>Let me think</think>The answer is 42.")
-        assert thinking == "Let me think"
-        assert text == "The answer is 42."
-
-    def test_multiline_thinking(self) -> None:
-        thinking, text = extract_think_tags("<think>Step 1: analyze\nStep 2: solve</think>Done.")
-        assert thinking == "Step 1: analyze\nStep 2: solve"
-        assert text == "Done."
-
-    def test_empty_think_block(self) -> None:
-        thinking, text = extract_think_tags("<think></think>answer")
-        assert thinking is None
-        assert text == "answer"
-
-    def test_a_response_reads_as_its_stream_reads(self) -> None:
-        """What the parser hands a stream, spaces included (RFC §6.4)."""
-        thinking, text = extract_think_tags("<think>  \n  </think>answer")
-        assert thinking == "  \n  "
-        assert text == "answer"
-
-        thinking, text = extract_think_tags("<think> weighing it \n</think>\n\nThe answer.  ")
-        assert thinking == " weighing it \n"
-        assert text == "\n\nThe answer.  "
+        assert (result.thinking, result.content) == (reasoning, answer)
 
 
 _LOOKUP = AITool(name="lookup", description="Look it up.")

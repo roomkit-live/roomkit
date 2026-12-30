@@ -10,7 +10,6 @@ the message's calls of OpenAI's wire and of PolarGrid.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -25,11 +24,6 @@ from roomkit.providers.ai.base import (
     StreamDone,
     StreamToolCall,
 )
-from roomkit.providers.ai.openai_dialect import (
-    ToolCallSlots,
-    chat_finish_reason,
-    message_tool_calls,
-)
 from roomkit.providers.azure.ai import AzureAIProvider
 from roomkit.providers.azure.config import AzureAIConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
@@ -38,6 +32,8 @@ from roomkit.providers.openrouter.ai import OpenRouterAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig
 from tests.test_providers.chat_replies import (
     polargrid_reply,
+    read_buffered_calls,
+    read_fragments,
     sse,
 )
 
@@ -173,17 +169,10 @@ async def test_a_response_with_no_choice_reports_its_usage(mode: str) -> None:
     assert usage == {"input_tokens": 11, "output_tokens": 0}
 
 
-def test_the_shared_reader_reads_any_sdk_s_message() -> None:
-    """PolarGrid's SDK objects read as OpenAI's: by attribute, a nameless call
-    kept, a call without a function skipped."""
-    message = SimpleNamespace(
-        tool_calls=[
-            SimpleNamespace(id="c1", function=SimpleNamespace(name=None, arguments='{"q": 1}')),
-            SimpleNamespace(id="c2", function=None),
-        ]
+async def test_openai_keeps_nameless_calls_and_skips_missing_functions() -> None:
+    [call] = await read_buffered_calls(
+        ("c1", None, '{"q": 1}'), ("c2", None, None), finish="tool_calls"
     )
-
-    [call] = message_tool_calls(message, "tool_calls")
 
     assert (call.id, call.name, call.arguments, call.partial) == ("c1", "", {"q": 1}, False)
 
@@ -217,15 +206,13 @@ async def test_an_entry_without_a_function_is_no_call(mode: str) -> None:
 
 
 @pytest.mark.parametrize("index", [0, None], ids=["indexed", "index-less"])
-def test_a_call_whose_id_comes_before_its_function_keeps_the_server_id(
+async def test_a_call_whose_id_comes_before_its_function_keeps_the_server_id(
     index: int | None,
 ) -> None:
     """One fold serves OpenAI's wire, Mistral and PolarGrid (RFC §6.4)."""
-    slots = ToolCallSlots()
-    slots.fold(index, "call_srv", None, None)
-    slots.fold(index, None, "lookup", '{"q": 1}')
-
-    [call] = slots.calls("tool_calls")
+    _, [call] = await read_fragments(
+        (index, "call_srv", None, None), (index, None, "lookup", '{"q": 1}')
+    )
 
     assert (call.id, call.name, call.arguments) == ("call_srv", "lookup", {"q": 1})
 
@@ -526,9 +513,19 @@ async def test_a_call_named_under_an_id_that_is_no_text_fails_where_it_is_named(
         (None, None),
     ],
 )
-def test_the_dialect_s_stop_words_end_in_the_contract_s(
+async def test_the_dialect_s_stop_words_end_in_the_contract_s(
     word: str | None, reason: str | None
 ) -> None:
     """The dialect's words in the contract's vocabulary (RFC §6.7); a server's
     own word is no reason the contract knows."""
-    assert chat_finish_reason(word) == reason
+    reply = _completion(
+        [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": word}]
+    )
+    provider = _provider(reply, [])
+    try:
+        response = await provider.generate(
+            AIContext(messages=[AIMessage(role="user", content="go")])
+        )
+        assert response.finish_reason == reason
+    finally:
+        await provider.close()
