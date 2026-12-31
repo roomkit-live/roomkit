@@ -92,7 +92,8 @@ for module, name in (
     try:
         getattr(import_module("roomkit.providers." + module), name)
     except ImportError as error:
-        assert "roomkit-providers>=0.32.0" in str(error), error
+        minimum = "0.33.0" if module == "teams" else "0.32.0"
+        assert f"roomkit-providers>={minimum}" in str(error), error
     else:
         raise AssertionError(name)
 

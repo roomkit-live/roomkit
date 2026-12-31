@@ -214,3 +214,27 @@ for vendor, name in contracts.items():
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
+
+
+def test_public_helpers_and_teams_contract_without_providers() -> None:
+    code = """
+import sys
+sys.modules["roomkit_providers"] = None
+sys.modules["roomkit_tools"] = None
+from roomkit.tasks import deliver_task_result
+from roomkit.telemetry import log_content, redact
+from roomkit.tools import quoted
+from roomkit.video.vision import frame_to_jpeg
+from roomkit.providers.teams import MockTeamsProvider, TeamsProvider
+
+assert issubclass(MockTeamsProvider, TeamsProvider)
+assert all(map(callable, (deliver_task_result, log_content, redact, frame_to_jpeg)))
+assert quoted("demo", 20) == "“demo”"
+try:
+    from roomkit.providers.teams import TeamsMember
+except ImportError as exc:
+    assert "roomkit-providers>=0.33.0" in str(exc)
+else:
+    raise AssertionError("TeamsMember must come from the optional provider")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)

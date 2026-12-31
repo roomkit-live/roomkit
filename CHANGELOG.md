@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Provider migration
 
+- For Teams, install `roomkit-providers>=0.33.0`. Import `TeamsMember`,
+  `ConversationReferenceStore` and `InMemoryConversationReferenceStore`
+  from `roomkit_providers.teams`. The corresponding `roomkit.providers.teams`
+  aliases warn before removal. `TeamsProvider` and `MockTeamsProvider` remain
+  available in the base SDK.
 - Install `roomkit-providers>=0.32.0` for concrete chat, image and messaging
   configurations, including when using legacy SDK imports. Import the client
   and its settings from the same provider module. The SDK still supplies

@@ -2,11 +2,10 @@
 
 from roomkit._provider_migration import require_vendor_package
 from roomkit.providers._native_config import provider_config
-from roomkit.providers.teams.config import TeamsConfig
-from roomkit.providers.teams.conversation_store import ConversationReferenceStore
 
-with require_vendor_package():
-    from roomkit_providers.teams.botframework import BotFrameworkTeams
+with require_vendor_package(minimum="0.33.0"):
+    from roomkit_providers.teams import ConversationReferenceStore
+    from roomkit_providers.teams.botframework import BotFrameworkTeams, TeamsConfig
 
 
 class BotFrameworkTeamsProvider(BotFrameworkTeams):

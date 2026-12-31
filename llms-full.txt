@@ -7811,7 +7811,9 @@ Install `roomkit-providers[buzz]>=0.17.0` and see
 
 ## Microsoft Teams
 
-Install `roomkit[teams]` or add `roomkit-providers>=0.32.0` to your RoomKit application.
+Install `roomkit[teams]` or add `roomkit-providers>=0.33.0` to your RoomKit application.
+Import `TeamsMember`, `ConversationReferenceStore` and
+`InMemoryConversationReferenceStore` from `roomkit_providers.teams`.
 Existing `roomkit.providers.teams.BotFrameworkTeamsProvider` imports delegate to the same connector.
 Use `MockTeamsProvider` from the SDK for tests that only record sends.
 

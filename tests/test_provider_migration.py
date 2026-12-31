@@ -20,6 +20,19 @@ import pytest
         ("roomkit.providers.sms", "extract_sms_meta", "sms", "extract_sms_meta"),
         ("roomkit.providers.telegram", "TelegramConfig", "telegram.botapi", "TelegramConfig"),
         ("roomkit.providers.teams", "TeamsConfig", "teams.botframework", "TeamsConfig"),
+        ("roomkit.providers.teams", "TeamsMember", "teams", "TeamsMember"),
+        (
+            "roomkit.providers.teams",
+            "InMemoryConversationReferenceStore",
+            "teams",
+            "InMemoryConversationReferenceStore",
+        ),
+        (
+            "roomkit.providers.teams",
+            "ConversationReferenceStore",
+            "teams",
+            "ConversationReferenceStore",
+        ),
         ("roomkit", "RoomKitConsole", "console", "RoomKitConsole"),
         ("roomkit.console", "RoomKitConsole", "console", "RoomKitConsole"),
         ("roomkit.console", "terminal_input", "console", "terminal_input"),
@@ -660,7 +673,7 @@ def test_migrated_export_names_the_replacement(
     if old == "Qwen3ASRConfig":
         assert "qwen3-asr-0.6b-int8" in message
     if (
-        module == "video"
+        module in {"teams", "video"}
         or module.startswith("tts.")
         or old.startswith(
             (
@@ -732,6 +745,23 @@ def test_outdated_binding_names_the_upgrade(
             OpenAIClassifier(client=object())
         else:
             WebhookHTTPProvider(HTTPProviderConfig(webhook_url="https://93.184.216.34/hook"))
+
+
+def test_teams_store_names_the_upgrade_before_importing_the_provider() -> None:
+    code = """
+import roomkit_providers
+roomkit_providers.__version__ = "0.32.0"
+from roomkit.providers.teams import TeamsConfig
+
+try:
+    from roomkit.providers.teams import InMemoryConversationReferenceStore
+except ImportError as exc:
+    assert "roomkit-providers>=0.33.0" in str(exc)
+    assert "0.32.0" in str(exc)
+else:
+    raise AssertionError("The old provider has no Teams store")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_vllm_factory_keeps_resolvable_type_hints() -> None:

@@ -197,11 +197,11 @@ def require_stream_provider(module: str, extra: str = "") -> Generator[None]:
 
 
 @contextmanager
-def require_vendor_package() -> Generator[None]:
+def require_vendor_package(*, minimum: str = "0.32.0") -> Generator[None]:
     """Keep the optional package check local to concrete settings and clients."""
     message = (
-        "These settings and adapters require roomkit-providers>=0.32.0. "
-        "Run python -m pip install --upgrade 'roomkit-providers>=0.32.0'."
+        f"These settings and adapters require roomkit-providers>={minimum}. "
+        f"Run python -m pip install --upgrade 'roomkit-providers>={minimum}'."
     )
     try:
         from roomkit_providers import __version__ as version
@@ -209,6 +209,6 @@ def require_vendor_package() -> Generator[None]:
         if exc.name != "roomkit_providers":
             raise
         raise ImportError(message) from exc
-    if tuple(map(int, version.split(".")[:2])) < (0, 32):
+    if tuple(map(int, version.split(".")[:2])) < tuple(map(int, minimum.split(".")[:2])):
         raise ImportError(f"{message} Installed version: {version}.")
     yield

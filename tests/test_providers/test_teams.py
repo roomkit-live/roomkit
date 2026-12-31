@@ -23,7 +23,6 @@ from roomkit.models.enums import EventType
 from roomkit.models.event import ChannelData, DeleteContent, EditContent, TextContent
 from roomkit.providers.teams import (
     BotFrameworkTeamsProvider,
-    InMemoryConversationReferenceStore,
     MockTeamsProvider,
     TeamsConfig,
     TeamsMember,
@@ -553,75 +552,6 @@ class TestParseTeamsReactions:
         }
         results = parse_teams_reactions(payload)
         assert results == []
-
-
-# ---------------------------------------------------------------------------
-# InMemoryConversationReferenceStore
-# ---------------------------------------------------------------------------
-
-
-class TestInMemoryConversationReferenceStore:
-    async def test_save_and_get(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        ref = {"conversation": {"id": "conv-1"}, "serviceUrl": "https://example.com"}
-        await store.save("conv-1", ref)
-
-        result = await store.get("conv-1")
-        assert result == ref
-
-    async def test_get_missing(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        result = await store.get("nonexistent")
-        assert result is None
-
-    async def test_delete(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        await store.save("conv-1", {"data": "value"})
-        await store.delete("conv-1")
-
-        result = await store.get("conv-1")
-        assert result is None
-
-    async def test_delete_missing_is_noop(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        # Should not raise
-        await store.delete("nonexistent")
-
-    async def test_list_all(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        ref_a = {"conversation": {"id": "a"}}
-        ref_b = {"conversation": {"id": "b"}}
-        await store.save("a", ref_a)
-        await store.save("b", ref_b)
-
-        all_refs = await store.list_all()
-        assert len(all_refs) == 2
-        assert all_refs["a"] == ref_a
-        assert all_refs["b"] == ref_b
-
-    async def test_list_all_empty(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        all_refs = await store.list_all()
-        assert all_refs == {}
-
-    async def test_overwrite(self) -> None:
-        store = InMemoryConversationReferenceStore()
-        await store.save("conv-1", {"version": 1})
-        await store.save("conv-1", {"version": 2})
-
-        result = await store.get("conv-1")
-        assert result == {"version": 2}
-
-    async def test_list_all_returns_copy(self) -> None:
-        """Mutating the returned dict should not affect the store."""
-        store = InMemoryConversationReferenceStore()
-        await store.save("conv-1", {"data": "original"})
-
-        all_refs = await store.list_all()
-        all_refs["conv-1"] = {"data": "tampered"}
-
-        result = await store.get("conv-1")
-        assert result == {"data": "original"}
 
 
 LOGIN = "https://login.microsoftonline.com"

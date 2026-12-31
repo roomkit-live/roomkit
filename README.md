@@ -31,7 +31,7 @@ An inbound message is normalized into a `RoomEvent`, passes through the hook pip
 ## Quickstart
 
 ```bash
-python -m pip install roomkit "roomkit-providers>=0.32.0"
+python -m pip install roomkit "roomkit-providers>=0.33.0"
 ```
 
 ### Example: AI chatbot in 20 lines
@@ -136,7 +136,7 @@ pip install "roomkit-providers[anam]>=0.23.0"  # Anam WebRTC and avatar
 pip install "roomkit-providers>=0.21.0"                   # Gemini Live, OpenAI Realtime, GPT-Live, Qwen Audio Live and xAI Grok
 
 # Messaging
-pip install "roomkit-providers>=0.32.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
+pip install "roomkit-providers>=0.33.0" # HTTP webhooks, SMS, RCS, Messenger, Telegram, Teams, Discord, Twilio WhatsApp, Elastic Email and SendGrid
 pip install "roomkit[teams]"           # Microsoft Teams
 pip install "roomkit[telegram]"        # SDK plus roomkit-providers
 pip install roomkit[whatsapp-personal] # WhatsApp Personal
@@ -405,7 +405,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | WhatsApp | text, media, templates | Twilio |
 | WhatsApp Personal | text, reply buttons | Linked device |
 | Messenger | text, rich, templates | Facebook Messenger |
-| Teams | text, rich | Bot Framework |
+| Teams | text, rich | Bot Framework (install `roomkit-providers>=0.33.0`) |
 | iMessage | text | your own service (`IMessageProvider`) |
 | Telegram | text, rich, media | Telegram Bot API |
 | Discord | text, rich, media | Discord Bot API |
