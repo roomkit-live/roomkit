@@ -35,7 +35,12 @@ from roomkit.orchestration.strategies.supervisor.delegate import (
     _outcome_text,
 )
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.tasks import DelegateHandler, setup_delegation
+from roomkit.tasks import (
+    DelegatedTaskResult,
+    DelegateHandler,
+    deliver_task_result,
+    setup_delegation,
+)
 from roomkit.tasks.handback import RESULT_TURN_NOTE, hand_back
 from roomkit.tasks.models import TaskStatus
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
@@ -73,6 +78,45 @@ async def _told(agent: AIChannel, count: int) -> list[str]:
             break
         await asyncio.sleep(0.01)
     return [split_turn_notes(str(call.messages[-1].content))[0] for call in agent._provider.calls]
+
+
+async def test_caller_can_deliver_once_even_when_worker_is_in_the_parent_room() -> None:
+    kit, notified = await _kit("Findings.")
+    await kit.attach_channel("call", "worker", category=ChannelCategory.INTELLIGENCE)
+    attempts: list[str] = []
+    deliveries: list[DeliveryOutcome | None] = []
+
+    @kit.hook(HookTrigger.BEFORE_DELIVER)
+    async def quiet_hours(event: RoomEvent, ctx: RoomContext) -> HookResult:
+        attempts.append(event.content.body)
+        return HookResult.block("quiet hours")
+
+    async def complete(result: DelegatedTaskResult) -> None:
+        deliveries.append(
+            await deliver_task_result(
+                kit, "call", "assistant", header="Report", output=result.output or ""
+            )
+        )
+
+    try:
+        task = await kit.delegate("call", "worker", "look", notify=False, on_complete=complete)
+        await task.wait(timeout=5)
+        assert len(deliveries) == 1
+        assert deliveries[0] is not None and deliveries[0].status == "blocked"
+        assert len(attempts) == 1
+        assert "Report" in attempts[0] and "Findings." in attempts[0]
+        assert not notified._provider.calls
+    finally:
+        await kit.close()
+
+
+async def test_post_requires_an_automatic_notification_target() -> None:
+    kit, _ = await _kit("Findings.")
+    try:
+        with pytest.raises(ValueError, match="notify"):
+            await kit.delegate("call", "worker", "look", notify=False, hand_back="post")
+    finally:
+        await kit.close()
 
 
 async def test_delegations_leave_the_notified_agent_s_prompt_as_configured() -> None:

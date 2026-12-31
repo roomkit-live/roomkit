@@ -12,6 +12,7 @@ from roomkit.telemetry.console import ConsoleTelemetryProvider
 from roomkit.telemetry.context import get_current_span, get_current_telemetry_ctx
 from roomkit.telemetry.mock import MockTelemetryProvider
 from roomkit.telemetry.noop import NoopTelemetryProvider
+from roomkit.telemetry.redaction import log_content, redact
 
 if TYPE_CHECKING:
     from roomkit.telemetry.opentelemetry import OpenTelemetryProvider
@@ -38,6 +39,8 @@ __all__ = [
     "TelemetryProvider",
     "get_current_span",
     "get_current_telemetry_ctx",
+    "log_content",
+    "redact",
 ]
 
 _deprecate_provider_exports(

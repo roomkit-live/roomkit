@@ -8,6 +8,7 @@ from roomkit._lazy import lazy_exports
 from roomkit._provider_migration import deprecate_provider_exports as _deprecate_provider_exports
 from roomkit.video.vision import _migration as _vision_tools
 from roomkit.video.vision.base import FaceDetection, VisionProvider, VisionResult
+from roomkit.video.vision.encode import frame_to_jpeg
 from roomkit.video.vision.mock import MockVisionProvider
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ __all__ = [
     "VisionResult",
     "capture_screen_frame",
     "capture_webcam_frame",
+    "frame_to_jpeg",
     "list_webcams",
     "save_frame",
 ]

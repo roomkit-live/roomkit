@@ -10,6 +10,7 @@ from roomkit.tasks.delegate import (
     setup_delegation,
     setup_realtime_delegation,
 )
+from roomkit.tasks.handback import deliver_task_result
 from roomkit.tasks.memory import InMemoryTaskRunner
 from roomkit.tasks.models import DelegatedTask, DelegatedTaskResult
 from roomkit.tasks.status import (
@@ -37,6 +38,7 @@ __all__ = [
     "TaskRunner",
     "TaskStatusTool",
     "build_delegate_tool",
+    "deliver_task_result",
     "post_task_progress",
     "room_tasks",
     "setup_delegation",

@@ -1265,6 +1265,7 @@
     "TaskRunner",
     "TaskStatusTool",
     "build_delegate_tool",
+    "deliver_task_result",
     "post_task_progress",
     "room_tasks",
     "setup_delegation",
@@ -1282,7 +1283,9 @@
     "TelemetryConfig",
     "TelemetryProvider",
     "get_current_span",
-    "get_current_telemetry_ctx"
+    "get_current_telemetry_ctx",
+    "log_content",
+    "redact"
   ],
   "roomkit.testing": [
     "Delivery",
@@ -1327,6 +1330,7 @@
     "extract_tools",
     "fence",
     "named_blocks",
+    "quoted",
     "tool_turn_context",
     "turn_report_claim",
     "wait_for_steering"
@@ -1548,6 +1552,7 @@
     "WebcamInfo",
     "capture_screen_frame",
     "capture_webcam_frame",
+    "frame_to_jpeg",
     "list_webcams",
     "save_frame"
   ],

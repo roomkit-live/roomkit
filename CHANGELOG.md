@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Use `roomkit.tasks.deliver_task_result` to return worker output through the
+  room's delivery hooks. Set `notify=False` on `RoomKit.delegate` when your
+  completion callback delivers the result itself.
+- Import `redact` and `log_content` from `roomkit.telemetry`, `quoted` from
+  `roomkit.tools` and `frame_to_jpeg` from `roomkit.video.vision`.
+
 ### Provider migration
 
 - Install `roomkit-providers>=0.32.0` for concrete chat, image and messaging

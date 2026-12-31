@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from roomkit._media import is_vision_image
@@ -368,7 +368,7 @@ class DelegationMixin(HelpersMixin):
         wait: bool = False,
         context: dict[str, Any] | None = None,
         share_channels: list[str] | None = None,
-        notify: str | None = None,
+        notify: str | Literal[False] | None = None,
         on_complete: Any | None = None,
         require_structured_result: bool = False,
         max_result_retries: int = 3,
@@ -414,6 +414,10 @@ class DelegationMixin(HelpersMixin):
                 completes (RFC §23.3): an agent receives it, bounded, as an
                 instruction and answers through the room's transport; a
                 transport receives it as a delivery. Defaults to *agent_id*.
+                Pass ``False`` to skip automatic delivery and handle the result
+                in *on_complete*, for example with :func:`roomkit.tasks.deliver_task_result`.
+                Task status events still follow *post_status*.
+                ``hand_back="post"`` requires a destination.
             on_complete: Optional async callback ``(DelegatedTaskResult) -> None``.
             require_structured_result: Inline runs only: the agent must hand its
                 work back by calling a result tool, re-prompted up to
@@ -474,7 +478,9 @@ class DelegationMixin(HelpersMixin):
         parent_room = await self.get_room(room_id, organization_id=organization_id)
         if agent_id not in self._channels:
             raise ChannelNotRegisteredError(f"Agent channel '{agent_id}' not registered")
-        notify_channel = notify or agent_id
+        if notify is False and hand_back == "post":
+            raise ValueError("hand_back='post' requires a destination, got notify=False")
+        notify_channel = CALLER_HANDS_BACK if notify is False else notify or agent_id
         await self._check_hand_back(room_id, hand_back, notify_channel, wait=wait)
         description = worker_description(
             task, brief, await self._room_conversation(room_id, [notify_channel], conversation)
@@ -539,7 +545,7 @@ class DelegationMixin(HelpersMixin):
                 )
             # A task its runner refused never started: the except below ends it.
             return await self._run_background(
-                handle, context, notify, on_complete, span, max_result_chars
+                handle, context, notify_channel, on_complete, span, max_result_chars
             )
         except BaseException as exc:
             if not started:
@@ -965,13 +971,12 @@ class DelegationMixin(HelpersMixin):
         self,
         handle: DelegatedTask,
         context: dict[str, Any] | None,
-        notify: str | None,
+        notify_channel: str,
         on_complete: Any | None,
         span: _DelegationSpan,
         max_result_chars: int,
     ) -> DelegatedTask:
         """Submit the task to the background task runner."""
-        notify_channel = notify or handle.agent_id
         # Read now, inside the tool call that delegated: the result continues
         # that turn's chain (RFC §23.3), whenever it comes back, and a
         # realtime voice channel is told in the session that made the call.

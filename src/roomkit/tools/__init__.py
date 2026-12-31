@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
+from roomkit._text import quoted
 from roomkit.tools.base import Tool, ToolSource
 from roomkit.tools.compose import compose_tool_handlers, extract_tools
 from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency
@@ -81,6 +82,7 @@ __all__ = [
     "extract_tools",
     "fence",
     "named_blocks",
+    "quoted",
     "tool_turn_context",
     "turn_report_claim",
 ]

@@ -5655,6 +5655,9 @@
   "roomkit.tasks.build_delegate_tool": {
     "__call__": ["def", "targets"]
   },
+  "roomkit.tasks.deliver_task_result": {
+    "__call__": ["async def", "kit", "room_id", "channel_id", "*", "header", "output", "metadata=None", "session_id=None"]
+  },
   "roomkit.tasks.post_task_progress": {
     "__call__": ["async def", "kit", "detail"]
   },
@@ -5788,6 +5791,12 @@
   },
   "roomkit.telemetry.get_current_telemetry_ctx": {
     "__call__": ["def"]
+  },
+  "roomkit.telemetry.log_content": {
+    "__call__": ["def", "logger", "level", "message", "*args", "content"]
+  },
+  "roomkit.telemetry.redact": {
+    "__call__": ["def", "value"]
   },
   "roomkit.testing.Delivery": {
     "__init__": ["def", "event", "text"]
@@ -5982,6 +5991,9 @@
   },
   "roomkit.tools.named_blocks": {
     "__call__": ["def", "text", "tags=('tool_result', 'worker_output', 'knowledge', 'conversation_summary', 'context', 'task', 'vision', 'conversation', 'task_context', 'previous_tasks', 'reported_event')"]
+  },
+  "roomkit.tools.quoted": {
+    "__call__": ["def", "text", "limit"]
   },
   "roomkit.tools.tool_turn_context": {
     "__call__": ["def", "*", "room_id=None", "room=None", "actor_id=None", "tools=None", "chain_depth=0", "call=None", "requester=None"]
@@ -6777,6 +6789,9 @@
   },
   "roomkit.video.setup_realtime_vision": {
     "__call__": ["def", "kit", "room_id", "voice_channel_id", "*", "context_prefix='You can see the screen. Current view:'"]
+  },
+  "roomkit.video.vision.frame_to_jpeg": {
+    "__call__": ["def", "frame"]
   },
   "roomkit.visibility_allows": {
     "__call__": ["def", "visibility", "target_binding"]
