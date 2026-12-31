@@ -1,14 +1,11 @@
-"""Smoke test that mirrors the README quickstart exactly.
-
-If this test breaks, the README quickstart is lying to new users.
-Only imports/APIs from the base ``pip install roomkit`` are used here —
-no dev extras allowed.
-"""
+"""Exercise the quickstart with the base package and a local mock AI."""
 
 from __future__ import annotations
 
 from roomkit import (
+    AIChannel,
     ChannelCategory,
+    EventType,
     HookResult,
     HookTrigger,
     InboundMessage,
@@ -18,13 +15,10 @@ from roomkit import (
     TextContent,
     WebSocketChannel,
 )
-from roomkit.channels.ai import AIChannel
-from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.providers.ai import MockAIProvider
 
 
 class TestReadmeQuickstart:
-    """Mirrors the README quickstart snippet step-by-step."""
-
     async def test_quickstart_flow(self) -> None:
         kit = RoomKit()
 
@@ -54,12 +48,19 @@ class TestReadmeQuickstart:
         )
         assert not result.blocked
 
-        # View conversation history
+        # Channel attachments also add events before either message arrives.
         events = await kit.store.list_events("room-1")
-        assert len(events) >= 2  # user message + AI response
+        messages = [
+            (event.source.channel_id, event.content.body)
+            for event in events
+            if event.type == EventType.MESSAGE and isinstance(event.content, TextContent)
+        ]
+        assert messages == [("ws-user", "Hi"), ("ai-bot", "Hello!")]
+        await kit.close_room("room-1")
+        await kit.close()
 
     async def test_spam_blocked(self) -> None:
-        """Hook blocks a spam message — mirrors the hook demo in the README."""
+        """The same hook can block an incoming message without an AI channel."""
         kit = RoomKit()
 
         ws = WebSocketChannel("ws-user")
@@ -82,3 +83,4 @@ class TestReadmeQuickstart:
             )
         )
         assert result.blocked
+        await kit.close()

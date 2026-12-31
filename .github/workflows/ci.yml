@@ -158,14 +158,25 @@ jobs:
       - name: Set up Python
         run: uv python install 3.12
 
-      - name: Install base package only
-        run: uv venv && uv pip install .
+      - name: Import the base wheel before installing test dependencies
+        run: |
+          uv venv --python 3.12
+          uv pip install .
+          .venv/bin/python -I - <<'PY'
+          from importlib.util import find_spec
+
+          assert find_spec("roomkit_providers") is None
+          assert find_spec("roomkit_tools") is None
+          import roomkit
+          PY
 
       - name: Install pytest
         run: uv pip install pytest pytest-asyncio
 
-      - name: Run smoke test
-        run: uv run pytest tests/test_smoke_quickstart.py -v
+      # A project sync reinstalls RoomKit as editable. Pytest also adds
+      # src/ from pyproject.toml, which would hide files missing from the wheel.
+      - name: Run the quickstart against the installed wheel
+        run: uv run --no-sync pytest -o pythonpath= --import-mode=importlib tests/test_smoke_quickstart.py -v
 
   # `dev` installs audioop-lts on 3.13 through other extras, and the
   # integration job runs `fastrtc` on 3.12 only: neither sees the WebRTC
