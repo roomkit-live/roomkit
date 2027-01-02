@@ -17,6 +17,7 @@ from weakref import WeakValueDictionary
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.channels._session_ending import SessionEndings
+from roomkit.channels._tts_cancelled import is_cancelled_answer
 from roomkit.channels._tts_sentence_budget import checked_budget
 from roomkit.channels._voice_batch import BatchBuffer
 from roomkit.channels._voice_hooks import VoiceHooksMixin
@@ -2949,6 +2950,10 @@ class VoiceChannel(
         # Nor is a reported event: text from outside, for the agents to judge,
         # whose answer would be heard after it (RFC §10.1.2 rule 6).
         if event.type == EventType.REPORT:
+            return ChannelOutputModel.empty()
+        # Nor is an answer cut before it was stored, of which nothing was said
+        # (RFC §12.2 step 13s).
+        if is_cancelled_answer(event):
             return ChannelOutputModel.empty()
 
         if self._streaming and not self._backend:

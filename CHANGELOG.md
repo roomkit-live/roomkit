@@ -354,6 +354,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A steering `Cancel` keeps a voice from saying the rest of an answer (RFC
+  §12.2 step 13s). The sentence the model had not finished is not said, nor
+  are those a slower voice had not read yet. The final transcript and
+  `AFTER_TTS` report what was said. A voice whose TTS waits for the whole text,
+  and a conference, no longer say a cancelled answer at all. The sound under
+  way goes on: call `VoiceChannel.interrupt` to cut it too.
+
 - `Queued` joins messages in the order they reached the strategy, even when
   the store returns their channel bindings in a different order.
 - DTMF digits from signalling and audio reach the hook in order per call,

@@ -1,0 +1,168 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-cancelled-answer-says-no-unfinished-sentence",
+  "title": "A steering Cancel that comes in the middle of a sentence leaves it unsaid: the voice says the sentences before it, and the room keeps the text as written, cancelled",
+  "rules": [
+    "§12.2",
+    "§12.2 step 13s",
+    "§21.3"
+  ],
+  "requirements": [
+    "RK-12.2-110"
+  ],
+  "notes": "The model wrote one sentence and the beginning of the next when the Cancel came. The first was handed to the TTS. BEFORE_TTS ran on it alone, and AFTER_TTS reports what was sent. In part: a sentence that waits for a slower TTS, and a text filter that holds text, are not shown.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "stream": [
+                {
+                  "text": "Your table by the window is ready now. "
+                },
+                {
+                  "text": "The kitchen closes"
+                }
+              ],
+              "before_done_gate": "writing"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "said",
+        "trigger": "after_tts",
+        "execution": "async"
+      },
+      {
+        "name": "checked",
+        "trigger": "before_tts",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "Book a table"
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "writing"
+    },
+    {
+      "call": "steer",
+      "room_id": "r1",
+      "channel_id": "agent",
+      "directive": {
+        "type": "cancel",
+        "reason": "stop"
+      },
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Your table by the window is ready now."
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "said": [
+        {
+          "voice": {
+            "text": "Your table by the window is ready now."
+          }
+        }
+      ],
+      "checked": [
+        {
+          "voice": {
+            "text": "Your table by the window is ready now."
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "Book a table"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "Your table by the window is ready now. The kitchen closes"
+          },
+          "metadata": {
+            "cancelled": true,
+            "loop_end_reason": "cancelled"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/an-answer-cancelled-before-its-first-sentence-is-silent",
+  "title": "An answer that a steering Cancel ends before its first sentence is never heard, and the next answer is said whole",
+  "rules": [
+    "§12.2",
+    "§12.2 step 13s",
+    "§21.3"
+  ],
+  "requirements": [
+    "RK-12.2-110"
+  ],
+  "notes": "Nothing of the first answer was handed to the TTS, so AFTER_TTS reports the second answer alone.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "stream": [
+                {
+                  "text": "Your table by the"
+                }
+              ],
+              "before_done_gate": "writing"
+            },
+            {
+              "text": "The kitchen closes at ten tonight."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "said",
+        "trigger": "after_tts",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "Book a table",
+        "When does the kitchen close"
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "writing"
+    },
+    {
+      "call": "steer",
+      "room_id": "r1",
+      "channel_id": "agent",
+      "directive": {
+        "type": "cancel",
+        "reason": "stop"
+      },
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "synthesized": []
+        }
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "The kitchen closes at ten tonight."
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "said": [
+        {
+          "voice": {
+            "text": "The kitchen closes at ten tonight."
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "Book a table"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "Your table by the"
+          },
+          "metadata": {
+            "cancelled": true,
+            "loop_end_reason": "cancelled"
+          }
+        },
+        {
+          "content": {
+            "body": "When does the kitchen close"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "The kitchen closes at ten tonight."
+          }
+        }
+      ]
+    }
+  }
+}

@@ -60,6 +60,7 @@ from roomkit.channels._served_tools import (
     dict_tool_name,
     refuse_host_tools,
 )
+from roomkit.channels._tts_cancelled import is_cancelled_answer
 from roomkit.channels.base import Channel, FrameworkAwareChannel, RealtimeModelHost
 from roomkit.conference.base import ConferenceBackend
 from roomkit.conference.models import (
@@ -1293,6 +1294,9 @@ class ConferenceChannel(
                 chain_depth=event.chain_depth,
                 injected_from=event,
             )
+            return ChannelOutput.empty()
+        if is_cancelled_answer(event):
+            # Stopped before the meeting heard any of it (RFC §12.10.4).
             return ChannelOutput.empty()
         await self._voice.speak(event.room_id, event.content.body, chain_depth=event.chain_depth)
         return ChannelOutput.empty()

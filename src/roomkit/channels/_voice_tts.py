@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.channels._stream_fanout import StreamBranch, StreamFanOut
+from roomkit.channels._tts_cancelled import ends_cancelled
 from roomkit.channels._tts_sentence_budget import SentenceBudget, first_sentences
 from roomkit.channels._tts_sentence_gate import SentenceHookGate
 from roomkit.channels._voice_unheard import UnheardTurns
@@ -545,7 +546,7 @@ class VoiceTTSMixin:
                         room_id=room_id,
                         tts_name=tts_name,
                         telemetry=telemetry,
-                        accumulated=text.accumulated,
+                        reply=text,
                         speaker_id=event.source.channel_id,
                         responds_to=event.responds_to,
                         playbacks=playbacks,
@@ -577,9 +578,14 @@ class VoiceTTSMixin:
             raise fan_out.error
         delivered = _served_sessions(target_sessions, results)
 
-        full_text = self._streamed_text(text.text(), gate, budget)
+        if text.cancelled:
+            # Each session heard what its TTS was handed, and no more.
+            spoken = {sid: playback.text for sid, playback in playbacks.items()}
+        else:
+            full_text = self._streamed_text(text.text(), gate, budget)
+            spoken = dict.fromkeys(playbacks, full_text)
         await self._close_streamed_response(
-            delivered, playbacks, full_text, event, context, _vs_parent
+            delivered, playbacks, spoken, event, context, _vs_parent
         )
         if text.failure is not None:
             # The response failed: what it produced was spoken, the failure is the turn's.
@@ -610,7 +616,7 @@ class VoiceTTSMixin:
                 token_source = filtered_stream(token_source, copy.deepcopy(self._tts_filter))
             else:
                 token_source = _filter_sentences_plain(token_source, self._tts_filter)
-        sentence_source = split_sentences(token_source)
+        sentence_source = text.until_cancelled(split_sentences(token_source))
         gate = self._sentence_gate(room_id, context, chain_depth)
         if gate is not None:
             sentence_source = gate.run(sentence_source)
@@ -652,7 +658,7 @@ class VoiceTTSMixin:
         self,
         delivered: list[VoiceSession],
         playbacks: dict[str, TTSPlaybackState],
-        full_text: str,
+        spoken: dict[str, str],
         event: RoomEvent,
         context: RoomContext,
         parent_span: str | None,
@@ -660,9 +666,10 @@ class VoiceTTSMixin:
         """Close the streamed response *event* on the sessions that heard it
         (RFC §12.2 step 13s).
 
-        Each gets the whole text as its playback and final transcript, and
-        AFTER_TTS reports what was sent; with no such session, nothing was.
-        *playbacks* are this response's, by session.
+        Each gets the text it was sent, *spoken*, as its playback and final
+        transcript, and AFTER_TTS reports the longest of them; with no such
+        session, nothing was. *playbacks* and *spoken* are this response's,
+        by session.
         """
         if not delivered:
             return
@@ -675,16 +682,17 @@ class VoiceTTSMixin:
             with self._state_lock:
                 if playback is not None and self._playing_sessions.get(session.id) is playback:
                     # A barge-in that claimed the prefix owns the whole text.
-                    playback.text = full_text or "(empty)"
+                    playback.text = spoken.get(session.id) or "(empty)"
         # Only a session that was served gets the final transcript: showing a
         # response the user never heard would contradict the audio.
-        if full_text:
-            for session in delivered:
+        for session in delivered:
+            if text := spoken.get(session.id):
                 await self._session_output_backend(session).send_transcription(
-                    session, full_text, "assistant"
+                    session, text, "assistant"
                 )
 
         # BEFORE_TTS ran on each sentence (12s.b); AFTER_TTS reports what was sent
+        full_text = max((spoken.get(session.id, "") for session in delivered), key=len)
         if full_text:
             await self._run_after_tts(
                 event.room_id, full_text, context, parent_span, event.chain_depth
@@ -771,7 +779,7 @@ class VoiceTTSMixin:
         room_id: str,
         tts_name: str,
         telemetry: TelemetryProvider | None,
-        accumulated: list[str],
+        reply: _ResponseText,
         speaker_id: str,
         responds_to: str | None = None,
         playbacks: dict[str, TTSPlaybackState] | None = None,
@@ -795,7 +803,7 @@ class VoiceTTSMixin:
                 room_id=room_id,
                 tts_name=tts_name,
                 telemetry=telemetry,
-                accumulated=accumulated,
+                reply=reply,
                 speaker_id=speaker_id,
                 responds_to=responds_to,
                 playbacks=playbacks,
@@ -898,7 +906,7 @@ class VoiceTTSMixin:
         room_id: str,
         tts_name: str,
         telemetry: TelemetryProvider | None,
-        accumulated: list[str],
+        reply: _ResponseText,
         speaker_id: str,
         responds_to: str | None = None,
         playbacks: dict[str, TTSPlaybackState] | None = None,
@@ -925,7 +933,7 @@ class VoiceTTSMixin:
                 room_id=room_id,
                 tts_name=tts_name,
                 telemetry=telemetry,
-                accumulated=accumulated,
+                reply=reply,
                 speaker_id=speaker_id,
                 playbacks=playbacks,
             )
@@ -946,7 +954,7 @@ class VoiceTTSMixin:
         room_id: str,
         tts_name: str,
         telemetry: TelemetryProvider | None,
-        accumulated: list[str],
+        reply: _ResponseText,
         speaker_id: str,
         playbacks: dict[str, TTSPlaybackState] | None,
     ) -> None:
@@ -979,6 +987,8 @@ class VoiceTTSMixin:
 
         async def relay_sentences() -> AsyncIterator[str]:
             async for sentence in sentences:
+                if reply.cancelled:
+                    return  # a sentence this session's TTS had not read yet
                 await backend.send_transcription(session, sentence, "assistant_interim")
                 relayed.append(sentence.strip())
                 with self._state_lock:
@@ -1017,7 +1027,7 @@ class VoiceTTSMixin:
                     span_id,
                     attributes={
                         Attr.DURATION_MS: round(duration_ms, 1),
-                        Attr.TTS_CHAR_COUNT: len("".join(accumulated)),
+                        Attr.TTS_CHAR_COUNT: len("".join(reply.accumulated)),
                     },
                 )
                 telemetry.record_metric(
@@ -1542,6 +1552,8 @@ class _ResponseText:
     def __init__(self) -> None:
         self.accumulated: list[str] = []
         self.failure: Exception | None = None
+        # Whether a steering Cancel ended it: no more of it is said (step 13s).
+        self.cancelled = False
         # Each text segment's deltas: the text before a call is one (RFC §6.4).
         self._segments: list[list[str]] = [[]]
 
@@ -1567,6 +1579,9 @@ class _ResponseText:
         reply goes on past the budget, so its stream is closed, and no call
         it would make next starts. Text is read a sentence at a time, however
         the turn backend cut its deltas (RFC §10.6.4).
+
+        A response whose loop a steering ``Cancel`` ended is read to its end,
+        marked :attr:`cancelled` (step 13s).
         """
 
         def past_budget(delta: Any) -> bool:
@@ -1587,6 +1602,9 @@ class _ResponseText:
                         self._segments[-1].append(piece)
                         yield piece
                     continue
+                if ends_cancelled(delta):
+                    self.cancelled = True
+                    continue
                 if past_budget(delta):
                     return
                 if (
@@ -1600,6 +1618,14 @@ class _ResponseText:
                         return
         except Exception as exc:
             self.failure = exc
+
+    async def until_cancelled(self, sentences: AsyncIterator[str]) -> AsyncIterator[str]:
+        """*sentences* of this response, but the last one the splitter and the
+        text filter still held when it was :attr:`cancelled` (step 13s)."""
+        async for sentence in sentences:
+            if self.cancelled:
+                return
+            yield sentence
 
 
 def _goes_on(delta: Any) -> bool:
