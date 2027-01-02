@@ -69,6 +69,7 @@ max_duration_seconds=900))` ends a session nobody uses any more, and
 | SherpaOnnx | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig` | `roomkit-providers[sherpa-onnx]>=0.11.0` |
 | Gradium | `GradiumSTTProvider` | `GradiumSTTConfig` | `roomkit-providers>=0.31.0` |
 | Qwen3-ASR | `SherpaOnnxSTTProvider` | `SherpaOnnxSTTConfig.from_local_model("qwen3-asr-0.6b-int8")` | `roomkit-providers[sherpa-onnx]` |
+| Qwen Audio 4 (file + realtime) | `QwenAudioSTTProvider` | `QwenAudioSTTConfig` | `roomkit-providers>=0.34.0` |
 | Voxtral 3.1 (Mistral, file + realtime) | `VoxtralSTTProvider` | `VoxtralSTTConfig` | `roomkit-providers>=0.31.0` |
 | Mock | `MockSTTProvider` | — | built-in |
 | Gemini recordings | `GeminiSTTProvider` | `GeminiSTTConfig` | `roomkit-providers>=0.31.0` |
@@ -119,6 +120,12 @@ mono PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz. By default, the recognizer
 connects on the first block and requests a flush after three consecutive
 inactivity predictions above 0.5. The matching acknowledgement confirms
 the turn. Use `roomkit[gradium]` for both recognition and synthesis.
+
+Import `QwenAudioSTTConfig` and `QwenAudioSTTProvider` from
+`roomkit_providers.stt.qwen_audio`. Pass a QwenCloud key as `api_key=` and the
+expected languages in `language_hints`. One stream carries turn after turn
+without a pipeline VAD. French and other languages without interim text only
+return complete sentences.
 
 For Deepgram, use the native provider directly.
 
@@ -193,6 +200,7 @@ async def pin_language(event, ctx):
 | SherpaOnnx (VITS/Piper, Kokoro) | `SherpaOnnxTTSProvider` | `SherpaOnnxTTSConfig` | `roomkit-providers[sherpa-onnx]` |
 | Gradium | `GradiumTTSProvider` | `GradiumTTSConfig` | `roomkit[gradium]` |
 | Qwen3 | `roomkit_providers.tts.qwen3.Qwen3TTSProvider` | `Qwen3TTSConfig` | `roomkit[qwen-tts]` |
+| Qwen Audio 4 | `roomkit_providers.tts.qwen_audio.QwenAudioTTSProvider` | `QwenAudioTTSConfig` | `roomkit-providers>=0.34.0` |
 | NeuTTS Mini 1 | `roomkit_providers.tts.neutts.NeuTTSProvider` | `NeuTTSConfig` | `roomkit[neutts]` |
 | Grok TTS | `GrokTTSProvider` | `GrokTTSConfig` | xAI |
 | Gemini TTS | `GeminiTTSProvider` | `GeminiTTSConfig` | `roomkit[gemini]` |

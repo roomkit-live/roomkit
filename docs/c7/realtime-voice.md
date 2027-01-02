@@ -98,7 +98,8 @@ See [the WebRTC camera demo](https://github.com/roomkit-live/roomkit-examples/bl
 
 Use `QwenLiveProvider(QwenLiveConfig(api_key=key, backend_model="qwen4-max", frontend_tools=True))`
 from `roomkit_providers.realtime.qwen` with a `RealtimeVoiceChannel`. The service is
-`qwen-audio-3.1-live`; its duplex frontend is `qwen-audio-4.0-realtime-preview`.
+`qwen-audio-4-live` from `roomkit-providers` 0.34 on. Set `model="qwen-audio-3.1-live"` for the
+earlier one, or `backend_model=None` to leave every answer to the voice model.
 Send mono PCM16 at 16 kHz and play 24 kHz output. Start with
 `roomkit-examples/python/realtime/realtime_voice_local_qwen.py` and a regional `DASHSCOPE_API_KEY`.
 Reasoning runs on the Qwen-hosted backend. Non-silent user text opens a typed turn.

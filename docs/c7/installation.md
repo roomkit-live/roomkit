@@ -33,6 +33,7 @@ pip install "roomkit-providers[sherpa-pipeline]>=0.15.0"  # Include the other lo
 pip install "roomkit-providers>=0.10.0"    # Gradium STT (cloud)
 pip install roomkit[qwen-asr]     # Qwen3-ASR via Sherpa-ONNX
 pip install roomkit[mistral-voice] # Voxtral 3 STT (Mistral, file + realtime)
+pip install "roomkit-providers>=0.34.0"    # Qwen Audio 4 STT and TTS (cloud)
 ```
 
 ### Voice — Text-to-Speech
