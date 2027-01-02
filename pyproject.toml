@@ -108,7 +108,7 @@ realtime-openai = ["roomkit-providers>=0.21.0", "openai>=3,<4", "websockets>=14.
 realtime-gemini = ["roomkit-providers>=0.21.0", "google-genai>=3.2,<4"]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
-realtime-elevenlabs = ["roomkit-providers>=0.22.0", "elevenlabs>=2.40,<2.72"]
+realtime-elevenlabs = ["roomkit-providers>=0.22.0", "elevenlabs>=2.40,<2.87"]
 realtime-deepgram = ["roomkit-providers>=0.22.0", "websockets>=14.2"]
 websocket = ["roomkit-providers[websocket]>=0.28.0"]
 # Empty: SSESource reads the stream with httpx2, a base dependency. Kept so an
@@ -147,7 +147,7 @@ redis = ["redis>=5.0.2", "roomkit-providers>=0.30.0"]
 # check calls (RMK-2619); mcp and jsonschema allow older ones. regress is
 # the ECMA-262 engine the check reads a schema's patterns with (RMK-2327).
 mcp = ["mcp>=2.3,<3", "referencing>=0.32", "regress>=2026.9.1"]
-acp = ["agent-client-protocol>=0.11.0,<0.13"]
+acp = ["agent-client-protocol>=0.11.0,<1.3"]
 console = ["roomkit-providers[console]>=0.29.0"]
 sources = [
     "roomkit[websocket]",
